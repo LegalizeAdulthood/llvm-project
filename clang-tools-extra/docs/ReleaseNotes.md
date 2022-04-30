@@ -197,6 +197,12 @@ infrastructure are described first, followed by tool-specific sections.
 
   Detects malformed regex patterns defined in a single string literal.
 
+- New {doc}`modernize-macro-to-function
+  <clang-tidy/checks/modernize/macro-to-function>` check.
+
+  Replaces function-like macros that compute a value from their arguments
+  with a template function with a deduced return type.
+
 - New {doc}`modernize-use-if-consteval
   <clang-tidy/checks/modernize/use-if-consteval>` check.
 
