@@ -385,6 +385,11 @@ infrastructure are described first, followed by tool-specific sections.
   crash while using it with {program}`clangd` when the initializer of a
   variable is defined in an included file.
 
+- Improved {doc}`modernize-loop-convert
+  <clang-tidy/checks/modernize/loop-convert>` by adding the
+  {option}`UseAuto` option to use explicit loop variable types instead of
+  `auto`.
+
 - Fixed false positive in {doc}`modernize-make-unique
   <clang-tidy/checks/modernize/make-unique>` in presence of private, protected
   or deleted destructor.
