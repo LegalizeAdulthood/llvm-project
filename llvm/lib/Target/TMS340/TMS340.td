@@ -341,6 +341,23 @@ class LongImmInst<bits<11> Opcode, string Mnemonic, dag Outs, dag Ins>
   let Inst{4-0} = dst;
 }
 
+def BitAddress : Operand<i32>;
+
+def MOVBra : LongImmInst<0x02f, "MOVB", (outs),
+                         (ins BitAddress:$imm, GR32:$src)> {
+  bits<5> src;
+  let Inst{4-0} = src;
+  let AsmString = "MOVB\t$src, @$imm";
+  let mayStore = 1;
+  let hasSideEffects = 0;
+}
+
+def MOVBar : LongImmInst<0x03f, "MOVB", (outs GR32:$dst),
+                         (ins BitAddress:$imm)> {
+  let AsmString = "MOVB\t@$imm, $dst";
+  let mayLoad = 1;
+}
+
 multiclass TiedImm<bits<11> WordOpcode, bits<11> LongOpcode, string Mnemonic,
                    Operand WImm, Operand LImm> {
   let Constraints = "$oldDst = $dst" in {

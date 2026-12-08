@@ -1,0 +1,15 @@
+; RUN: echo e1 05 | llvm-mc -triple=tms340 -mcpu=tms34010 -disassemble --hex 2>&1 | FileCheck %s
+; RUN: echo e1 05 20 | llvm-mc -triple=tms340 -mcpu=tms34010 -disassemble --hex 2>&1 | FileCheck %s
+; RUN: echo fc 07 20 18 | llvm-mc -triple=tms340 -mcpu=tms34010 -disassemble --hex 2>&1 | FileCheck %s
+; RUN: echo fc 07 20 18 0f | llvm-mc -triple=tms340 -mcpu=tms34010 -disassemble --hex 2>&1 | FileCheck %s
+
+; RUN: echo e1 05 | llvm-mc -triple=tms340 -mcpu=tms34020 -disassemble --hex 2>&1 | FileCheck %s
+; RUN: echo e1 05 20 | llvm-mc -triple=tms340 -mcpu=tms34020 -disassemble --hex 2>&1 | FileCheck %s
+; RUN: echo fc 07 20 18 | llvm-mc -triple=tms340 -mcpu=tms34020 -disassemble --hex 2>&1 | FileCheck %s
+; RUN: echo fc 07 20 18 0f | llvm-mc -triple=tms340 -mcpu=tms34020 -disassemble --hex 2>&1 | FileCheck %s
+
+; An incomplete address is consumed with the six-byte instruction.
+; The first extension word would be MOVK if decoded on its own.
+; CHECK-NOT: {{MOVB|MOVK}}
+; CHECK: warning: invalid instruction encoding
+; CHECK-NOT: {{MOVB|MOVK|invalid instruction encoding}}

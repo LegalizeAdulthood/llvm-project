@@ -454,6 +454,33 @@ TMS34010 page 12-121 and TMS34020 page 13-156.
 [movb-copy-offset-truncated]:
   ../../../test/MC/TMS340/movb-copy-offset-truncated.txt
 
+### Byte loads and stores at absolute addresses
+
+The first word ends in `R DDDD` for loads or `R SSSS` for stores.
+The low 16 bits of the absolute bit address come next, followed by
+the high 16 bits. The assembler accepts absolute expressions from
+0 through 4294967295. The printer uses `@` and unsigned decimal.
+
+The store writes the low eight bits of `Rs` and preserves status
+flags. The load sign-extends the byte to 32 bits, updates N and Z,
+and clears V. The operand tables and worked examples in the TI
+manuals use a direct register for the other operand.
+
+| Form | Base word | LLVM record | TMS34010 page | TMS34020 page |
+| --- | --- | --- | --- | --- |
+| `MOVB Rs, @DAddress` | `0x05e0` | [`MOVBra`][td] | 12-117 | 13-155 |
+| `MOVB @SAddress, Rd` | `0x07e0` | [`MOVBar`][td] | 12-123 | 13-156 |
+
+[Byte round trips][movb-absolute],
+[operand diagnostics][movb-absolute-invalid], and
+[truncation checks][movb-absolute-truncated] cover both CPUs.
+[TI manuals][guides]
+
+[movb-absolute]: ../../../test/MC/TMS340/movb-absolute.s
+[movb-absolute-invalid]: ../../../test/MC/TMS340/movb-absolute-invalid.s
+[movb-absolute-truncated]:
+  ../../../test/MC/TMS340/movb-absolute-truncated.txt
+
 [guides]: https://bitsavers.org/components/ti/TMS340xx/
 [td]: TMS340.td
 [round-trip]: ../../../test/MC/TMS340/movk.s

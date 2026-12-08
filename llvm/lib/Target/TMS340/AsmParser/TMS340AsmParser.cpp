@@ -60,7 +60,17 @@ private:
                                SMLoc &End) override;
   bool matchRegisterFiles(MCRegister &Src, SMRange SrcRange, MCRegister &Dst,
                           SMRange DstRange);
+  struct ByteMoveOperand {
+    MCOperand Value;
+    SMRange Range;
+    bool Indirect = false;
+    MCOperand Offset;
+    SMRange OffsetRange;
+  };
+
   bool parseOptionalDisplacement(MCOperand &Offset, SMRange &Range);
+  bool parseByteMoveOperand(ByteMoveOperand &Operand);
+  bool parseByteMove(StringRef Name, SMLoc NameLoc, OperandVector &Operands);
   bool parseImmediateWidth(StringRef Name, SMLoc ImmLoc, int64_t &Imm,
                            unsigned LongOpcode, unsigned &Opcode);
   bool parseInstruction(ParseInstructionInfo &Info, StringRef Name,
@@ -166,6 +176,82 @@ bool TMS340AsmParser::parseOptionalDisplacement(MCOperand &Offset,
   return false;
 }
 
+bool TMS340AsmParser::parseByteMoveOperand(ByteMoveOperand &Operand) {
+  MCAsmParser &Parser = getParser();
+  if (parseOptionalToken(AsmToken::At)) {
+    SMLoc Start = Parser.getTok().getLoc();
+    int64_t Address;
+    if (Parser.parseAbsoluteExpression(Address))
+      return true;
+    if (!isUInt<32>(Address))
+      return Error(Start, "bit address does not fit in unsigned 32 bits");
+    Operand.Value = MCOperand::createImm(Address);
+    Operand.Range = {Start, Parser.getTok().getLoc()};
+    return false;
+  }
+
+  Operand.Indirect = parseOptionalToken(AsmToken::Star);
+  MCRegister Reg;
+  if (parseRegister(Reg, Operand.Range.Start, Operand.Range.End))
+    return true;
+  Operand.Value = MCOperand::createReg(Reg);
+  return Operand.Indirect &&
+         parseOptionalDisplacement(Operand.Offset, Operand.OffsetRange);
+}
+
+bool TMS340AsmParser::parseByteMove(StringRef Name, SMLoc NameLoc,
+                                    OperandVector &Operands) {
+  MCAsmParser &Parser = getParser();
+  ByteMoveOperand Src, Dst;
+  if (parseByteMoveOperand(Src) || Parser.parseComma() ||
+      parseByteMoveOperand(Dst))
+    return true;
+
+  unsigned Opcode;
+  if (Src.Value.isImm() || Dst.Value.isImm()) {
+    if (Src.Indirect || Dst.Indirect ||
+        (Src.Value.isImm() && Dst.Value.isImm()))
+      return Error(
+          NameLoc,
+          "MOVB with an absolute address requires a direct register operand");
+    Opcode = Src.Value.isImm() ? TMS340::MOVBar : TMS340::MOVBra;
+  } else if (Src.Indirect && Dst.Indirect) {
+    if (Src.Offset.isValid() != Dst.Offset.isValid())
+      return Error(Src.Offset.isValid() ? Dst.Range.Start : Src.Range.Start,
+                   "MOVB displaced copies require an offset on each operand");
+    Opcode = Src.Offset.isValid() ? TMS340::MOVBmomo : TMS340::MOVBmm;
+  } else if (Src.Indirect) {
+    Opcode = Src.Offset.isValid() ? TMS340::MOVBmor : TMS340::MOVBmr;
+  } else if (Dst.Indirect) {
+    Opcode = Dst.Offset.isValid() ? TMS340::MOVBrmo : TMS340::MOVBrm;
+  } else {
+    return Error(Dst.Range.Start, "MOVB requires a memory operand");
+  }
+
+  if (Src.Value.isReg() && Dst.Value.isReg()) {
+    MCRegister SrcReg = Src.Value.getReg(), DstReg = Dst.Value.getReg();
+    if (matchRegisterFiles(SrcReg, Src.Range, DstReg, Dst.Range))
+      return true;
+    Src.Value = MCOperand::createReg(SrcReg);
+    Dst.Value = MCOperand::createReg(DstReg);
+  }
+  if (Parser.parseEOL())
+    return true;
+
+  Operands.push_back(std::make_unique<TMS340Operand>(Name, NameLoc, Opcode));
+  Operands.push_back(std::make_unique<TMS340Operand>(Src.Value, Src.Range.Start,
+                                                     Src.Range.End));
+  if (Src.Offset.isValid())
+    Operands.push_back(std::make_unique<TMS340Operand>(
+        Src.Offset, Src.OffsetRange.Start, Src.OffsetRange.End));
+  if (Dst.Offset.isValid())
+    Operands.push_back(std::make_unique<TMS340Operand>(
+        Dst.Offset, Dst.OffsetRange.Start, Dst.OffsetRange.End));
+  Operands.push_back(std::make_unique<TMS340Operand>(Dst.Value, Dst.Range.Start,
+                                                     Dst.Range.End));
+  return false;
+}
+
 bool TMS340AsmParser::parseImmediateWidth(StringRef Name, SMLoc ImmLoc,
                                           int64_t &Imm, unsigned LongOpcode,
                                           unsigned &Opcode) {
@@ -201,6 +287,9 @@ bool TMS340AsmParser::parseImmediateWidth(StringRef Name, SMLoc ImmLoc,
 
 bool TMS340AsmParser::parseInstruction(ParseInstructionInfo &, StringRef Name,
                                        SMLoc NameLoc, OperandVector &Operands) {
+  if (Name.equals_insensitive("MOVB"))
+    return parseByteMove(Name, NameLoc, Operands);
+
   enum class SourceKind {
     Register,
     RegisterOrShiftCount,
@@ -269,7 +358,6 @@ bool TMS340AsmParser::parseInstruction(ParseInstructionInfo &, StringRef Name,
           .CaseLower("MODU", {TMS340::MODUrr})
           .CaseLower("RMO", {TMS340::RMOrr})
           .CaseLower("MOVE", {TMS340::MOVErr})
-          .CaseLower("MOVB", {TMS340::MOVBrm})
           .CaseLower("MOVK", {TMS340::MOVK, SourceKind::CompactImm})
           .CaseLower("MOVI",
                      {TMS340::MOVIW, SourceKind::ExtendedImm, TMS340::MOVIL})
@@ -287,8 +375,6 @@ bool TMS340AsmParser::parseInstruction(ParseInstructionInfo &, StringRef Name,
       Source == SourceKind::RegisterOrShiftCount ||
       Source == SourceKind::RegisterOrBitIndex;
   MCAsmParser &Parser = getParser();
-  const bool IsByteMove = DefaultOpcode == TMS340::MOVBrm;
-  const bool SrcIndirect = IsByteMove && parseOptionalToken(AsmToken::Star);
   MCOperand Src;
   SMLoc SrcLoc = Parser.getTok().getLoc(), SrcEnd;
   if (Source == SourceKind::ImplicitOne) {
@@ -326,33 +412,11 @@ bool TMS340AsmParser::parseInstruction(ParseInstructionInfo &, StringRef Name,
     SrcEnd = Parser.getTok().getLoc();
   }
 
-  MCOperand SrcOffset, DstOffset;
-  SMRange SrcOffsetRange, DstOffsetRange;
-  if (SrcIndirect && parseOptionalDisplacement(SrcOffset, SrcOffsetRange))
-    return true;
-  if (HasExplicitSource && Parser.parseComma())
-    return true;
-  const bool DstIndirect = IsByteMove && parseOptionalToken(AsmToken::Star);
   MCRegister Dst;
   SMLoc DstLoc, DstEnd;
-  if (parseRegister(Dst, DstLoc, DstEnd))
+  if ((HasExplicitSource && Parser.parseComma()) ||
+      parseRegister(Dst, DstLoc, DstEnd))
     return true;
-  if (DstIndirect && parseOptionalDisplacement(DstOffset, DstOffsetRange))
-    return true;
-  if (IsByteMove) {
-    if (SrcIndirect && DstIndirect) {
-      if (SrcOffset.isValid() != DstOffset.isValid())
-        return Error(SrcOffset.isValid() ? DstLoc : SrcLoc,
-                     "MOVB displaced copies require an offset on each operand");
-      Opcode = SrcOffset.isValid() ? TMS340::MOVBmomo : TMS340::MOVBmm;
-    } else if (SrcIndirect) {
-      Opcode = SrcOffset.isValid() ? TMS340::MOVBmor : TMS340::MOVBmr;
-    } else if (DstIndirect) {
-      Opcode = DstOffset.isValid() ? TMS340::MOVBrmo : TMS340::MOVBrm;
-    } else {
-      return Error(DstLoc, "MOVB requires a memory operand");
-    }
-  }
   if (Source == SourceKind::ImplicitDestination) {
     Src = MCOperand::createReg(Dst);
     SrcLoc = DstLoc;
@@ -386,12 +450,6 @@ bool TMS340AsmParser::parseInstruction(ParseInstructionInfo &, StringRef Name,
   Operands.push_back(std::make_unique<TMS340Operand>(Name, NameLoc, Opcode));
   if (Source != SourceKind::None)
     Operands.push_back(std::make_unique<TMS340Operand>(Src, SrcLoc, SrcEnd));
-  if (SrcOffset.isValid())
-    Operands.push_back(std::make_unique<TMS340Operand>(
-        SrcOffset, SrcOffsetRange.Start, SrcOffsetRange.End));
-  if (DstOffset.isValid())
-    Operands.push_back(std::make_unique<TMS340Operand>(
-        DstOffset, DstOffsetRange.Start, DstOffsetRange.End));
   Operands.push_back(std::make_unique<TMS340Operand>(MCOperand::createReg(Dst),
                                                      DstLoc, DstEnd));
   return false;

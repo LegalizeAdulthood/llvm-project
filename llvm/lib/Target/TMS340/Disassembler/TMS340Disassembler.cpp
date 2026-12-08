@@ -155,6 +155,8 @@ DecodeStatus TMS340Disassembler::getInstruction(MCInst &Inst, uint64_t &Size,
     return decodeInstruction(DecoderTable32, Inst,
                              support::endian::read32le(Bytes.data()), Address,
                              this, STI);
+  case 0x05e0:   // MOVBra
+  case 0x07e0:   // MOVBar
   case 0x09e0:   // MOVIL
   case 0x0b20:   // ADDIL
   case 0x0b60:   // CMPIL
