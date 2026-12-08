@@ -321,6 +321,26 @@ Both CPUs are covered by [byte round trips][shift-imm] and
 [shift-imm]: ../../../test/MC/TMS340/shift-imm.s
 [shift-imm-invalid]: ../../../test/MC/TMS340/shift-imm-invalid.s
 
+### Rotate left
+
+Both forms read and write `Rd`. The register form uses the low five
+bits of `Rs` as the rotate count. Its word ends in `SSSS R DDDD` and
+both registers must be in the file selected by `R`. The immediate
+form ends in `KKKKK R DDDD` and stores the count directly, including
+zero. Counts above 31 warn and truncate to five bits as TI documents.
+The assembler requires an absolute count and rejects negative counts.
+
+| Form | Base word | LLVM record | TMS34010 page | TMS34020 page |
+| --- | --- | --- | --- | --- |
+| `RL K, Rd` | `0x3000` | [`RLri`][td] | 12-234 | 13-222 |
+| `RL Rs, Rd` | `0x6800` | [`RLrr`][td] | 12-235 | 13-223 |
+
+Both CPUs are covered by [byte round trips][rotate] and
+[operand diagnostics][rotate-invalid]. [TI manuals][guides]
+
+[rotate]: ../../../test/MC/TMS340/rotate.s
+[rotate-invalid]: ../../../test/MC/TMS340/rotate-invalid.s
+
 [guides]: https://bitsavers.org/components/ti/TMS340xx/
 [td]: TMS340.td
 [round-trip]: ../../../test/MC/TMS340/movk.s

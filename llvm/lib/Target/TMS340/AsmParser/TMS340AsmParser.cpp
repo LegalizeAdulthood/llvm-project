@@ -239,6 +239,8 @@ bool TMS340AsmParser::parseInstruction(ParseInstructionInfo &, StringRef Name,
                              TMS340::SRAri})
           .CaseLower("SRL", {TMS340::SRLrr, SourceKind::RegisterOrShiftCount,
                              TMS340::SRLri})
+          .CaseLower("RL", {TMS340::RLrr, SourceKind::RegisterOrShiftCount,
+                            TMS340::RLri})
           .CaseLower("MODS", {TMS340::MODSrr})
           .CaseLower("MODU", {TMS340::MODUrr})
           .CaseLower("MOVE", {TMS340::MOVErr})

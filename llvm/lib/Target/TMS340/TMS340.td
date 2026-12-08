@@ -94,6 +94,8 @@ def SLLri : CompactArithInst<0b001001, "SLL", i32imm>;
 def SRAri : CompactArithInst<0b001010, "SRA", NegatedShiftCount>;
 def SRLri : CompactArithInst<0b001011, "SRL", NegatedShiftCount>;
 
+def RLri : CompactArithInst<0b001100, "RL", i32imm>;
+
 def MoveDstReg : RegisterOperand<GR32> {
   let EncoderMethod = "encodeMoveDst";
 }
@@ -195,6 +197,8 @@ def SLArr : ArithRR<0b0110000, "SLA">;
 def SLLrr : ArithRR<0b0110001, "SLL">;
 def SRArr : ArithRR<0b0110010, "SRA">;
 def SRLrr : ArithRR<0b0110011, "SRL">;
+
+def RLrr : ArithRR<0b0110100, "RL">;
 
 def MODSrr : ArithRR<0b0110110, "MODS">;
 def MODUrr : ArithRR<0b0110111, "MODU">;
