@@ -341,11 +341,10 @@ bool TMS340AsmParser::parseInstruction(ParseInstructionInfo &, StringRef Name,
     return true;
   if (IsByteMove) {
     if (SrcIndirect && DstIndirect) {
-      if (SrcOffset.isValid() || DstOffset.isValid())
-        return Error(SrcOffset.isValid() ? SrcOffsetRange.Start
-                                         : DstOffsetRange.Start,
-                     "MOVB memory-to-memory displacements are unsupported");
-      Opcode = TMS340::MOVBmm;
+      if (SrcOffset.isValid() != DstOffset.isValid())
+        return Error(SrcOffset.isValid() ? DstLoc : SrcLoc,
+                     "MOVB displaced copies require an offset on each operand");
+      Opcode = SrcOffset.isValid() ? TMS340::MOVBmomo : TMS340::MOVBmm;
     } else if (SrcIndirect) {
       Opcode = SrcOffset.isValid() ? TMS340::MOVBmor : TMS340::MOVBmr;
     } else if (DstIndirect) {

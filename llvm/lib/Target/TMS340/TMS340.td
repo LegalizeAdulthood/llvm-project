@@ -273,6 +273,22 @@ def MOVBmor : SameFileRROffset<0b1010111, "MOVB", (outs GR32:$dst),
   let mayLoad = 1;
 }
 
+def MOVBmomo : SameFileRRBase<0b1011110, "MOVB", (outs),
+                              (ins GR32:$dst, GR32:$src, WordImm:$srcOffset,
+                                   WordImm:$dstOffset), 6> {
+  bits<48> Inst;
+  bits<16> srcOffset;
+  bits<16> dstOffset;
+  let Inst{15-0} = RegWord;
+  let Inst{31-16} = srcOffset;
+  let Inst{47-32} = dstOffset;
+  let AsmString = "MOVB\t*$src($srcOffset), *$dst($dstOffset)";
+  let DecoderMethod = "decodeSameFileWithTwoOffsets";
+  let mayLoad = 1;
+  let mayStore = 1;
+  let hasSideEffects = 0;
+}
+
 def LongImm : Operand<i32> {
   let DecoderMethod = "decodeSignedImmediate<32>";
 }

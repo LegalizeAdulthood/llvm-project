@@ -1,0 +1,15 @@
+; RUN: echo 19 bd | llvm-mc -triple=tms340 -mcpu=tms34010 -disassemble --hex 2>&1 | FileCheck %s
+; RUN: echo 19 bd 20 | llvm-mc -triple=tms340 -mcpu=tms34010 -disassemble --hex 2>&1 | FileCheck %s
+; RUN: echo 19 bd 20 18 | llvm-mc -triple=tms340 -mcpu=tms34010 -disassemble --hex 2>&1 | FileCheck %s
+; RUN: echo 19 bd 20 18 0f | llvm-mc -triple=tms340 -mcpu=tms34010 -disassemble --hex 2>&1 | FileCheck %s
+
+; RUN: echo 19 bd | llvm-mc -triple=tms340 -mcpu=tms34020 -disassemble --hex 2>&1 | FileCheck %s
+; RUN: echo 19 bd 20 | llvm-mc -triple=tms340 -mcpu=tms34020 -disassemble --hex 2>&1 | FileCheck %s
+; RUN: echo 19 bd 20 18 | llvm-mc -triple=tms340 -mcpu=tms34020 -disassemble --hex 2>&1 | FileCheck %s
+; RUN: echo 19 bd 20 18 0f | llvm-mc -triple=tms340 -mcpu=tms34020 -disassemble --hex 2>&1 | FileCheck %s
+
+; The partial offsets belong to the incomplete six-byte instruction.
+; The first offset would decode as MOVK if read as a separate opcode.
+; CHECK-NOT: {{MOVB|MOVK}}
+; CHECK: warning: invalid instruction encoding
+; CHECK-NOT: {{MOVB|MOVK|invalid instruction encoding}}

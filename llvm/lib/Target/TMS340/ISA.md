@@ -429,6 +429,31 @@ uses signed decimal and retains the parentheses for a zero offset.
 [movb-offset-invalid]: ../../../test/MC/TMS340/movb-offset-invalid.s
 [movb-offset-truncated]: ../../../test/MC/TMS340/movb-offset-truncated.txt
 
+### Displaced byte copies
+
+`MOVB *Rs(SOffset), *Rd(DOffset)` uses three words. The first ends
+in `SSSS R DDDD`, and both registers belong to file `R`. The second
+word is the source bit displacement and the third is the destination
+bit displacement. Both are signed 16-bit absolute expressions.
+
+The displaced form requires both parentheses. Use `(0)` for either
+undisplaced address. The printer retains both offsets, and two
+explicit zeros still use the three-word form.
+
+LLVM record [`MOVBmomo`][td] uses the base word `0xbc00`. See
+TMS34010 page 12-121 and TMS34020 page 13-156.
+
+[Byte round trips][movb-copy-offset],
+[operand diagnostics][movb-copy-offset-invalid], and
+[truncation checks][movb-copy-offset-truncated] cover both CPUs.
+[TI manuals][guides]
+
+[movb-copy-offset]: ../../../test/MC/TMS340/movb-copy-offset.s
+[movb-copy-offset-invalid]:
+  ../../../test/MC/TMS340/movb-copy-offset-invalid.s
+[movb-copy-offset-truncated]:
+  ../../../test/MC/TMS340/movb-copy-offset-truncated.txt
+
 [guides]: https://bitsavers.org/components/ti/TMS340xx/
 [td]: TMS340.td
 [round-trip]: ../../../test/MC/TMS340/movk.s
