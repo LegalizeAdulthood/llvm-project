@@ -113,6 +113,32 @@ guides. [TI manuals][guides]
 - [Operand diagnostics][arith-compact-invalid] reject out-of-range
   immediates, invalid registers, and extra alias operands.
 
+### `ADDI`, `SUBI`, and `CMPI` extended immediate forms
+
+TI syntax is `mnemonic IW, Rd [, W]` or `mnemonic IL, Rd [, L]`.
+The opcode word includes the five-bit destination encoding. The
+extension words contain the immediate, low word first. `SUBI` and
+`CMPI` store the one's complement of each extension word.
+
+| Form | Opcode word base | LLVM record | TMS34010 page | TMS34020 page |
+| --- | --- | --- | --- | --- |
+| `ADDI IW, Rd` | `0B00h` | [`ADDIW`][td] | 12-38 | 13-35 |
+| `ADDI IL, Rd` | `0B20h` | [`ADDIL`][td] | 12-39 | 13-36 |
+| `SUBI IW, Rd` | `0BE0h` | [`SUBIW`][td] | 12-249 | 13-243 |
+| `SUBI IL, Rd` | `0D00h` | [`SUBIL`][td] | 12-250 | 13-244 |
+| `CMPI IW, Rd` | `0B40h` | [`CMPIW`][td] | 12-54 | 13-81 |
+| `CMPI IL, Rd` | `0B60h` | [`CMPIL`][td] | 12-55 | 13-82 |
+
+Width selection follows the `MOVI` rules above. `ADDI` and `SUBI`
+read and write `Rd`. `CMPI` sets status flags from `Rd - immediate`.
+See the 1988 TMS34010 and August 1990 TMS34020 user's guides.
+[TI manuals][guides]
+
+- [Assembly and disassembly][arith-extended] check both widths,
+  complemented bytes, width selectors, and the MC operands on both CPUs.
+- [Operand diagnostics][arith-extended-invalid] and [truncation
+  diagnostics][arith-extended-truncated] cover invalid inputs.
+
 [guides]: https://bitsavers.org/components/ti/TMS340xx/
 [td]: TMS340.td
 [round-trip]: ../../../test/MC/TMS340/movk.s
@@ -126,3 +152,7 @@ guides. [TI manuals][guides]
 [arith-reg-invalid]: ../../../test/MC/TMS340/arith-reg-invalid.s
 [arith-compact]: ../../../test/MC/TMS340/arith-compact.s
 [arith-compact-invalid]: ../../../test/MC/TMS340/arith-compact-invalid.s
+[arith-extended]: ../../../test/MC/TMS340/arith-extended.s
+[arith-extended-invalid]: ../../../test/MC/TMS340/arith-extended-invalid.s
+[arith-extended-truncated]:
+  ../../../test/MC/TMS340/arith-extended-truncated.txt

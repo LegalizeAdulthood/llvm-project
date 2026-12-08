@@ -10,6 +10,7 @@
 #include "MCTargetDesc/TMS340MCTargetDesc.h"
 #include "TargetInfo/TMS340TargetInfo.h"
 #include "llvm/ADT/StringSwitch.h"
+#include "llvm/ADT/Twine.h"
 #include "llvm/MC/MCContext.h"
 #include "llvm/MC/MCInst.h"
 #include "llvm/MC/MCInstrInfo.h"
@@ -58,7 +59,8 @@ private:
                                SMLoc &End) override;
   bool matchRegisterFiles(MCRegister &Src, SMRange SrcRange, MCRegister &Dst,
                           SMRange DstRange);
-  bool parseMOVIWidth(SMLoc ImmLoc, int64_t &Imm, unsigned &Opcode);
+  bool parseExtendedImmediate(StringRef Name, SMLoc ImmLoc, int64_t &Imm,
+                              unsigned LongOpcode, unsigned &Opcode);
   bool parseInstruction(ParseInstructionInfo &Info, StringRef Name,
                         SMLoc NameLoc, OperandVector &Operands) override;
   bool matchAndEmitInstruction(SMLoc IDLoc, unsigned &Opcode,
@@ -144,33 +146,37 @@ bool TMS340AsmParser::matchRegisterFiles(MCRegister &Src, SMRange SrcRange,
   return false;
 }
 
-bool TMS340AsmParser::parseMOVIWidth(SMLoc ImmLoc, int64_t &Imm,
-                                     unsigned &Opcode) {
+bool TMS340AsmParser::parseExtendedImmediate(StringRef Name, SMLoc ImmLoc,
+                                             int64_t &Imm, unsigned LongOpcode,
+                                             unsigned &Opcode) {
   if (!isInt<32>(Imm) && !isUInt<32>(Imm))
-    return Error(ImmLoc, "MOVI immediate does not fit in 32 bits");
+    return Error(ImmLoc,
+                 Twine(Name.upper()) + " immediate does not fit in 32 bits");
 
   if (!parseOptionalToken(AsmToken::Comma)) {
-    Opcode = isInt<16>(Imm) ? TMS340::MOVIW : TMS340::MOVIL;
+    if (!isInt<16>(Imm))
+      Opcode = LongOpcode;
     return false;
   }
 
   MCAsmParser &Parser = getParser();
   const AsmToken &Token = Parser.getTok();
-  if (Token.is(AsmToken::Identifier) &&
-      Token.getIdentifier().equals_insensitive("W")) {
-    Opcode = TMS340::MOVIW;
+  StringRef Width =
+      Token.is(AsmToken::Identifier) ? Token.getIdentifier() : StringRef();
+  if (Width.equals_insensitive("W")) {
     if (!isInt<16>(Imm) &&
-        Warning(ImmLoc, "MOVI immediate truncated to 16 bits"))
+        Warning(ImmLoc,
+                Twine(Name.upper()) + " immediate truncated to 16 bits"))
       return true;
     Imm = SignExtend64<16>(Imm);
-  } else if (Token.is(AsmToken::Identifier) &&
-             Token.getIdentifier().equals_insensitive("L")) {
-    Opcode = TMS340::MOVIL;
-    // TI's example MOVI 0FFFFh, A0, L loads 0FFFFFFFFh.
+  } else if (Width.equals_insensitive("L")) {
+    Opcode = LongOpcode;
+    // The explicit L selector sign-extends a 16-bit immediate pattern.
     if (isUInt<16>(Imm))
       Imm = SignExtend64<16>(Imm);
   } else {
-    return Error(Token.getLoc(), "expected W or L after MOVI destination");
+    return Error(Token.getLoc(), Twine("expected W or L after ") +
+                                     Name.upper() + " destination");
   }
 
   Parser.Lex();
@@ -179,26 +185,34 @@ bool TMS340AsmParser::parseMOVIWidth(SMLoc ImmLoc, int64_t &Imm,
 
 bool TMS340AsmParser::parseInstruction(ParseInstructionInfo &, StringRef Name,
                                        SMLoc NameLoc, OperandVector &Operands) {
-  unsigned Opcode = StringSwitch<unsigned>(Name)
-                        .CaseLower("ADD", TMS340::ADDrr)
-                        .CaseLower("ADDC", TMS340::ADDCrr)
-                        .CasesLower({"ADDK", "INC"}, TMS340::ADDK)
-                        .CaseLower("SUB", TMS340::SUBrr)
-                        .CaseLower("SUBB", TMS340::SUBBrr)
-                        .CasesLower({"SUBK", "DEC"}, TMS340::SUBK)
-                        .CaseLower("CMP", TMS340::CMPrr)
-                        .CaseLower("MOVE", TMS340::MOVErr)
-                        .CaseLower("MOVK", TMS340::MOVK)
-                        .CaseLower("MOVI", TMS340::MOVIW)
-                        .Default(0);
+  struct Opcodes {
+    unsigned Default;
+    unsigned Long = 0;
+  };
+  const auto [DefaultOpcode, LongOpcode] =
+      StringSwitch<Opcodes>(Name)
+          .CaseLower("ADD", {TMS340::ADDrr})
+          .CaseLower("ADDC", {TMS340::ADDCrr})
+          .CasesLower({"ADDK", "INC"}, {TMS340::ADDK})
+          .CaseLower("ADDI", {TMS340::ADDIW, TMS340::ADDIL})
+          .CaseLower("SUB", {TMS340::SUBrr})
+          .CaseLower("SUBB", {TMS340::SUBBrr})
+          .CasesLower({"SUBK", "DEC"}, {TMS340::SUBK})
+          .CaseLower("SUBI", {TMS340::SUBIW, TMS340::SUBIL})
+          .CaseLower("CMP", {TMS340::CMPrr})
+          .CaseLower("CMPI", {TMS340::CMPIW, TMS340::CMPIL})
+          .CaseLower("MOVE", {TMS340::MOVErr})
+          .CaseLower("MOVK", {TMS340::MOVK})
+          .CaseLower("MOVI", {TMS340::MOVIW, TMS340::MOVIL})
+          .Default({0});
+  unsigned Opcode = DefaultOpcode;
   if (!Opcode)
     return Error(NameLoc, "unrecognized instruction mnemonic");
-  const bool IsMOVI = Opcode == TMS340::MOVIW;
   const bool HasCompactImm = Opcode == TMS340::MOVK || Opcode == TMS340::ADDK ||
                              Opcode == TMS340::SUBK;
   const bool IsIncDec =
       Name.equals_insensitive("INC") || Name.equals_insensitive("DEC");
-  const bool HasRegSrc = !IsMOVI && !HasCompactImm;
+  const bool HasRegSrc = !LongOpcode && !HasCompactImm;
 
   MCAsmParser &Parser = getParser();
   MCOperand Src;
@@ -231,9 +245,9 @@ bool TMS340AsmParser::parseInstruction(ParseInstructionInfo &, StringRef Name,
       return true;
     Src = MCOperand::createReg(Reg);
   }
-  if (IsMOVI) {
+  if (LongOpcode) {
     int64_t Imm = Src.getImm();
-    if (parseMOVIWidth(SrcLoc, Imm, Opcode))
+    if (parseExtendedImmediate(Name, SrcLoc, Imm, LongOpcode, Opcode))
       return true;
     Src = MCOperand::createImm(SignExtend64<32>(Imm));
   }

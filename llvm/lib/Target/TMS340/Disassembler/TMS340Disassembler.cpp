@@ -57,10 +57,12 @@ static DecodeStatus decodeCompactImmediate(MCInst &Inst, uint64_t Encoding,
   return MCDisassembler::Success;
 }
 
-template <unsigned Width>
+template <unsigned Width, bool Complemented = false>
 static DecodeStatus decodeSignedImmediate(MCInst &Inst, uint64_t Encoding,
                                           uint64_t Address,
                                           const MCDisassembler *Decoder) {
+  if constexpr (Complemented)
+    Encoding = ~Encoding;
   Inst.addOperand(MCOperand::createImm(SignExtend64<Width>(Encoding)));
   return MCDisassembler::Success;
 }
@@ -104,14 +106,20 @@ DecodeStatus TMS340Disassembler::getInstruction(MCInst &Inst, uint64_t &Size,
 
   const uint16_t Word = support::endian::read16le(Bytes.data());
   switch (Word & 0xffe0) {
-  case 0x09c0: // MOVI word.
+  case 0x09c0: // MOVIW
+  case 0x0b00: // ADDIW
+  case 0x0b40: // CMPIW
+  case 0x0be0: // SUBIW
     Size = std::min<size_t>(Bytes.size(), 4);
     if (Size < 4)
       return Fail;
     return decodeInstruction(DecoderTable32, Inst,
                              support::endian::read32le(Bytes.data()), Address,
                              this, STI);
-  case 0x09e0: { // MOVI long.
+  case 0x09e0:   // MOVIL
+  case 0x0b20:   // ADDIL
+  case 0x0b60:   // CMPIL
+  case 0x0d00: { // SUBIL
     Size = std::min<size_t>(Bytes.size(), 6);
     if (Size < 6)
       return Fail;

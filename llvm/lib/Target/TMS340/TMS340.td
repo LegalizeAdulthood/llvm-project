@@ -144,41 +144,80 @@ def SUBBrr : ArithRR<0b0100011, "SUBB">;
 def CMPrr : SameFileRR<0b0100100, "CMP", (outs),
                       (ins GR32:$dst, GR32:$src)>;
 
-def MOVIWImm : Operand<i32> {
+def WordImm : Operand<i32> {
   let DecoderMethod = "decodeSignedImmediate<16>";
 }
 
-def MOVILImm : Operand<i32> {
+def LongImm : Operand<i32> {
   let DecoderMethod = "decodeSignedImmediate<32>";
 }
 
-class MOVIInst<int Bytes, Operand ImmOp, string Suffix> : Instruction {
+def ComplementedWordImm : Operand<i32> {
+  let EncoderMethod = "encodeComplementedImmediate";
+  let DecoderMethod = "decodeSignedImmediate<16, true>";
+}
+
+def ComplementedLongImm : Operand<i32> {
+  let EncoderMethod = "encodeComplementedImmediate";
+  let DecoderMethod = "decodeSignedImmediate<32, true>";
+}
+
+def LongImmReg : RegisterOperand<GR32> {
+  let PrintMethod = "printLongImmRegister";
+}
+
+class ExtendedImmInst<int Bytes, string Mnemonic, dag Outs, dag Ins,
+                      string Suffix> : Instruction {
   bits<5> dst;
 
   let Namespace = "TMS340";
   let Size = Bytes;
-  let OutOperandList = (outs GR32:$dst);
-  let InOperandList = (ins ImmOp:$imm);
-  let AsmString = "MOVI\t$imm, $dst"#Suffix;
+  let OutOperandList = Outs;
+  let InOperandList = Ins;
+  let AsmString = Mnemonic#"\t$imm, $dst"#Suffix;
   let mayLoad = 0;
   let mayStore = 0;
   let hasSideEffects = 1; // Updates status flags.
 }
 
-def MOVIW : MOVIInst<4, MOVIWImm, ", W"> {
+class WordImmInst<bits<11> Opcode, string Mnemonic, dag Outs, dag Ins>
+    : ExtendedImmInst<4, Mnemonic, Outs, Ins, ", W"> {
   bits<32> Inst;
   bits<16> imm;
 
   let Inst{31-16} = imm;
-  let Inst{15-5} = 0b00001001110;
+  let Inst{15-5} = Opcode;
   let Inst{4-0} = dst;
 }
 
-def MOVIL : MOVIInst<6, MOVILImm, ""> {
+class LongImmInst<bits<11> Opcode, string Mnemonic, dag Outs, dag Ins>
+    : ExtendedImmInst<6, Mnemonic, Outs, Ins, ""> {
   bits<48> Inst;
   bits<32> imm;
 
   let Inst{47-16} = imm;
-  let Inst{15-5} = 0b00001001111;
+  let Inst{15-5} = Opcode;
   let Inst{4-0} = dst;
 }
+
+multiclass TiedImm<bits<11> WordOpcode, bits<11> LongOpcode, string Mnemonic,
+                   Operand WImm, Operand LImm> {
+  let Constraints = "$oldDst = $dst" in {
+    def W : WordImmInst<WordOpcode, Mnemonic, (outs GR32:$dst),
+                        (ins GR32:$oldDst, WImm:$imm)>;
+    def L : LongImmInst<LongOpcode, Mnemonic, (outs LongImmReg:$dst),
+                        (ins GR32:$oldDst, LImm:$imm)>;
+  }
+}
+
+def MOVIW : WordImmInst<0x04e, "MOVI", (outs GR32:$dst), (ins WordImm:$imm)>;
+def MOVIL : LongImmInst<0x04f, "MOVI", (outs LongImmReg:$dst),
+                        (ins LongImm:$imm)>;
+
+defm ADDI : TiedImm<0x058, 0x059, "ADDI", WordImm, LongImm>;
+defm SUBI : TiedImm<0x05f, 0x068, "SUBI", ComplementedWordImm,
+                    ComplementedLongImm>;
+def CMPIW : WordImmInst<0x05a, "CMPI", (outs),
+                        (ins GR32:$dst, ComplementedWordImm:$imm)>;
+def CMPIL : LongImmInst<0x05b, "CMPI", (outs),
+                        (ins LongImmReg:$dst, ComplementedLongImm:$imm)>;

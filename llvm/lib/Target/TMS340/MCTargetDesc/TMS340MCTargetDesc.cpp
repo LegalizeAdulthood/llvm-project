@@ -56,6 +56,7 @@ public:
 
 private:
   void printOperand(const MCInst *MI, unsigned OpNo, raw_ostream &OS);
+  void printLongImmRegister(const MCInst *MI, unsigned OpNo, raw_ostream &OS);
 };
 
 class TMS340MCCodeEmitter : public MCCodeEmitter {
@@ -76,6 +77,9 @@ private:
   unsigned encodeMoveDst(const MCInst &MI, unsigned OpNo,
                          SmallVectorImpl<MCFixup> &Fixups,
                          const MCSubtargetInfo &STI) const;
+  unsigned encodeComplementedImmediate(const MCInst &MI, unsigned OpNo,
+                                       SmallVectorImpl<MCFixup> &Fixups,
+                                       const MCSubtargetInfo &STI) const;
   unsigned getMachineOpValue(const MCInst &MI, const MCOperand &Op,
                              SmallVectorImpl<MCFixup> &Fixups,
                              const MCSubtargetInfo &STI) const;
@@ -115,9 +119,6 @@ void TMS340InstPrinter::printInst(const MCInst *MI, uint64_t Address,
                                   StringRef Annot, const MCSubtargetInfo &STI,
                                   raw_ostream &OS) {
   printInstruction(MI, Address, OS);
-  // A small immediate needs L to retain its long encoding on reassembly.
-  if (MI->getOpcode() == TMS340::MOVIL && isInt<16>(MI->getOperand(1).getImm()))
-    OS << ", L";
   printAnnotation(OS, Annot);
 }
 
@@ -128,6 +129,14 @@ void TMS340InstPrinter::printOperand(const MCInst *MI, unsigned OpNo,
     OS << getRegisterName(Op.getReg());
   else
     OS << Op.getImm();
+}
+
+void TMS340InstPrinter::printLongImmRegister(const MCInst *MI, unsigned OpNo,
+                                             raw_ostream &OS) {
+  printOperand(MI, OpNo, OS);
+  // A small immediate needs L to retain its long encoding on reassembly.
+  if (isInt<16>(MI->getOperand(MI->getNumOperands() - 1).getImm()))
+    OS << ", L";
 }
 
 TMS340MCCodeEmitter::TMS340MCCodeEmitter(const MCInstrInfo &MII,
@@ -154,6 +163,12 @@ unsigned TMS340MCCodeEmitter::encodeMoveDst(const MCInst &MI, unsigned OpNo,
   const unsigned Src = MRI.getEncodingValue(MI.getOperand(1).getReg());
   // Use bit 4 of the encoded operand for M instead of the destination file.
   return (Dst & 0xf) | ((Dst ^ Src) & 0x10);
+}
+
+unsigned TMS340MCCodeEmitter::encodeComplementedImmediate(
+    const MCInst &MI, unsigned OpNo, SmallVectorImpl<MCFixup> &,
+    const MCSubtargetInfo &) const {
+  return ~static_cast<uint32_t>(MI.getOperand(OpNo).getImm());
 }
 
 unsigned TMS340MCCodeEmitter::getMachineOpValue(const MCInst &,
