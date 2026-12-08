@@ -51,7 +51,7 @@ def CompactImm : Operand<i32> {
   let DecoderMethod = "decodeCompactImmediate";
 }
 
-class CompactImmInst<bits<6> Opcode, string Mnemonic, dag Inputs>
+class CompactImmInst<bits<6> Opcode, string Mnemonic, dag Outs, dag Ins>
     : Instruction {
   bits<16> Inst;
   bits<5> dst;
@@ -59,8 +59,8 @@ class CompactImmInst<bits<6> Opcode, string Mnemonic, dag Inputs>
 
   let Namespace = "TMS340";
   let Size = 2;
-  let OutOperandList = (outs GR32:$dst);
-  let InOperandList = Inputs;
+  let OutOperandList = Outs;
+  let InOperandList = Ins;
   let AsmString = Mnemonic#"\t$imm, $dst";
   let mayLoad = 0;
   let mayStore = 0;
@@ -70,19 +70,31 @@ class CompactImmInst<bits<6> Opcode, string Mnemonic, dag Inputs>
   let Inst{4-0} = dst;
 }
 
-def MOVK : CompactImmInst<0b000110, "MOVK", (ins CompactImm:$imm)> {
+def MOVK : CompactImmInst<0b000110, "MOVK", (outs GR32:$dst),
+                          (ins CompactImm:$imm)> {
   let hasSideEffects = 0;
 }
 
 class CompactArithInst<bits<6> Opcode, string Mnemonic,
                        Operand Imm = CompactImm>
-    : CompactImmInst<Opcode, Mnemonic, (ins GR32:$oldDst, Imm:$imm)> {
+    : CompactImmInst<Opcode, Mnemonic, (outs GR32:$dst),
+                     (ins GR32:$oldDst, Imm:$imm)> {
   let Constraints = "$oldDst = $dst";
   let hasSideEffects = 1; // Updates status flags.
 }
 
 def ADDK : CompactArithInst<0b000100, "ADDK">;
 def SUBK : CompactArithInst<0b000101, "SUBK">;
+
+def ComplementedBitIndex : Operand<i32> {
+  let EncoderMethod = "encodeComplementedImmediate";
+  let DecoderMethod = "decodeComplementedBitIndex";
+}
+
+def BTSTri : CompactImmInst<0b000111, "BTST", (outs),
+                            (ins GR32:$dst, ComplementedBitIndex:$imm)> {
+  let hasSideEffects = 1; // Updates Z.
+}
 
 def NegatedShiftCount : Operand<i32> {
   let EncoderMethod = "encodeNegatedShiftCount";
@@ -179,6 +191,9 @@ def SUBrr : ArithRR<0b0100010, "SUB">;
 def SUBBrr : ArithRR<0b0100011, "SUBB">;
 def CMPrr : SameFileRR<0b0100100, "CMP", (outs),
                       (ins GR32:$dst, GR32:$src)>;
+
+def BTSTrr : SameFileRR<0b0100101, "BTST", (outs),
+                       (ins GR32:$dst, GR32:$src)>;
 
 def ANDrr : ArithRR<0b0101000, "AND">;
 def ANDNrr : ArithRR<0b0101001, "ANDN">;

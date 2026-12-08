@@ -184,6 +184,7 @@ bool TMS340AsmParser::parseInstruction(ParseInstructionInfo &, StringRef Name,
   enum class SourceKind {
     Register,
     RegisterOrShiftCount,
+    RegisterOrBitIndex,
     CompactImm,
     ExtendedImm,
     LongImm,
@@ -218,6 +219,8 @@ bool TMS340AsmParser::parseInstruction(ParseInstructionInfo &, StringRef Name,
           .CaseLower("CMP", {TMS340::CMPrr})
           .CaseLower("CMPI",
                      {TMS340::CMPIW, SourceKind::ExtendedImm, TMS340::CMPIL})
+          .CaseLower("BTST", {TMS340::BTSTrr, SourceKind::RegisterOrBitIndex,
+                              TMS340::BTSTri})
           .CaseLower("AND", {TMS340::ANDrr})
           .CaseLower("ANDI", {TMS340::ANDI, SourceKind::LongImm})
           .CaseLower("ANDN", {TMS340::ANDNrr})
@@ -255,7 +258,9 @@ bool TMS340AsmParser::parseInstruction(ParseInstructionInfo &, StringRef Name,
                                  Source != SourceKind::ImplicitOne &&
                                  Source != SourceKind::ImplicitDestination;
 
-  const bool AcceptsShiftCount = Source == SourceKind::RegisterOrShiftCount;
+  const bool AcceptsFiveBitImmediate =
+      Source == SourceKind::RegisterOrShiftCount ||
+      Source == SourceKind::RegisterOrBitIndex;
   MCAsmParser &Parser = getParser();
   MCOperand Src;
   SMLoc SrcLoc = Parser.getTok().getLoc(), SrcEnd;
@@ -267,7 +272,7 @@ bool TMS340AsmParser::parseInstruction(ParseInstructionInfo &, StringRef Name,
     if (parseRegister(Reg, SrcLoc, SrcEnd))
       return true;
     Src = MCOperand::createReg(Reg);
-  } else if (AcceptsShiftCount) {
+  } else if (AcceptsFiveBitImmediate) {
     MCRegister Reg;
     if (tryParseRegister(Reg, SrcLoc, SrcEnd).isSuccess())
       Src = MCOperand::createReg(Reg);
@@ -278,10 +283,14 @@ bool TMS340AsmParser::parseInstruction(ParseInstructionInfo &, StringRef Name,
       return true;
     if (Source == SourceKind::CompactImm && (Imm < 1 || Imm > 32))
       return Error(SrcLoc, "expected an immediate in the range [1, 32]");
-    if (AcceptsShiftCount) {
+    if (AcceptsFiveBitImmediate) {
+      StringRef OperandName = Source == SourceKind::RegisterOrBitIndex
+                                  ? "bit index"
+                                  : "shift count";
       if (Imm < 0)
-        return Error(SrcLoc, "shift count must be non-negative");
-      if (Imm > 31 && Warning(SrcLoc, "shift count truncated to 5 bits"))
+        return Error(SrcLoc, Twine(OperandName) + " must be non-negative");
+      if (Imm > 31 &&
+          Warning(SrcLoc, Twine(OperandName) + " truncated to 5 bits"))
         return true;
       Imm &= 0x1f;
       Opcode = AlternateOpcode;

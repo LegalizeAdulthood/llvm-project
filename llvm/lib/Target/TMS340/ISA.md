@@ -341,6 +341,29 @@ Both CPUs are covered by [byte round trips][rotate] and
 [rotate]: ../../../test/MC/TMS340/rotate.s
 [rotate-invalid]: ../../../test/MC/TMS340/rotate-invalid.s
 
+### Register bit tests
+
+Both forms read `Rd` and update only Z. The register form takes the
+bit index from the low five bits of `Rs` and requires both registers
+to share one file. Its word ends in `SSSS R DDDD`. The constant form
+stores the one's complement of the bit index in bits 9-5. A zero
+field selects bit 31, and bits 4-0 select the register.
+
+The assembler requires an absolute expression for the constant. It
+warns and truncates indices above 31 to five bits before complementing
+them, as TI documents. It rejects negative indices.
+
+| Form | Base word | LLVM record | TMS34010 page | TMS34020 page |
+| --- | --- | --- | --- | --- |
+| `BTST K, Rd` | `0x1c00` | [`BTSTri`][td] | 12-46 | 13-46 |
+| `BTST Rs, Rd` | `0x4a00` | [`BTSTrr`][td] | 12-47 | 13-47 |
+
+Both CPUs are covered by [byte round trips][btst] and
+[operand diagnostics][btst-invalid]. [TI manuals][guides]
+
+[btst]: ../../../test/MC/TMS340/btst.s
+[btst-invalid]: ../../../test/MC/TMS340/btst-invalid.s
+
 [guides]: https://bitsavers.org/components/ti/TMS340xx/
 [td]: TMS340.td
 [round-trip]: ../../../test/MC/TMS340/movk.s
