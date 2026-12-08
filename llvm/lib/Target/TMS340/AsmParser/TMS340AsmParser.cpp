@@ -20,6 +20,7 @@
 #include "llvm/MC/MCParser/MCTargetAsmParser.h"
 #include "llvm/MC/MCRegisterInfo.h"
 #include "llvm/MC/MCStreamer.h"
+#include "llvm/MC/MCSubtargetInfo.h"
 #include "llvm/MC/TargetRegistry.h"
 #include "llvm/Support/MathExtras.h"
 
@@ -244,8 +245,10 @@ bool TMS340AsmParser::parseInstruction(ParseInstructionInfo &, StringRef Name,
                              TMS340::SRLri})
           .CaseLower("RL", {TMS340::RLrr, SourceKind::RegisterOrShiftCount,
                             TMS340::RLri})
+          .CaseLower("LMO", {TMS340::LMOrr})
           .CaseLower("MODS", {TMS340::MODSrr})
           .CaseLower("MODU", {TMS340::MODUrr})
+          .CaseLower("RMO", {TMS340::RMOrr})
           .CaseLower("MOVE", {TMS340::MOVErr})
           .CaseLower("MOVK", {TMS340::MOVK, SourceKind::CompactImm})
           .CaseLower("MOVI",
@@ -254,6 +257,8 @@ bool TMS340AsmParser::parseInstruction(ParseInstructionInfo &, StringRef Name,
   unsigned Opcode = DefaultOpcode;
   if (!Opcode)
     return Error(NameLoc, "unrecognized instruction mnemonic");
+  if (Opcode == TMS340::RMOrr && !getSTI().hasFeature(TMS340::FeatureTMS34020))
+    return Error(NameLoc, "instruction requires: TMS34020");
   const bool HasExplicitSource = Source != SourceKind::None &&
                                  Source != SourceKind::ImplicitOne &&
                                  Source != SourceKind::ImplicitDestination;

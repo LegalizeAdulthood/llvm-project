@@ -215,8 +215,14 @@ def SRLrr : ArithRR<0b0110011, "SRL">;
 
 def RLrr : ArithRR<0b0110100, "RL">;
 
+def LMOrr : SameFileRR<0b0110101, "LMO", (outs GR32:$dst), (ins GR32:$src)>;
+
 def MODSrr : ArithRR<0b0110110, "MODS">;
 def MODUrr : ArithRR<0b0110111, "MODU">;
+
+def RMOrr : SameFileRR<0b0111101, "RMO", (outs GR32:$dst), (ins GR32:$src)> {
+  let Predicates = [HasTMS34020];
+}
 
 def WordImm : Operand<i32> {
   let DecoderMethod = "decodeSignedImmediate<16>";

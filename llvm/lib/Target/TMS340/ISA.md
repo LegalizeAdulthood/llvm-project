@@ -364,6 +364,26 @@ Both CPUs are covered by [byte round trips][btst] and
 [btst]: ../../../test/MC/TMS340/btst.s
 [btst-invalid]: ../../../test/MC/TMS340/btst-invalid.s
 
+### First-set-bit scans
+
+Both forms use `Rs, Rd` from one register file. The word ends in
+`SSSS R DDDD`. `LMO` writes the count of leading zeros for nonzero
+`Rs`. `RMO` writes the count of trailing zeros for nonzero `Rs`.
+Both write zero when `Rs` is zero and set Z according to whether
+`Rs` was zero. `RMO` requires the TMS34020 feature.
+
+| Form | Base word | LLVM record | TMS34010 page | TMS34020 page |
+| --- | --- | --- | --- | --- |
+| `LMO Rs, Rd` | `0x6a00` | [`LMOrr`][td] | 12-108 | 13-147 |
+| `RMO Rs, Rd` | `0x7a00` | [`RMOrr`][td] | - | 13-224 |
+
+The [round-trip tests][bit-scan] cover the encodings and CPU selection.
+[Operand diagnostics][bit-scan-invalid] cover register files and
+malformed operands. [TI manuals][guides]
+
+[bit-scan]: ../../../test/MC/TMS340/bit-scan.s
+[bit-scan-invalid]: ../../../test/MC/TMS340/bit-scan-invalid.s
+
 [guides]: https://bitsavers.org/components/ti/TMS340xx/
 [td]: TMS340.td
 [round-trip]: ../../../test/MC/TMS340/movk.s
