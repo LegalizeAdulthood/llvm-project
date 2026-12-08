@@ -64,6 +64,7 @@ class AsmLexer {
   bool AllowAtInIdentifier = false;
   bool AllowHashInIdentifier = false;
   bool IsAtStartOfStatement = true;
+  bool LexHexSuffixIntegers = false;
   bool LexMasmHexFloats = false;
   bool LexMasmIntegers = false;
   bool LexMasmStrings = false;
@@ -161,6 +162,9 @@ public:
   void setCommentConsumer(AsmCommentConsumer *CommentConsumer) {
     this->CommentConsumer = CommentConsumer;
   }
+
+  /// Accept hexadecimal integer literals with an h or H suffix.
+  void setLexHexSuffixIntegers(bool V) { LexHexSuffixIntegers = V; }
 
   /// Set whether to lex masm-style binary (e.g., 0b1101) and radix-specified
   /// literals (e.g., 0ABCh [hex], 576t [decimal], 77o [octal], 1101y [binary]).

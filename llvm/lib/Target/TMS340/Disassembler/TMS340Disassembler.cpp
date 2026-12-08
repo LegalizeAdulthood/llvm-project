@@ -18,6 +18,8 @@
 #include "llvm/MC/MCSubtargetInfo.h"
 #include "llvm/MC/TargetRegistry.h"
 #include "llvm/Support/Endian.h"
+#include "llvm/Support/MathExtras.h"
+#include <algorithm>
 
 #define DEBUG_TYPE "tms340-disassembler"
 
@@ -55,6 +57,14 @@ static DecodeStatus decodeMOVKImmediate(MCInst &Inst, uint64_t Encoding,
   return MCDisassembler::Success;
 }
 
+template <unsigned Width>
+static DecodeStatus decodeSignedImmediate(MCInst &Inst, uint64_t Encoding,
+                                          uint64_t Address,
+                                          const MCDisassembler *Decoder) {
+  Inst.addOperand(MCOperand::createImm(SignExtend64<Width>(Encoding)));
+  return MCDisassembler::Success;
+}
+
 static DecodeStatus decodeMoveRegisters(MCInst &Inst, uint64_t Word,
                                         uint64_t Address,
                                         const MCDisassembler *Decoder) {
@@ -78,9 +88,27 @@ DecodeStatus TMS340Disassembler::getInstruction(MCInst &Inst, uint64_t &Size,
   if (Bytes.size() < 2)
     return Fail;
 
-  Size = 2;
   const uint16_t Word = support::endian::read16le(Bytes.data());
-  return decodeInstruction(DecoderTable16, Inst, Word, Address, this, STI);
+  switch (Word & 0xffe0) {
+  case 0x09c0: // MOVI word.
+    Size = std::min<size_t>(Bytes.size(), 4);
+    if (Size < 4)
+      return Fail;
+    return decodeInstruction(DecoderTable32, Inst,
+                             support::endian::read32le(Bytes.data()), Address,
+                             this, STI);
+  case 0x09e0: { // MOVI long.
+    Size = std::min<size_t>(Bytes.size(), 6);
+    if (Size < 6)
+      return Fail;
+    const uint64_t Imm = support::endian::read32le(Bytes.data() + 2);
+    return decodeInstruction(DecoderTable48, Inst, Word | (Imm << 16), Address,
+                             this, STI);
+  }
+  default:
+    Size = 2;
+    return decodeInstruction(DecoderTable16, Inst, Word, Address, this, STI);
+  }
 }
 
 static MCDisassembler *createTMS340Disassembler(const Target &,

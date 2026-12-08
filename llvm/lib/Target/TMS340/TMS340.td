@@ -95,3 +95,42 @@ def MOVErr : Instruction {
   let Inst{4} = src{4}; // R: source register file.
   let Inst{3-0} = dst{3-0};
 }
+
+def MOVIWImm : Operand<i32> {
+  let DecoderMethod = "decodeSignedImmediate<16>";
+}
+
+def MOVILImm : Operand<i32> {
+  let DecoderMethod = "decodeSignedImmediate<32>";
+}
+
+class MOVIInst<int Bytes, Operand ImmOp, string Suffix> : Instruction {
+  bits<5> dst;
+
+  let Namespace = "TMS340";
+  let Size = Bytes;
+  let OutOperandList = (outs GR32:$dst);
+  let InOperandList = (ins ImmOp:$imm);
+  let AsmString = "MOVI\t$imm, $dst"#Suffix;
+  let mayLoad = 0;
+  let mayStore = 0;
+  let hasSideEffects = 1; // Updates status flags.
+}
+
+def MOVIW : MOVIInst<4, MOVIWImm, ", W"> {
+  bits<32> Inst;
+  bits<16> imm;
+
+  let Inst{31-16} = imm;
+  let Inst{15-5} = 0b00001001110;
+  let Inst{4-0} = dst;
+}
+
+def MOVIL : MOVIInst<6, MOVILImm, ""> {
+  bits<48> Inst;
+  bits<32> imm;
+
+  let Inst{47-16} = imm;
+  let Inst{15-5} = 0b00001001111;
+  let Inst{4-0} = dst;
+}

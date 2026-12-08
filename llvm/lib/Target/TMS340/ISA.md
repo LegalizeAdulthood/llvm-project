@@ -42,9 +42,35 @@ August 1990 TMS34020 User's Guide (2564006-9721). [TI manuals][guides]
 - [Operand diagnostics][move-invalid] reject registers outside either
   file and operands of the wrong kind.
 
+### `MOVI IW, Rd [, W]` and `MOVI IL, Rd [, L]`
+
+The short opcode is `00001001110 R DDDD` and is followed by one 16-bit
+immediate word. The processor sign-extends the immediate. The long opcode
+is `00001001111 R DDDD` and is followed by the low and then the high
+immediate word. All words are stored low byte first.
+
+An absolute immediate in the signed 16-bit range uses the short form by
+default. `W` forces the short form and warns on truncation. `L` forces
+the long form and sign-extends a 16-bit pattern, as in TI's example
+`MOVI 0FFFFh, A0, L`. The printer adds `L` when a long immediate could
+otherwise reassemble as a short instruction.
+
+See pp. 12-159--12-160 in the 1988 TMS34010 User's Guide and
+pp. 13-167--13-168 in the August 1990 TMS34020 User's Guide
+(2564006-9721). [TI manuals][guides]
+
+- LLVM instruction records [`TMS340::MOVIW` and `TMS340::MOVIL`][td].
+- [Assembly and disassembly][movi] check both widths against known
+  bytes and reassemble the printed text on both CPUs.
+- [Operand diagnostics][movi-invalid] check range and selector errors.
+  [Disassembly diagnostics][movi-truncated] check partial instructions.
+
 [guides]: https://bitsavers.org/components/ti/TMS340xx/
 [td]: TMS340.td
 [round-trip]: ../../../test/MC/TMS340/movk.s
 [invalid]: ../../../test/MC/TMS340/movk-invalid.s
 [move]: ../../../test/MC/TMS340/move.s
 [move-invalid]: ../../../test/MC/TMS340/move-invalid.s
+[movi]: ../../../test/MC/TMS340/movi.s
+[movi-invalid]: ../../../test/MC/TMS340/movi-invalid.s
+[movi-truncated]: ../../../test/MC/TMS340/movi-truncated.txt

@@ -401,6 +401,18 @@ static std::string radixName(unsigned Radix) {
 ///   Hex integer: 0x[0-9a-fA-F]+ or [0x]?[0-9][0-9a-fA-F]*[hH]
 ///   Decimal integer: [1-9][0-9]*
 AsmToken AsmLexer::LexDigit() {
+  if (LexHexSuffixIntegers && isDigit(CurPtr[-1])) {
+    const char *End = CurPtr;
+    if (doHexLookAhead(End, 10, true) == 16) {
+      CurPtr = End + 1;
+      StringRef Result(TokStart, CurPtr - TokStart);
+      APInt Value(128, 0, true);
+      if (Result.drop_back().getAsInteger(16, Value))
+        return ReturnError(TokStart, "invalid hexadecimal number");
+      return intToken(Result, Value);
+    }
+  }
+
   // MASM-flavor binary integer: [01]+[yY] (if DefaultRadix < 16, [bByY])
   // MASM-flavor octal integer: [0-7]+[oOqQ]
   // MASM-flavor decimal integer: [0-9]+[tT] (if DefaultRadix < 16, [dDtT])

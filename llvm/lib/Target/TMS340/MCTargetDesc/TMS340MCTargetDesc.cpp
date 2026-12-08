@@ -24,6 +24,7 @@
 #include "llvm/MC/TargetRegistry.h"
 #include "llvm/Support/EndianStream.h"
 #include "llvm/Support/ErrorHandling.h"
+#include "llvm/Support/MathExtras.h"
 
 #define GET_INSTRINFO_MC_DESC
 #include "TMS340GenInstrInfo.inc"
@@ -58,10 +59,11 @@ private:
 };
 
 class TMS340MCCodeEmitter : public MCCodeEmitter {
+  const MCInstrInfo &MII;
   const MCRegisterInfo &MRI;
 
 public:
-  explicit TMS340MCCodeEmitter(const MCRegisterInfo &MRI) : MRI(MRI) {}
+  TMS340MCCodeEmitter(const MCInstrInfo &MII, const MCRegisterInfo &MRI);
 
   void encodeInstruction(const MCInst &MI, SmallVectorImpl<char> &Bytes,
                          SmallVectorImpl<MCFixup> &Fixups,
@@ -113,6 +115,9 @@ void TMS340InstPrinter::printInst(const MCInst *MI, uint64_t Address,
                                   StringRef Annot, const MCSubtargetInfo &STI,
                                   raw_ostream &OS) {
   printInstruction(MI, Address, OS);
+  // A small immediate needs L to retain its long encoding on reassembly.
+  if (MI->getOpcode() == TMS340::MOVIL && isInt<16>(MI->getOperand(1).getImm()))
+    OS << ", L";
   printAnnotation(OS, Annot);
 }
 
@@ -125,13 +130,21 @@ void TMS340InstPrinter::printOperand(const MCInst *MI, unsigned OpNo,
     OS << Op.getImm();
 }
 
+TMS340MCCodeEmitter::TMS340MCCodeEmitter(const MCInstrInfo &MII,
+                                         const MCRegisterInfo &MRI)
+    : MII(MII), MRI(MRI) {}
+
 void TMS340MCCodeEmitter::encodeInstruction(const MCInst &MI,
                                             SmallVectorImpl<char> &Bytes,
                                             SmallVectorImpl<MCFixup> &Fixups,
                                             const MCSubtargetInfo &STI) const {
-  const auto Word =
-      static_cast<uint16_t>(getBinaryCodeForInstr(MI, Fixups, STI));
-  support::endian::write(Bytes, Word, llvm::endianness::little);
+  uint64_t Encoding = getBinaryCodeForInstr(MI, Fixups, STI);
+  const unsigned Size = MII.get(MI.getOpcode()).getSize();
+  for (unsigned I = 0; I < Size; I += 2) {
+    support::endian::write(Bytes, static_cast<uint16_t>(Encoding),
+                           llvm::endianness::little);
+    Encoding >>= 16;
+  }
 }
 
 unsigned TMS340MCCodeEmitter::encodeMoveDst(const MCInst &MI, unsigned OpNo,
@@ -205,9 +218,9 @@ static MCInstPrinter *createTMS340InstPrinter(const Triple &, unsigned Variant,
   return new TMS340InstPrinter(MAI, MII, MRI);
 }
 
-static MCCodeEmitter *createTMS340MCCodeEmitter(const MCInstrInfo &,
+static MCCodeEmitter *createTMS340MCCodeEmitter(const MCInstrInfo &MII,
                                                 MCContext &Ctx) {
-  return new TMS340MCCodeEmitter(*Ctx.getRegisterInfo());
+  return new TMS340MCCodeEmitter(MII, *Ctx.getRegisterInfo());
 }
 
 static MCAsmBackend *createTMS340AsmBackend(const Target &,
