@@ -60,11 +60,13 @@ private:
                                SMLoc &End) override;
   bool matchRegisterFiles(MCRegister &Src, SMRange SrcRange, MCRegister &Dst,
                           SMRange DstRange);
+  enum class AddressUpdate { None, PostIncrement, PreDecrement };
+
   struct MoveOperand {
     MCOperand Value;
     SMRange Range;
     bool Indirect = false;
-    bool PostIncrement = false;
+    AddressUpdate Update = AddressUpdate::None;
     MCOperand Offset;
     SMRange OffsetRange;
   };
@@ -192,16 +194,25 @@ bool TMS340AsmParser::parseMoveOperand(MoveOperand &Operand) {
     return false;
   }
 
+  const bool PreDecrement = parseOptionalToken(AsmToken::Minus);
   Operand.Indirect = parseOptionalToken(AsmToken::Star);
+  if (PreDecrement && !Operand.Indirect)
+    return Error(Parser.getTok().getLoc(), "expected '*' after '-'");
   MCRegister Reg;
   if (parseRegister(Reg, Operand.Range.Start, Operand.Range.End))
     return true;
   Operand.Value = MCOperand::createReg(Reg);
   if (!Operand.Indirect)
     return false;
-  Operand.PostIncrement = parseOptionalToken(AsmToken::Plus);
-  return !Operand.PostIncrement &&
-         parseOptionalDisplacement(Operand.Offset, Operand.OffsetRange);
+  if (PreDecrement) {
+    Operand.Update = AddressUpdate::PreDecrement;
+    return false;
+  }
+  if (parseOptionalToken(AsmToken::Plus)) {
+    Operand.Update = AddressUpdate::PostIncrement;
+    return false;
+  }
+  return parseOptionalDisplacement(Operand.Offset, Operand.OffsetRange);
 }
 
 bool TMS340AsmParser::parseOptionalFieldSelector(MCOperand &Field,
@@ -232,20 +243,30 @@ bool TMS340AsmParser::parseMove(StringRef Name, SMLoc NameLoc,
     if (!Src.Value.isReg() || !Dst.Value.isReg() || Src.Offset.isValid() ||
         Dst.Offset.isValid())
       return Error(NameLoc, "MOVE addressing mode is unsupported");
+    const unsigned Update =
+        static_cast<unsigned>(Src.Indirect ? Src.Update : Dst.Update);
     if (Src.Indirect && Dst.Indirect) {
-      if (Src.PostIncrement != Dst.PostIncrement)
-        return Error(NameLoc, "MOVE indirect copies require postincrement on "
-                              "both operands or neither");
-      Opcode = Src.PostIncrement ? TMS340::MOVEmpmp : TMS340::MOVEmm;
+      if (Src.Update != Dst.Update)
+        return Error(NameLoc,
+                     "MOVE indirect copies require matching address updates");
+      constexpr unsigned Opcodes[] = {TMS340::MOVEmm, TMS340::MOVEmpmp,
+                                      TMS340::MOVEmdmd};
+      Opcode = Opcodes[Update];
     } else if (Src.Indirect) {
-      Opcode = Src.PostIncrement ? TMS340::MOVEmpr : TMS340::MOVEmr;
+      constexpr unsigned Opcodes[] = {TMS340::MOVEmr, TMS340::MOVEmpr,
+                                      TMS340::MOVEmdr};
+      Opcode = Opcodes[Update];
     } else if (Dst.Indirect) {
-      Opcode = Dst.PostIncrement ? TMS340::MOVErmp : TMS340::MOVErm;
+      constexpr unsigned Opcodes[] = {TMS340::MOVErm, TMS340::MOVErmp,
+                                      TMS340::MOVErmd};
+      Opcode = Opcodes[Update];
     } else {
       Opcode = TMS340::MOVErr;
     }
-  } else if (Src.PostIncrement || Dst.PostIncrement) {
-    return Error(NameLoc, "MOVB does not support postincrement");
+  } else if (Src.Update != AddressUpdate::None ||
+             Dst.Update != AddressUpdate::None) {
+    return Error(NameLoc,
+                 "MOVB does not support postincrement or predecrement");
   } else if (Src.Value.isImm() && Dst.Value.isImm()) {
     Opcode = TMS340::MOVBaa;
   } else if (Src.Value.isImm() || Dst.Value.isImm()) {

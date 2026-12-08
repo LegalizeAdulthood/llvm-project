@@ -1,9 +1,9 @@
 ; RUN: llvm-mc -triple=tms340 -mcpu=tms34010 -verify < %s
 ; RUN: llvm-mc -triple=tms340 -mcpu=tms34020 -verify < %s
 
-; expected-error@+1 {{MOVE indirect copies require postincrement on both operands or neither}}
+; expected-error@+1 {{MOVE indirect copies require matching address updates}}
         MOVE *A1+, *A2
-; expected-error@+1 {{MOVE indirect copies require postincrement on both operands or neither}}
+; expected-error@+1 {{MOVE indirect copies require matching address updates}}
         MOVE *A1, *A2+, 1
 
 ; expected-error@+1 {{register operands must be in the same file}}
@@ -20,5 +20,5 @@
 ; expected-error@+1 {{expected absolute expression}}
         MOVE *A0+, *A1+, field
 
-; expected-error@+1 {{MOVB does not support postincrement}}
+; expected-error@+1 {{MOVB does not support postincrement or predecrement}}
         MOVB A0, *A1+

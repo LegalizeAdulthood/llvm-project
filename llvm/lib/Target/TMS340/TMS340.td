@@ -258,32 +258,43 @@ def MOVEmm : IndirectFieldMove<0b100010, (outs),
   let hasSideEffects = 0;
 }
 
-def MOVErmp : IndirectFieldMove<0b100100, (outs GR32:$dst),
-    (ins GR32:$src, GR32:$oldDst, i32imm:$selector)> {
-  let AsmString = "MOVE\t$src, *$dst+, $selector";
+class FieldMoveUpdateDst<bits<6> Opcode, string Operands>
+    : IndirectFieldMove<Opcode, (outs GR32:$dst),
+                        (ins GR32:$src, GR32:$oldDst, i32imm:$selector)> {
+  let AsmString = "MOVE\t"#Operands#", $selector";
   let Constraints = "$oldDst = $dst";
   let DecoderMethod = "decodeSameFileWithField<true, false>";
   let mayStore = 1;
   let hasSideEffects = 0;
 }
 
-def MOVEmpr : IndirectFieldMove<0b100101, (outs GR32:$dst, GR32:$src),
-    (ins GR32:$oldSrc, i32imm:$selector)> {
-  let AsmString = "MOVE\t*$src+, $dst, $selector";
+class FieldMoveUpdateSrc<bits<6> Opcode, string Operands>
+    : IndirectFieldMove<Opcode, (outs GR32:$dst, GR32:$src),
+                        (ins GR32:$oldSrc, i32imm:$selector)> {
+  let AsmString = "MOVE\t"#Operands#", $selector";
   let Constraints = "$oldSrc = $src";
   let DecoderMethod = "decodeSameFileWithField<false, true>";
   let mayLoad = 1;
 }
 
-def MOVEmpmp : IndirectFieldMove<0b100110, (outs GR32:$dst, GR32:$src),
-    (ins GR32:$oldDst, GR32:$oldSrc, i32imm:$selector)> {
-  let AsmString = "MOVE\t*$src+, *$dst+, $selector";
+class FieldMoveUpdateBoth<bits<6> Opcode, string Operands>
+    : IndirectFieldMove<Opcode, (outs GR32:$dst, GR32:$src),
+                        (ins GR32:$oldDst, GR32:$oldSrc, i32imm:$selector)> {
+  let AsmString = "MOVE\t"#Operands#", $selector";
   let Constraints = "$oldDst = $dst, $oldSrc = $src";
   let DecoderMethod = "decodeSameFileWithField<true, true>";
   let mayLoad = 1;
   let mayStore = 1;
   let hasSideEffects = 0;
 }
+
+def MOVErmp : FieldMoveUpdateDst<0b100100, "$src, *$dst+">;
+def MOVEmpr : FieldMoveUpdateSrc<0b100101, "*$src+, $dst">;
+def MOVEmpmp : FieldMoveUpdateBoth<0b100110, "*$src+, *$dst+">;
+
+def MOVErmd : FieldMoveUpdateDst<0b101000, "$src, -*$dst">;
+def MOVEmdr : FieldMoveUpdateSrc<0b101001, "-*$src, $dst">;
+def MOVEmdmd : FieldMoveUpdateBoth<0b101010, "-*$src, -*$dst">;
 
 def MOVBrm : SameFileRR<0b1000110, "MOVB", (outs), (ins GR32:$dst, GR32:$src)> {
   let AsmString = "MOVB\t$src, *$dst";

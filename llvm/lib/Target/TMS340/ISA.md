@@ -553,6 +553,32 @@ definition and a tied input in the LLVM instruction.
 [move-field-postincrement-invalid]:
   ../../../test/MC/TMS340/move-field-postincrement-invalid.s
 
+### Register-indirect field moves with predecrement
+
+The address register marked with `-*` is decremented by the selected
+field size before the access. A copy with the same address register
+on both sides decrements it twice. If a load uses the same register
+for the address and result, the loaded value overwrites the address.
+
+The selector and shared register file use the plain indirect bit
+layout. Each updated address register is a definition with a tied
+input.
+
+| Form | Base word | LLVM record | TMS34010 page | TMS34020 page |
+| --- | --- | --- | --- | --- |
+| `MOVE Rs, -*Rd [, F]` | `0xa000` | [`MOVErmd`][td] | 12-130 | 13-160 |
+| `MOVE -*Rs, Rd [, F]` | `0xa400` | [`MOVEmdr`][td] | 12-143 | 13-161 |
+| `MOVE -*Rs, -*Rd [, F]` | `0xa800` | [`MOVEmdmd`][td] | 12-145 | 13-161 |
+
+[Round trips and MC operands][move-field-predecrement] and
+[operand diagnostics][move-field-predecrement-invalid] cover both CPUs.
+[TI manuals][guides]
+
+[move-field-predecrement]:
+  ../../../test/MC/TMS340/move-field-predecrement.s
+[move-field-predecrement-invalid]:
+  ../../../test/MC/TMS340/move-field-predecrement-invalid.s
+
 [guides]: https://bitsavers.org/components/ti/TMS340xx/
 [td]: TMS340.td
 [round-trip]: ../../../test/MC/TMS340/movk.s
