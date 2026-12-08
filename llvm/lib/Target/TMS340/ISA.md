@@ -249,6 +249,34 @@ Both CPUs are covered by the [byte round trips][logic-reg] and
 [logic-reg]: ../../../test/MC/TMS340/logic-reg.s
 [logic-reg-invalid]: ../../../test/MC/TMS340/logic-reg-invalid.s
 
+### Long-immediate logic
+
+Each form uses a six-byte instruction. The first word ends in
+`R DDDD`, followed by the low and high words of the encoded immediate.
+The assembler accepts signed and unsigned 32-bit literals. The printer
+uses signed decimal and the two-operand spelling for every value.
+Each form reads and writes `Rd` and sets Z according to the result.
+
+| Form | Base word | LLVM record | TMS34010 page | TMS34020 page |
+| --- | --- | --- | --- | --- |
+| `ANDI IL, Rd` | `0x0b80` | [`ANDI`][td] | 12-43 | 13-41 |
+| `ANDNI IL, Rd` | `0x0b80` | [`ANDI`][td] | 12-45 | 13-43 |
+| `ORI IL, Rd` | `0x0ba0` | [`ORI`][td] | 12-173 | 13-183 |
+| `XORI IL, Rd` | `0x0bc0` | [`XORI`][td] | 12-256 | 13-267 |
+
+`ANDI` complements the literal before encoding. `ANDNI` stores the
+literal directly. The printer represents the shared encoding with
+`ANDI` and the complement of the stored bits. `ORI` and `XORI` encode
+the literal directly. [TI manuals][guides]
+
+Both CPUs are covered by [byte round trips][logic-imm],
+[operand diagnostics][logic-imm-invalid], and
+[truncated instruction checks][logic-imm-truncated].
+
+[logic-imm]: ../../../test/MC/TMS340/logic-imm.s
+[logic-imm-invalid]: ../../../test/MC/TMS340/logic-imm-invalid.s
+[logic-imm-truncated]: ../../../test/MC/TMS340/logic-imm-truncated.txt
+
 [guides]: https://bitsavers.org/components/ti/TMS340xx/
 [td]: TMS340.td
 [round-trip]: ../../../test/MC/TMS340/movk.s

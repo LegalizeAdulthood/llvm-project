@@ -119,6 +119,9 @@ DecodeStatus TMS340Disassembler::getInstruction(MCInst &Inst, uint64_t &Size,
   case 0x09e0:   // MOVIL
   case 0x0b20:   // ADDIL
   case 0x0b60:   // CMPIL
+  case 0x0b80:   // ANDI
+  case 0x0ba0:   // ORI
+  case 0x0bc0:   // XORI
   case 0x0d00: { // SUBIL
     Size = std::min<size_t>(Bytes.size(), 6);
     if (Size < 6)

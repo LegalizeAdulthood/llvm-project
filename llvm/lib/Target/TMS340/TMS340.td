@@ -249,6 +249,16 @@ multiclass TiedImm<bits<11> WordOpcode, bits<11> LongOpcode, string Mnemonic,
   }
 }
 
+class LogicImm<bits<11> Opcode, string Mnemonic, Operand Imm>
+    : LongImmInst<Opcode, Mnemonic, (outs GR32:$dst),
+                  (ins GR32:$oldDst, Imm:$imm)> {
+  let Constraints = "$oldDst = $dst";
+}
+
+def ANDI : LogicImm<0x05c, "ANDI", ComplementedLongImm>;
+def ORI : LogicImm<0x05d, "ORI", LongImm>;
+def XORI : LogicImm<0x05e, "XORI", LongImm>;
+
 def MOVIW : WordImmInst<0x04e, "MOVI", (outs GR32:$dst), (ins WordImm:$imm)>;
 def MOVIL : LongImmInst<0x04f, "MOVI", (outs LongImmReg:$dst),
                         (ins LongImm:$imm)>;

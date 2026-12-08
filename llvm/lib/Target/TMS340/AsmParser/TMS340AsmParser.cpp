@@ -59,8 +59,8 @@ private:
                                SMLoc &End) override;
   bool matchRegisterFiles(MCRegister &Src, SMRange SrcRange, MCRegister &Dst,
                           SMRange DstRange);
-  bool parseExtendedImmediate(StringRef Name, SMLoc ImmLoc, int64_t &Imm,
-                              unsigned LongOpcode, unsigned &Opcode);
+  bool parseImmediateWidth(StringRef Name, SMLoc ImmLoc, int64_t &Imm,
+                           unsigned LongOpcode, unsigned &Opcode);
   bool parseInstruction(ParseInstructionInfo &Info, StringRef Name,
                         SMLoc NameLoc, OperandVector &Operands) override;
   bool matchAndEmitInstruction(SMLoc IDLoc, unsigned &Opcode,
@@ -146,13 +146,9 @@ bool TMS340AsmParser::matchRegisterFiles(MCRegister &Src, SMRange SrcRange,
   return false;
 }
 
-bool TMS340AsmParser::parseExtendedImmediate(StringRef Name, SMLoc ImmLoc,
-                                             int64_t &Imm, unsigned LongOpcode,
-                                             unsigned &Opcode) {
-  if (!isInt<32>(Imm) && !isUInt<32>(Imm))
-    return Error(ImmLoc,
-                 Twine(Name.upper()) + " immediate does not fit in 32 bits");
-
+bool TMS340AsmParser::parseImmediateWidth(StringRef Name, SMLoc ImmLoc,
+                                          int64_t &Imm, unsigned LongOpcode,
+                                          unsigned &Opcode) {
   if (!parseOptionalToken(AsmToken::Comma)) {
     if (!isInt<16>(Imm))
       Opcode = LongOpcode;
@@ -189,6 +185,8 @@ bool TMS340AsmParser::parseInstruction(ParseInstructionInfo &, StringRef Name,
     Register,
     CompactImm,
     ExtendedImm,
+    LongImm,
+    InvertedLongImm,
     ImplicitOne,
     ImplicitDestination,
     None
@@ -220,9 +218,13 @@ bool TMS340AsmParser::parseInstruction(ParseInstructionInfo &, StringRef Name,
           .CaseLower("CMPI",
                      {TMS340::CMPIW, SourceKind::ExtendedImm, TMS340::CMPIL})
           .CaseLower("AND", {TMS340::ANDrr})
+          .CaseLower("ANDI", {TMS340::ANDI, SourceKind::LongImm})
           .CaseLower("ANDN", {TMS340::ANDNrr})
+          .CaseLower("ANDNI", {TMS340::ANDI, SourceKind::InvertedLongImm})
           .CaseLower("OR", {TMS340::ORrr})
+          .CaseLower("ORI", {TMS340::ORI, SourceKind::LongImm})
           .CaseLower("XOR", {TMS340::XORrr})
+          .CaseLower("XORI", {TMS340::XORI, SourceKind::LongImm})
           .CaseLower("CLR", {TMS340::XORrr, SourceKind::ImplicitDestination})
           .CaseLower("DIVS", {TMS340::DIVSrr})
           .CaseLower("DIVU", {TMS340::DIVUrr})
@@ -278,10 +280,17 @@ bool TMS340AsmParser::parseInstruction(ParseInstructionInfo &, StringRef Name,
       return true;
     Src = MCOperand::createReg(Reg);
   }
-  if (LongOpcode) {
+  if (LongOpcode || Source == SourceKind::LongImm ||
+      Source == SourceKind::InvertedLongImm) {
     int64_t Imm = Src.getImm();
-    if (parseExtendedImmediate(Name, SrcLoc, Imm, LongOpcode, Opcode))
+    if (!isInt<32>(Imm) && !isUInt<32>(Imm))
+      return Error(SrcLoc,
+                   Twine(Name.upper()) + " immediate does not fit in 32 bits");
+    if (LongOpcode &&
+        parseImmediateWidth(Name, SrcLoc, Imm, LongOpcode, Opcode))
       return true;
+    if (Source == SourceKind::InvertedLongImm)
+      Imm = ~Imm;
     Src = MCOperand::createImm(SignExtend64<32>(Imm));
   }
   if (Parser.parseEOL())

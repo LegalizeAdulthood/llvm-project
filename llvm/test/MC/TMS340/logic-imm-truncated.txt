@@ -1,0 +1,12 @@
+; RUN: echo 8f 0b | llvm-mc -triple=tms340 -mcpu=tms34010 -disassemble --hex 2>&1 | FileCheck %s
+; RUN: echo ba 0b b3 18 | llvm-mc -triple=tms340 -mcpu=tms34010 -disassemble --hex 2>&1 | FileCheck %s
+; RUN: echo df 0b b3 18 ff | llvm-mc -triple=tms340 -mcpu=tms34010 -disassemble --hex 2>&1 | FileCheck %s
+
+; RUN: echo 8f 0b | llvm-mc -triple=tms340 -mcpu=tms34020 -disassemble --hex 2>&1 | FileCheck %s
+; RUN: echo ba 0b b3 18 | llvm-mc -triple=tms340 -mcpu=tms34020 -disassemble --hex 2>&1 | FileCheck %s
+; RUN: echo df 0b b3 18 ff | llvm-mc -triple=tms340 -mcpu=tms34020 -disassemble --hex 2>&1 | FileCheck %s
+
+; The incomplete extension bytes must be consumed with the opcode.
+; CHECK-NOT: {{ANDI|ANDNI|ORI|XORI|MOVK}}
+; CHECK: warning: invalid instruction encoding
+; CHECK-NOT: {{ANDI|ANDNI|ORI|XORI|MOVK|invalid instruction encoding}}
