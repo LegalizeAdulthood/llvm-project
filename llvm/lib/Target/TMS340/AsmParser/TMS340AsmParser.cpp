@@ -185,51 +185,65 @@ bool TMS340AsmParser::parseExtendedImmediate(StringRef Name, SMLoc ImmLoc,
 
 bool TMS340AsmParser::parseInstruction(ParseInstructionInfo &, StringRef Name,
                                        SMLoc NameLoc, OperandVector &Operands) {
+  enum class SourceKind {
+    Register,
+    CompactImm,
+    ExtendedImm,
+    ImplicitOne,
+    None
+  };
   struct Opcodes {
     unsigned Default;
+    SourceKind Source = SourceKind::Register;
     unsigned Long = 0;
   };
-  const auto [DefaultOpcode, LongOpcode] =
+  const auto [DefaultOpcode, Source, LongOpcode] =
       StringSwitch<Opcodes>(Name)
+          .CaseLower("ABS", {TMS340::ABS, SourceKind::None})
+          .CaseLower("NEG", {TMS340::NEG, SourceKind::None})
+          .CaseLower("NEGB", {TMS340::NEGB, SourceKind::None})
           .CaseLower("ADD", {TMS340::ADDrr})
           .CaseLower("ADDC", {TMS340::ADDCrr})
-          .CasesLower({"ADDK", "INC"}, {TMS340::ADDK})
-          .CaseLower("ADDI", {TMS340::ADDIW, TMS340::ADDIL})
+          .CaseLower("ADDK", {TMS340::ADDK, SourceKind::CompactImm})
+          .CaseLower("INC", {TMS340::ADDK, SourceKind::ImplicitOne})
+          .CaseLower("ADDI",
+                     {TMS340::ADDIW, SourceKind::ExtendedImm, TMS340::ADDIL})
           .CaseLower("SUB", {TMS340::SUBrr})
           .CaseLower("SUBB", {TMS340::SUBBrr})
-          .CasesLower({"SUBK", "DEC"}, {TMS340::SUBK})
-          .CaseLower("SUBI", {TMS340::SUBIW, TMS340::SUBIL})
+          .CaseLower("SUBK", {TMS340::SUBK, SourceKind::CompactImm})
+          .CaseLower("DEC", {TMS340::SUBK, SourceKind::ImplicitOne})
+          .CaseLower("SUBI",
+                     {TMS340::SUBIW, SourceKind::ExtendedImm, TMS340::SUBIL})
           .CaseLower("CMP", {TMS340::CMPrr})
-          .CaseLower("CMPI", {TMS340::CMPIW, TMS340::CMPIL})
+          .CaseLower("CMPI",
+                     {TMS340::CMPIW, SourceKind::ExtendedImm, TMS340::CMPIL})
           .CaseLower("MOVE", {TMS340::MOVErr})
-          .CaseLower("MOVK", {TMS340::MOVK})
-          .CaseLower("MOVI", {TMS340::MOVIW, TMS340::MOVIL})
+          .CaseLower("MOVK", {TMS340::MOVK, SourceKind::CompactImm})
+          .CaseLower("MOVI",
+                     {TMS340::MOVIW, SourceKind::ExtendedImm, TMS340::MOVIL})
           .Default({0});
   unsigned Opcode = DefaultOpcode;
   if (!Opcode)
     return Error(NameLoc, "unrecognized instruction mnemonic");
-  const bool HasCompactImm = Opcode == TMS340::MOVK || Opcode == TMS340::ADDK ||
-                             Opcode == TMS340::SUBK;
-  const bool IsIncDec =
-      Name.equals_insensitive("INC") || Name.equals_insensitive("DEC");
-  const bool HasRegSrc = !LongOpcode && !HasCompactImm;
+  const bool HasExplicitSource =
+      Source != SourceKind::None && Source != SourceKind::ImplicitOne;
 
   MCAsmParser &Parser = getParser();
   MCOperand Src;
   SMLoc SrcLoc = Parser.getTok().getLoc(), SrcEnd;
-  if (IsIncDec) {
+  if (Source == SourceKind::ImplicitOne) {
     Src = MCOperand::createImm(1);
     SrcLoc = SrcEnd = NameLoc;
-  } else if (HasRegSrc) {
+  } else if (Source == SourceKind::Register) {
     MCRegister Reg;
     if (parseRegister(Reg, SrcLoc, SrcEnd))
       return true;
     Src = MCOperand::createReg(Reg);
-  } else {
+  } else if (HasExplicitSource) {
     int64_t Imm;
     if (Parser.parseAbsoluteExpression(Imm))
       return true;
-    if (HasCompactImm && (Imm < 1 || Imm > 32))
+    if (Source == SourceKind::CompactImm && (Imm < 1 || Imm > 32))
       return Error(SrcLoc, "expected an immediate in the range [1, 32]");
     Src = MCOperand::createImm(Imm);
     SrcEnd = Parser.getTok().getLoc();
@@ -237,9 +251,10 @@ bool TMS340AsmParser::parseInstruction(ParseInstructionInfo &, StringRef Name,
 
   MCRegister Dst;
   SMLoc DstLoc, DstEnd;
-  if ((!IsIncDec && Parser.parseComma()) || parseRegister(Dst, DstLoc, DstEnd))
+  if ((HasExplicitSource && Parser.parseComma()) ||
+      parseRegister(Dst, DstLoc, DstEnd))
     return true;
-  if (HasRegSrc && Opcode != TMS340::MOVErr) {
+  if (Source == SourceKind::Register && Opcode != TMS340::MOVErr) {
     MCRegister Reg = Src.getReg();
     if (matchRegisterFiles(Reg, {SrcLoc, SrcEnd}, Dst, {DstLoc, DstEnd}))
       return true;
@@ -255,7 +270,8 @@ bool TMS340AsmParser::parseInstruction(ParseInstructionInfo &, StringRef Name,
     return true;
 
   Operands.push_back(std::make_unique<TMS340Operand>(Name, NameLoc, Opcode));
-  Operands.push_back(std::make_unique<TMS340Operand>(Src, SrcLoc, SrcEnd));
+  if (Source != SourceKind::None)
+    Operands.push_back(std::make_unique<TMS340Operand>(Src, SrcLoc, SrcEnd));
   Operands.push_back(std::make_unique<TMS340Operand>(MCOperand::createReg(Dst),
                                                      DstLoc, DstEnd));
   return false;
@@ -273,11 +289,13 @@ bool TMS340AsmParser::matchAndEmitInstruction(SMLoc IDLoc, unsigned &Opcode,
   Inst.setOpcode(Opcode);
   Inst.setLoc(IDLoc);
   const MCOperand Dst =
-      static_cast<const TMS340Operand &>(*Operands[2]).getValue();
+      static_cast<const TMS340Operand &>(*Operands.back()).getValue();
   Inst.addOperand(Dst);
   if (MII.get(Opcode).getOperandConstraint(1, MCOI::TIED_TO) == 0)
     Inst.addOperand(Dst);
-  Inst.addOperand(static_cast<const TMS340Operand &>(*Operands[1]).getValue());
+  if (Operands.size() == 3)
+    Inst.addOperand(
+        static_cast<const TMS340Operand &>(*Operands[1]).getValue());
   Out.emitInstruction(Inst, getSTI());
   return false;
 }

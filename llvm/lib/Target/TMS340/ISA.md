@@ -139,6 +139,27 @@ See the 1988 TMS34010 and August 1990 TMS34020 user's guides.
 - [Operand diagnostics][arith-extended-invalid] and [truncation
   diagnostics][arith-extended-truncated] cover invalid inputs.
 
+### `ABS Rd`, `NEG Rd`, and `NEGB Rd`
+
+Each instruction reads and writes one register. The opcode word is
+stored low byte first, with the register file in bit 4 and the
+register number in bits 3 through 0. `NEGB` subtracts the borrow bit
+from the negated value.
+
+| Form | Opcode word base | LLVM record | TMS34010 page | TMS34020 page |
+| --- | --- | --- | --- | --- |
+| `ABS Rd` | `0380h` | [`ABS`][td] | 12-35 | 13-32 |
+| `NEG Rd` | `03A0h` | [`NEG`][td] | 12-168 | 13-178 |
+| `NEGB Rd` | `03C0h` | [`NEGB`][td] | 12-169 | 13-179 |
+
+See the 1988 TMS34010 and August 1990 TMS34020 user's guides.
+[TI manuals][guides]
+
+- [Assembly and disassembly][arith-unary] check both files, both
+  stack-pointer encodings, tied destinations, and reassembly.
+- [Operand diagnostics][arith-unary-invalid] check operand count,
+  operand kind, and register bounds.
+
 [guides]: https://bitsavers.org/components/ti/TMS340xx/
 [td]: TMS340.td
 [round-trip]: ../../../test/MC/TMS340/movk.s
@@ -156,3 +177,5 @@ See the 1988 TMS34010 and August 1990 TMS34020 user's guides.
 [arith-extended-invalid]: ../../../test/MC/TMS340/arith-extended-invalid.s
 [arith-extended-truncated]:
   ../../../test/MC/TMS340/arith-extended-truncated.txt
+[arith-unary]: ../../../test/MC/TMS340/arith-unary.s
+[arith-unary-invalid]: ../../../test/MC/TMS340/arith-unary-invalid.s

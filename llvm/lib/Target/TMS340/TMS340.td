@@ -109,6 +109,28 @@ def MOVErr : Instruction {
   let Inst{3-0} = dst{3-0};
 }
 
+class UnaryArith<bits<11> Opcode, string Mnemonic> : Instruction {
+  bits<16> Inst;
+  bits<5> dst;
+
+  let Namespace = "TMS340";
+  let Size = 2;
+  let OutOperandList = (outs GR32:$dst);
+  let InOperandList = (ins GR32:$oldDst);
+  let Constraints = "$oldDst = $dst";
+  let AsmString = Mnemonic#"\t$dst";
+  let mayLoad = 0;
+  let mayStore = 0;
+  let hasSideEffects = 1; // Updates status flags.
+
+  let Inst{15-5} = Opcode;
+  let Inst{4-0} = dst;
+}
+
+def ABS : UnaryArith<0x01c, "ABS">;
+def NEG : UnaryArith<0x01d, "NEG">;
+def NEGB : UnaryArith<0x01e, "NEGB">;
+
 class SameFileRR<bits<7> Opcode, string Mnemonic, dag Outs, dag Ins>
     : Instruction {
   bits<16> Inst;
