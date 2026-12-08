@@ -444,8 +444,13 @@ bool TMS340AsmParser::parseInstruction(ParseInstructionInfo &, StringRef Name,
     return parseMove(Name, NameLoc, Operands);
   if (Name.equals_insensitive("SETF"))
     return parseSetField(Name, NameLoc, Operands);
-  if (Name.equals_insensitive("EXGF"))
-    return parseFieldRegister(Name, NameLoc, TMS340::EXGF, Operands);
+  const unsigned FieldOpcode = StringSwitch<unsigned>(Name)
+                                   .CaseLower("EXGF", TMS340::EXGF)
+                                   .CaseLower("SEXT", TMS340::SEXT)
+                                   .CaseLower("ZEXT", TMS340::ZEXT)
+                                   .Default(0);
+  if (FieldOpcode)
+    return parseFieldRegister(Name, NameLoc, FieldOpcode, Operands);
 
   enum class SourceKind {
     Register,

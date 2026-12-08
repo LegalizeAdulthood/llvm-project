@@ -718,6 +718,26 @@ print the selector explicitly.
 [field-config]: ../../../test/MC/TMS340/field-config.s
 [field-config-invalid]: ../../../test/MC/TMS340/field-config-invalid.s
 
+### Register field extension
+
+`SEXT Rd [, F]` fills the upper bits with the sign bit of the
+selected right-justified field. `ZEXT Rd [, F]` clears those bits.
+Both instructions use the selected field size, default to field 0,
+and define the register tied to its input.
+
+| Form | Base word | LLVM record | TMS34010 page | TMS34020 page |
+| --- | --- | --- | --- | --- |
+| `SEXT Rd [, F]` | `0x0500` | [`SEXT`][td] | 12-238 | 13-232 |
+| `ZEXT Rd [, F]` | `0x0520` | [`ZEXT`][td] | 12-257 | 13-268 |
+
+[Round trips and MC operands][field-extension] and
+[diagnostics][field-extension-invalid] cover both CPUs.
+[TI manuals][guides]
+
+[field-extension]: ../../../test/MC/TMS340/field-extension.s
+[field-extension-invalid]:
+  ../../../test/MC/TMS340/field-extension-invalid.s
+
 [guides]: https://bitsavers.org/components/ti/TMS340xx/
 [td]: TMS340.td
 [round-trip]: ../../../test/MC/TMS340/movk.s

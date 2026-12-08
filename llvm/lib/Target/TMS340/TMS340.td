@@ -275,6 +275,8 @@ class FieldRegInst<bits<6> Opcode, bits<4> SubOpcode, string Mnemonic>
 }
 
 def EXGF : FieldRegInst<0b110101, 0b1000, "EXGF">;
+def SEXT : FieldRegInst<0b000001, 0b1000, "SEXT">;
+def ZEXT : FieldRegInst<0b000001, 0b1001, "ZEXT">;
 
 class IndirectFieldMove<bits<6> Opcode, dag Outs, dag Ins>
     : SameFileRRBase<{Opcode, 0}, "MOVE", Outs, Ins, 2> {
