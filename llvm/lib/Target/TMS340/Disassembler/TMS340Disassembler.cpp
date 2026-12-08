@@ -133,6 +133,17 @@ decodeSameFileWithTwoOffsets(MCInst &Inst, const InsnType &Insn,
                                    Address, Decoder);
 }
 
+template <typename InsnType>
+static DecodeStatus decodeSameFileWithField(MCInst &Inst, const InsnType &Insn,
+                                            uint64_t Address,
+                                            const MCDisassembler *Decoder) {
+  if (decodeSameFileRegisters<false>(Inst, Insn, Address, Decoder) ==
+      MCDisassembler::Fail)
+    return MCDisassembler::Fail;
+  Inst.addOperand(MCOperand::createImm(fieldFromInstruction(Insn, 9, 1)));
+  return MCDisassembler::Success;
+}
+
 #include "TMS340GenDisassemblerTables.inc"
 
 DecodeStatus TMS340Disassembler::getInstruction(MCInst &Inst, uint64_t &Size,

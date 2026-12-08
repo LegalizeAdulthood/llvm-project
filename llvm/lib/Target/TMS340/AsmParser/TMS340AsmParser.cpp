@@ -60,7 +60,7 @@ private:
                                SMLoc &End) override;
   bool matchRegisterFiles(MCRegister &Src, SMRange SrcRange, MCRegister &Dst,
                           SMRange DstRange);
-  struct ByteMoveOperand {
+  struct MoveOperand {
     MCOperand Value;
     SMRange Range;
     bool Indirect = false;
@@ -69,8 +69,9 @@ private:
   };
 
   bool parseOptionalDisplacement(MCOperand &Offset, SMRange &Range);
-  bool parseByteMoveOperand(ByteMoveOperand &Operand);
-  bool parseByteMove(StringRef Name, SMLoc NameLoc, OperandVector &Operands);
+  bool parseMoveOperand(MoveOperand &Operand);
+  bool parseOptionalFieldSelector(MCOperand &Field, SMRange &Range);
+  bool parseMove(StringRef Name, SMLoc NameLoc, OperandVector &Operands);
   bool parseImmediateWidth(StringRef Name, SMLoc ImmLoc, int64_t &Imm,
                            unsigned LongOpcode, unsigned &Opcode);
   bool parseInstruction(ParseInstructionInfo &Info, StringRef Name,
@@ -176,7 +177,7 @@ bool TMS340AsmParser::parseOptionalDisplacement(MCOperand &Offset,
   return false;
 }
 
-bool TMS340AsmParser::parseByteMoveOperand(ByteMoveOperand &Operand) {
+bool TMS340AsmParser::parseMoveOperand(MoveOperand &Operand) {
   MCAsmParser &Parser = getParser();
   if (parseOptionalToken(AsmToken::At)) {
     SMLoc Start = Parser.getTok().getLoc();
@@ -199,16 +200,39 @@ bool TMS340AsmParser::parseByteMoveOperand(ByteMoveOperand &Operand) {
          parseOptionalDisplacement(Operand.Offset, Operand.OffsetRange);
 }
 
-bool TMS340AsmParser::parseByteMove(StringRef Name, SMLoc NameLoc,
-                                    OperandVector &Operands) {
+bool TMS340AsmParser::parseOptionalFieldSelector(MCOperand &Field,
+                                                 SMRange &Range) {
   MCAsmParser &Parser = getParser();
-  ByteMoveOperand Src, Dst;
-  if (parseByteMoveOperand(Src) || Parser.parseComma() ||
-      parseByteMoveOperand(Dst))
+  const bool HasSelector = parseOptionalToken(AsmToken::Comma);
+  SMLoc Start = Parser.getTok().getLoc();
+  int64_t Value = 0;
+  if (HasSelector && Parser.parseAbsoluteExpression(Value))
+    return true;
+  if (!isUInt<1>(Value))
+    return Error(Start, "field selector must be 0 or 1");
+  Field = MCOperand::createImm(Value);
+  Range = {Start, Parser.getTok().getLoc()};
+  return false;
+}
+
+bool TMS340AsmParser::parseMove(StringRef Name, SMLoc NameLoc,
+                                OperandVector &Operands) {
+  MCAsmParser &Parser = getParser();
+  MoveOperand Src, Dst;
+  if (parseMoveOperand(Src) || Parser.parseComma() || parseMoveOperand(Dst))
     return true;
 
+  const bool IsByteMove = Name.equals_insensitive("MOVB");
   unsigned Opcode;
-  if (Src.Value.isImm() && Dst.Value.isImm()) {
+  if (!IsByteMove) {
+    if (!Src.Value.isReg() || !Dst.Value.isReg() || Src.Offset.isValid() ||
+        Dst.Offset.isValid())
+      return Error(NameLoc, "MOVE addressing mode is unsupported");
+    if (Src.Indirect)
+      Opcode = Dst.Indirect ? TMS340::MOVEmm : TMS340::MOVEmr;
+    else
+      Opcode = Dst.Indirect ? TMS340::MOVErm : TMS340::MOVErr;
+  } else if (Src.Value.isImm() && Dst.Value.isImm()) {
     Opcode = TMS340::MOVBaa;
   } else if (Src.Value.isImm() || Dst.Value.isImm()) {
     if (Src.Indirect || Dst.Indirect)
@@ -229,13 +253,18 @@ bool TMS340AsmParser::parseByteMove(StringRef Name, SMLoc NameLoc,
     return Error(Dst.Range.Start, "MOVB requires a memory operand");
   }
 
-  if (Src.Value.isReg() && Dst.Value.isReg()) {
+  if (Opcode != TMS340::MOVErr && Src.Value.isReg() && Dst.Value.isReg()) {
     MCRegister SrcReg = Src.Value.getReg(), DstReg = Dst.Value.getReg();
     if (matchRegisterFiles(SrcReg, Src.Range, DstReg, Dst.Range))
       return true;
     Src.Value = MCOperand::createReg(SrcReg);
     Dst.Value = MCOperand::createReg(DstReg);
   }
+  MCOperand Field;
+  SMRange FieldRange;
+  if (!IsByteMove && Opcode != TMS340::MOVErr &&
+      parseOptionalFieldSelector(Field, FieldRange))
+    return true;
   if (Parser.parseEOL())
     return true;
 
@@ -248,6 +277,9 @@ bool TMS340AsmParser::parseByteMove(StringRef Name, SMLoc NameLoc,
   if (Dst.Offset.isValid())
     Operands.push_back(std::make_unique<TMS340Operand>(
         Dst.Offset, Dst.OffsetRange.Start, Dst.OffsetRange.End));
+  if (Field.isValid())
+    Operands.push_back(std::make_unique<TMS340Operand>(Field, FieldRange.Start,
+                                                       FieldRange.End));
   Operands.push_back(std::make_unique<TMS340Operand>(Dst.Value, Dst.Range.Start,
                                                      Dst.Range.End));
   return false;
@@ -288,8 +320,8 @@ bool TMS340AsmParser::parseImmediateWidth(StringRef Name, SMLoc ImmLoc,
 
 bool TMS340AsmParser::parseInstruction(ParseInstructionInfo &, StringRef Name,
                                        SMLoc NameLoc, OperandVector &Operands) {
-  if (Name.equals_insensitive("MOVB"))
-    return parseByteMove(Name, NameLoc, Operands);
+  if (Name.equals_insensitive("MOVB") || Name.equals_insensitive("MOVE"))
+    return parseMove(Name, NameLoc, Operands);
 
   enum class SourceKind {
     Register,
@@ -358,7 +390,6 @@ bool TMS340AsmParser::parseInstruction(ParseInstructionInfo &, StringRef Name,
           .CaseLower("MODS", {TMS340::MODSrr})
           .CaseLower("MODU", {TMS340::MODUrr})
           .CaseLower("RMO", {TMS340::RMOrr})
-          .CaseLower("MOVE", {TMS340::MOVErr})
           .CaseLower("MOVK", {TMS340::MOVK, SourceKind::CompactImm})
           .CaseLower("MOVI",
                      {TMS340::MOVIW, SourceKind::ExtendedImm, TMS340::MOVIL})
@@ -422,7 +453,7 @@ bool TMS340AsmParser::parseInstruction(ParseInstructionInfo &, StringRef Name,
     Src = MCOperand::createReg(Dst);
     SrcLoc = DstLoc;
     SrcEnd = DstEnd;
-  } else if (Src.isReg() && Opcode != TMS340::MOVErr) {
+  } else if (Src.isReg()) {
     MCRegister Reg = Src.getReg();
     if (matchRegisterFiles(Reg, {SrcLoc, SrcEnd}, Dst, {DstLoc, DstEnd}))
       return true;

@@ -229,6 +229,35 @@ def RMOrr : SameFileRR<0b0111101, "RMO", (outs GR32:$dst), (ins GR32:$src)> {
   let Predicates = [HasTMS34020];
 }
 
+class IndirectFieldMove<bits<6> Opcode, dag Outs, dag Ins>
+    : SameFileRRBase<{Opcode, 0}, "MOVE", Outs, Ins, 2> {
+  bits<16> Inst = RegWord;
+  bit selector;
+  let Inst{9} = selector;
+  let DecoderMethod = "decodeSameFileWithField";
+}
+
+def MOVErm : IndirectFieldMove<0b100000, (outs),
+                              (ins GR32:$dst, GR32:$src, i32imm:$selector)> {
+  let AsmString = "MOVE\t$src, *$dst, $selector";
+  let mayStore = 1;
+  let hasSideEffects = 0;
+}
+
+def MOVEmr : IndirectFieldMove<0b100001, (outs GR32:$dst),
+                              (ins GR32:$src, i32imm:$selector)> {
+  let AsmString = "MOVE\t*$src, $dst, $selector";
+  let mayLoad = 1;
+}
+
+def MOVEmm : IndirectFieldMove<0b100010, (outs),
+                              (ins GR32:$dst, GR32:$src, i32imm:$selector)> {
+  let AsmString = "MOVE\t*$src, *$dst, $selector";
+  let mayLoad = 1;
+  let mayStore = 1;
+  let hasSideEffects = 0;
+}
+
 def MOVBrm : SameFileRR<0b1000110, "MOVB", (outs), (ins GR32:$dst, GR32:$src)> {
   let AsmString = "MOVB\t$src, *$dst";
   let mayStore = 1;

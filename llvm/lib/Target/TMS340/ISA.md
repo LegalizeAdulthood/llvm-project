@@ -503,6 +503,30 @@ documented on TMS34010 page 12-124 and TMS34020 page 13-156.
 [movb-copy-absolute-truncated]:
   ../../../test/MC/TMS340/movb-copy-absolute-truncated.txt
 
+### Plain register-indirect field moves
+
+An indirect register holds a bit address. Both operands use the same
+register file. `F` selects the field size and extension set by `SETF`.
+An omitted selector defaults to 0. The printer always includes it.
+
+Each form uses a single 16-bit word. Bit 9 holds `F`, bits 8-5 select
+the source register, bit 4 selects the shared register file, and bits
+3-0 select the destination register. The base words below use `F=0`.
+
+| Form | Base word | LLVM record | TMS34010 page | TMS34020 page |
+| --- | --- | --- | --- | --- |
+| `MOVE Rs, *Rd [, F]` | `0x8000` | [`MOVErm`][td] | 12-127 | 13-159 |
+| `MOVE *Rs, Rd [, F]` | `0x8400` | [`MOVEmr`][td] | 12-135 | 13-160 |
+| `MOVE *Rs, *Rd [, F]` | `0x8800` | [`MOVEmm`][td] | 12-137 | 13-160 |
+
+[Field move round trips][move-field-indirect] and
+[operand diagnostics][move-field-indirect-invalid] cover both CPUs.
+[TI manuals][guides]
+
+[move-field-indirect]: ../../../test/MC/TMS340/move-field-indirect.s
+[move-field-indirect-invalid]:
+  ../../../test/MC/TMS340/move-field-indirect-invalid.s
+
 [guides]: https://bitsavers.org/components/ti/TMS340xx/
 [td]: TMS340.td
 [round-trip]: ../../../test/MC/TMS340/movk.s
