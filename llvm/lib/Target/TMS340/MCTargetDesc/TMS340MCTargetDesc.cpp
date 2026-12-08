@@ -9,9 +9,12 @@
 
 #include "MCTargetDesc/TMS340MCTargetDesc.h"
 #include "TargetInfo/TMS340TargetInfo.h"
+#include "llvm/BinaryFormat/ELF.h"
+#include "llvm/MC/MCAsmBackend.h"
 #include "llvm/MC/MCAsmInfo.h"
 #include "llvm/MC/MCCodeEmitter.h"
 #include "llvm/MC/MCContext.h"
+#include "llvm/MC/MCELFObjectWriter.h"
 #include "llvm/MC/MCFixup.h"
 #include "llvm/MC/MCInst.h"
 #include "llvm/MC/MCInstPrinter.h"
@@ -71,6 +74,27 @@ private:
                              SmallVectorImpl<MCFixup> &Fixups,
                              const MCSubtargetInfo &STI) const;
 };
+
+class TMS340ELFObjectWriter : public MCELFObjectTargetWriter {
+public:
+  TMS340ELFObjectWriter();
+
+  unsigned getRelocType(const MCFixup &, const MCValue &, bool) const override;
+};
+
+class TMS340AsmBackend : public MCAsmBackend {
+public:
+  TMS340AsmBackend() : MCAsmBackend(llvm::endianness::little) {}
+
+  std::unique_ptr<MCObjectTargetWriter>
+  createObjectTargetWriter() const override;
+  void applyFixup(const MCFragment &, const MCFixup &Fixup, const MCValue &,
+                  uint8_t *, uint64_t, bool) override;
+  bool writeNopData(raw_ostream &, uint64_t Count,
+                    const MCSubtargetInfo *) const override {
+    return Count == 0;
+  }
+};
 } // namespace
 
 TMS340MCAsmInfo::TMS340MCAsmInfo(const Triple &, const MCTargetOptions &Options)
@@ -113,6 +137,27 @@ unsigned TMS340MCCodeEmitter::getMachineOpValue(const MCInst &,
   return Op.isReg() ? MRI.getEncodingValue(Op.getReg()) : Op.getImm();
 }
 
+TMS340ELFObjectWriter::TMS340ELFObjectWriter()
+    : MCELFObjectTargetWriter(/*Is64Bit=*/false, ELF::ELFOSABI_NONE,
+                              // No assigned ELF machine number.
+                              ELF::EM_NONE, /*HasRelocationAddend=*/false) {}
+
+unsigned TMS340ELFObjectWriter::getRelocType(const MCFixup &, const MCValue &,
+                                             bool) const {
+  llvm_unreachable(
+      "TMS340AsmBackend rejects fixups without recording relocations");
+}
+
+std::unique_ptr<MCObjectTargetWriter>
+TMS340AsmBackend::createObjectTargetWriter() const {
+  return std::make_unique<TMS340ELFObjectWriter>();
+}
+
+void TMS340AsmBackend::applyFixup(const MCFragment &, const MCFixup &Fixup,
+                                  const MCValue &, uint8_t *, uint64_t, bool) {
+  getContext().reportError(Fixup.getLoc(), "TMS340 fixups are not supported");
+}
+
 #include "TMS340GenAsmWriter.inc"
 #include "TMS340GenMCCodeEmitter.inc"
 
@@ -150,6 +195,15 @@ static MCCodeEmitter *createTMS340MCCodeEmitter(const MCInstrInfo &,
   return new TMS340MCCodeEmitter(*Ctx.getRegisterInfo());
 }
 
+static MCAsmBackend *createTMS340AsmBackend(const Target &,
+                                            const MCSubtargetInfo &STI,
+                                            const MCRegisterInfo &,
+                                            const MCTargetOptions &) {
+  if (!STI.getTargetTriple().isOSBinFormatELF())
+    return nullptr;
+  return new TMS340AsmBackend();
+}
+
 extern "C" LLVM_EXTERNAL_VISIBILITY void LLVMInitializeTMS340TargetMC() {
   Target &T = getTheTMS340Target();
   RegisterMCAsmInfo<TMS340MCAsmInfo> AsmInfo(T);
@@ -158,4 +212,5 @@ extern "C" LLVM_EXTERNAL_VISIBILITY void LLVMInitializeTMS340TargetMC() {
   TargetRegistry::RegisterMCSubtargetInfo(T, createTMS340MCSubtargetInfo);
   TargetRegistry::RegisterMCInstPrinter(T, createTMS340InstPrinter);
   TargetRegistry::RegisterMCCodeEmitter(T, createTMS340MCCodeEmitter);
+  TargetRegistry::RegisterMCAsmBackend(T, createTMS340AsmBackend);
 }
