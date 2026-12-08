@@ -69,3 +69,29 @@ def MOVK : Instruction {
   let Inst{9-5} = imm;
   let Inst{4-0} = dst;
 }
+
+def MoveDstReg : RegisterOperand<GR32> {
+  let EncoderMethod = "encodeMoveDst";
+}
+
+def MOVErr : Instruction {
+  bits<16> Inst;
+  bits<5> src;
+  bits<5> dst;
+
+  let Namespace = "TMS340";
+  let Size = 2;
+  let OutOperandList = (outs MoveDstReg:$dst);
+  let InOperandList = (ins GR32:$src);
+  let AsmString = "MOVE\t$src, $dst";
+  let DecoderMethod = "decodeMoveRegisters";
+  let mayLoad = 0;
+  let mayStore = 0;
+  let hasSideEffects = 1; // Updates status flags.
+
+  let Inst{15-10} = 0b010011;
+  let Inst{9} = dst{4}; // M: source and destination are in different files.
+  let Inst{8-5} = src{3-0};
+  let Inst{4} = src{4}; // R: source register file.
+  let Inst{3-0} = dst{3-0};
+}

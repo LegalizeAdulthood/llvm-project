@@ -71,6 +71,9 @@ private:
   uint64_t getBinaryCodeForInstr(const MCInst &MI,
                                  SmallVectorImpl<MCFixup> &Fixups,
                                  const MCSubtargetInfo &STI) const;
+  unsigned encodeMoveDst(const MCInst &MI, unsigned OpNo,
+                         SmallVectorImpl<MCFixup> &Fixups,
+                         const MCSubtargetInfo &STI) const;
   unsigned getMachineOpValue(const MCInst &MI, const MCOperand &Op,
                              SmallVectorImpl<MCFixup> &Fixups,
                              const MCSubtargetInfo &STI) const;
@@ -129,6 +132,15 @@ void TMS340MCCodeEmitter::encodeInstruction(const MCInst &MI,
   const auto Word =
       static_cast<uint16_t>(getBinaryCodeForInstr(MI, Fixups, STI));
   support::endian::write(Bytes, Word, llvm::endianness::little);
+}
+
+unsigned TMS340MCCodeEmitter::encodeMoveDst(const MCInst &MI, unsigned OpNo,
+                                            SmallVectorImpl<MCFixup> &,
+                                            const MCSubtargetInfo &) const {
+  const unsigned Dst = MRI.getEncodingValue(MI.getOperand(OpNo).getReg());
+  const unsigned Src = MRI.getEncodingValue(MI.getOperand(1).getReg());
+  // Use bit 4 of the encoded operand for M instead of the destination file.
+  return (Dst & 0xf) | ((Dst ^ Src) & 0x10);
 }
 
 unsigned TMS340MCCodeEmitter::getMachineOpValue(const MCInst &,

@@ -23,12 +23,14 @@ using namespace llvm;
 namespace {
 class TMS340Operand : public MCParsedAsmOperand {
   MCOperand Value;
+  StringRef Mnemonic;
   SMLoc Start, End;
 
 public:
   TMS340Operand(MCOperand Value, SMLoc Start, SMLoc End);
+  TMS340Operand(StringRef Mnemonic, SMLoc Start);
 
-  bool isToken() const override { return false; }
+  bool isToken() const override { return !Mnemonic.empty(); }
   bool isImm() const override { return Value.isImm(); }
   bool isReg() const override { return Value.isReg(); }
   bool isMem() const override { return false; }
@@ -37,6 +39,7 @@ public:
   SMLoc getEndLoc() const override { return End; }
   void print(raw_ostream &OS, const MCAsmInfo &) const override;
   MCOperand getValue() const { return Value; }
+  StringRef getMnemonic() const { return Mnemonic; }
 };
 
 class TMS340AsmParser : public MCTargetAsmParser {
@@ -62,8 +65,15 @@ private:
 TMS340Operand::TMS340Operand(MCOperand Value, SMLoc Start, SMLoc End)
     : Value(Value), Start(Start), End(End) {}
 
+TMS340Operand::TMS340Operand(StringRef Mnemonic, SMLoc Start)
+    : Mnemonic(Mnemonic), Start(Start),
+      End(SMLoc::getFromPointer(Start.getPointer() + Mnemonic.size())) {}
+
 void TMS340Operand::print(raw_ostream &OS, const MCAsmInfo &) const {
-  Value.print(OS);
+  if (isToken())
+    OS << Mnemonic;
+  else
+    Value.print(OS);
 }
 
 TMS340AsmParser::TMS340AsmParser(const MCSubtargetInfo &STI, MCAsmParser &,
@@ -102,28 +112,38 @@ ParseStatus TMS340AsmParser::tryParseRegister(MCRegister &Reg, SMLoc &Start,
 
 bool TMS340AsmParser::parseInstruction(ParseInstructionInfo &, StringRef Name,
                                        SMLoc NameLoc, OperandVector &Operands) {
-  if (!Name.equals_insensitive("MOVK"))
+  const bool IsMove = Name.equals_insensitive("MOVE");
+  if (!IsMove && !Name.equals_insensitive("MOVK"))
     return Error(NameLoc, "unrecognized instruction mnemonic");
 
   MCAsmParser &Parser = getParser();
-  SMLoc ImmLoc = Parser.getTok().getLoc();
-  int64_t Imm;
-  if (Parser.parseAbsoluteExpression(Imm))
-    return true;
-  if (Imm < 1 || Imm > 32)
-    return Error(ImmLoc, "expected an immediate in the range [1, 32]");
+  MCOperand Src;
+  SMLoc SrcLoc = Parser.getTok().getLoc(), SrcEnd;
+  if (IsMove) {
+    MCRegister Reg;
+    if (parseRegister(Reg, SrcLoc, SrcEnd))
+      return true;
+    Src = MCOperand::createReg(Reg);
+  } else {
+    int64_t Imm;
+    if (Parser.parseAbsoluteExpression(Imm))
+      return true;
+    if (Imm < 1 || Imm > 32)
+      return Error(SrcLoc, "expected an immediate in the range [1, 32]");
+    Src = MCOperand::createImm(Imm);
+    SrcEnd = Parser.getTok().getLoc();
+  }
 
-  SMLoc ImmEnd = Parser.getTok().getLoc();
-  MCRegister Reg;
-  SMLoc RegLoc, RegEnd;
-  if (Parser.parseComma() || parseRegister(Reg, RegLoc, RegEnd) ||
+  MCRegister Dst;
+  SMLoc DstLoc, DstEnd;
+  if (Parser.parseComma() || parseRegister(Dst, DstLoc, DstEnd) ||
       Parser.parseEOL())
     return true;
 
-  Operands.push_back(std::make_unique<TMS340Operand>(MCOperand::createReg(Reg),
-                                                     RegLoc, RegEnd));
-  Operands.push_back(std::make_unique<TMS340Operand>(MCOperand::createImm(Imm),
-                                                     ImmLoc, ImmEnd));
+  Operands.push_back(std::make_unique<TMS340Operand>(Name, NameLoc));
+  Operands.push_back(std::make_unique<TMS340Operand>(Src, SrcLoc, SrcEnd));
+  Operands.push_back(std::make_unique<TMS340Operand>(MCOperand::createReg(Dst),
+                                                     DstLoc, DstEnd));
   return false;
 }
 
@@ -134,11 +154,13 @@ bool TMS340AsmParser::matchAndEmitInstruction(SMLoc IDLoc, unsigned &Opcode,
   if (MatchingInlineAsm)
     return Error(IDLoc, "inline assembly matching is unsupported");
   MCInst Inst;
-  Opcode = TMS340::MOVK;
+  const auto &Mnemonic = static_cast<const TMS340Operand &>(*Operands[0]);
+  Opcode = Mnemonic.getMnemonic().equals_insensitive("MOVE") ? TMS340::MOVErr
+                                                             : TMS340::MOVK;
   Inst.setOpcode(Opcode);
   Inst.setLoc(IDLoc);
-  for (const auto &Operand : Operands)
-    Inst.addOperand(static_cast<const TMS340Operand &>(*Operand).getValue());
+  Inst.addOperand(static_cast<const TMS340Operand &>(*Operands[2]).getValue());
+  Inst.addOperand(static_cast<const TMS340Operand &>(*Operands[1]).getValue());
   Out.emitInstruction(Inst, getSTI());
   return false;
 }

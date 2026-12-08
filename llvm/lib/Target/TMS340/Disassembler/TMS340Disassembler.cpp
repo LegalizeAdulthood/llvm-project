@@ -55,6 +55,19 @@ static DecodeStatus decodeMOVKImmediate(MCInst &Inst, uint64_t Encoding,
   return MCDisassembler::Success;
 }
 
+static DecodeStatus decodeMoveRegisters(MCInst &Inst, uint64_t Word,
+                                        uint64_t Address,
+                                        const MCDisassembler *Decoder) {
+  const unsigned SrcBank = Word & 0x10;
+  const unsigned DstBank = SrcBank ^ ((Word >> 5) & 0x10);
+  const unsigned Dst = DstBank | (Word & 0xf);
+  const unsigned Src = SrcBank | ((Word >> 5) & 0xf);
+  if (DecodeGR32RegisterClass(Inst, Dst, Address, Decoder) ==
+      MCDisassembler::Fail)
+    return MCDisassembler::Fail;
+  return DecodeGR32RegisterClass(Inst, Src, Address, Decoder);
+}
+
 #include "TMS340GenDisassemblerTables.inc"
 
 DecodeStatus TMS340Disassembler::getInstruction(MCInst &Inst, uint64_t &Size,
