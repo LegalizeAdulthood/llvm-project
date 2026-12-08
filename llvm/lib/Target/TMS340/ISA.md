@@ -3,7 +3,7 @@
 Each form cites the processor manual and names the LLVM instruction
 record and MC tests. The TI encoding is the reference for the test bytes.
 
-## TMS34010
+## Shared by TMS34010 and TMS34020
 
 ### `MOVK K, Rd`
 
@@ -12,15 +12,17 @@ record and MC tests. The TI encoding is the reference for the test bytes.
 
 The 16-bit word is `000110 KKKKK R DDDD`, stored low byte first. `R`
 selects the register file (0 for A and 1 for B). `DDDD` selects the
-register. TI specifies the operands and zero encoding in the
-[TMS34010 User's Guide][guide], 1988, p. 12-161.
+register. Both TI manuals specify the same operands and encoding. See
+p. 12-161 in the 1988 TMS34010 User's Guide and p. 13-169 in the August
+1990 TMS34020 User's Guide (2564006-9721). [TI manuals][guides]
 
 - LLVM instruction record [`TMS340::MOVK`][td].
 - [Assembly and disassembly][round-trip] check an interior value and
-  both endpoints against known bytes, then reassemble the printed text.
+  both endpoints against known bytes, then reassemble the printed text
+  with each CPU selected.
 - [Operand diagnostics][invalid] reject 0 and 33.
 
-[guide]: https://bitsavers.org/components/ti/TMS340xx/
+[guides]: https://bitsavers.org/components/ti/TMS340xx/
 [td]: TMS340.td
 [round-trip]: ../../../test/MC/TMS340/movk.s
 [invalid]: ../../../test/MC/TMS340/movk-invalid.s

@@ -23,6 +23,7 @@
 #include "llvm/MC/MCSubtargetInfo.h"
 #include "llvm/MC/TargetRegistry.h"
 #include "llvm/Support/EndianStream.h"
+#include "llvm/Support/ErrorHandling.h"
 
 #define GET_INSTRINFO_MC_DESC
 #include "TMS340GenInstrInfo.inc"
@@ -178,6 +179,8 @@ static MCSubtargetInfo *createTMS340MCSubtargetInfo(const Triple &TT,
                                                     StringRef Features) {
   if (CPU.empty())
     CPU = "tms34010";
+  if (CPU != "tms34010" && CPU != "tms34020" && CPU != "help")
+    reportFatalUsageError(Twine("unknown TMS340 CPU '") + CPU + "'");
   return createTMS340MCSubtargetInfoImpl(TT, CPU, CPU, Features);
 }
 

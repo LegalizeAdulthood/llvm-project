@@ -18,4 +18,7 @@
 #define GET_INSTRINFO_ENUM
 #include "TMS340GenInstrInfo.inc"
 
+#define GET_SUBTARGETINFO_ENUM
+#include "TMS340GenSubtargetInfo.inc"
+
 #endif

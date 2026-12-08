@@ -14,7 +14,14 @@ def TMS340 : Target {
   let InstructionSet = TMS340InstrInfo;
 }
 
+def FeatureTMS34020
+    : SubtargetFeature<"tms34020", "HasTMS34020", "true",
+                       "Enable TMS34020 instructions">;
+def HasTMS34020 : Predicate<"Subtarget->hasTMS34020()">,
+                  AssemblerPredicate<(all_of FeatureTMS34020), "TMS34020">;
+
 def : Processor<"tms34010", NoItineraries, []>;
+def : Processor<"tms34020", NoItineraries, [FeatureTMS34020]>;
 
 class TMS340Reg<string Name, bits<5> Encoding> : Register<Name> {
   let Namespace = "TMS340";
