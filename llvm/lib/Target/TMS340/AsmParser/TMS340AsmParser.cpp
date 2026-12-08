@@ -217,6 +217,8 @@ bool TMS340AsmParser::parseInstruction(ParseInstructionInfo &, StringRef Name,
           .CaseLower("CMP", {TMS340::CMPrr})
           .CaseLower("CMPI",
                      {TMS340::CMPIW, SourceKind::ExtendedImm, TMS340::CMPIL})
+          .CaseLower("DIVS", {TMS340::DIVSrr})
+          .CaseLower("DIVU", {TMS340::DIVUrr})
           .CaseLower("MPYS", {TMS340::MPYSrr})
           .CaseLower("MPYU", {TMS340::MPYUrr})
           .CaseLower("MOVE", {TMS340::MOVErr})
@@ -269,6 +271,10 @@ bool TMS340AsmParser::parseInstruction(ParseInstructionInfo &, StringRef Name,
     Src = MCOperand::createImm(SignExtend64<32>(Imm));
   }
   if (Parser.parseEOL())
+    return true;
+  if ((Opcode == TMS340::DIVSrr || Opcode == TMS340::DIVUrr) &&
+      (Dst == TMS340::A14 || Dst == TMS340::B14) &&
+      Warning(DstLoc, "division destination pair includes SP"))
     return true;
 
   Operands.push_back(std::make_unique<TMS340Operand>(Name, NameLoc, Opcode));

@@ -185,6 +185,31 @@ See the 1988 TMS34010 and August 1990 TMS34020 user's guides.
 - [Operand diagnostics][arith-multiply-invalid] check mixed files,
   register bounds, and extra operands.
 
+### `DIVS Rs, Rd` and `DIVU Rs, Rd`
+
+The opcode word is stored low byte first and has the layout
+`opcode SSSS R DDDD`. `R` selects a common register file for both
+operands. The divisor is in `Rs`.
+
+An even `Rd` is the high half of the dividend and `Rd+1` is the low
+half. The quotient goes to `Rd` and the remainder to `Rd+1`. An odd
+`Rd` is the entire dividend and receives only the quotient. Assembly
+names just `Rs` and `Rd`. The assembler warns for A14 and B14 because
+the implicit remainder destination is `SP`.
+
+| Form | Opcode bits | LLVM record | TMS34010 page | TMS34020 page |
+| --- | --- | --- | --- | --- |
+| `DIVS Rs, Rd` | `0101100` | [`DIVSrr`][td] | 12-63 | 13-96 |
+| `DIVU Rs, Rd` | `0101101` | [`DIVUrr`][td] | 12-65 | 13-98 |
+
+See the 1988 TMS34010 and August 1990 TMS34020 user's guides.
+[TI manuals][guides]
+
+- [Assembly and disassembly][arith-divide] check both files, both
+  destination parities, the stack-pointer warning, and byte round trips.
+- [Operand diagnostics][arith-divide-invalid] check mixed files,
+  register bounds, and extra operands.
+
 [guides]: https://bitsavers.org/components/ti/TMS340xx/
 [td]: TMS340.td
 [round-trip]: ../../../test/MC/TMS340/movk.s
@@ -206,3 +231,5 @@ See the 1988 TMS34010 and August 1990 TMS34020 user's guides.
 [arith-unary-invalid]: ../../../test/MC/TMS340/arith-unary-invalid.s
 [arith-multiply]: ../../../test/MC/TMS340/arith-multiply.s
 [arith-multiply-invalid]: ../../../test/MC/TMS340/arith-multiply-invalid.s
+[arith-divide]: ../../../test/MC/TMS340/arith-divide.s
+[arith-divide-invalid]: ../../../test/MC/TMS340/arith-divide-invalid.s

@@ -166,6 +166,10 @@ def SUBBrr : ArithRR<0b0100011, "SUBB">;
 def CMPrr : SameFileRR<0b0100100, "CMP", (outs),
                       (ins GR32:$dst, GR32:$src)>;
 
+// An even destination reads and writes a dividend/quotient-remainder pair.
+def DIVSrr : ArithRR<0b0101100, "DIVS">;
+def DIVUrr : ArithRR<0b0101101, "DIVU">;
+
 // Even destinations additionally write the next register in the same file.
 def MPYSrr : ArithRR<0b0101110, "MPYS">;
 def MPYUrr : ArithRR<0b0101111, "MPYU">;
