@@ -80,6 +80,9 @@ private:
   unsigned encodeComplementedImmediate(const MCInst &MI, unsigned OpNo,
                                        SmallVectorImpl<MCFixup> &Fixups,
                                        const MCSubtargetInfo &STI) const;
+  unsigned encodeNegatedShiftCount(const MCInst &MI, unsigned OpNo,
+                                   SmallVectorImpl<MCFixup> &Fixups,
+                                   const MCSubtargetInfo &STI) const;
   unsigned getMachineOpValue(const MCInst &MI, const MCOperand &Op,
                              SmallVectorImpl<MCFixup> &Fixups,
                              const MCSubtargetInfo &STI) const;
@@ -169,6 +172,13 @@ unsigned TMS340MCCodeEmitter::encodeComplementedImmediate(
     const MCInst &MI, unsigned OpNo, SmallVectorImpl<MCFixup> &,
     const MCSubtargetInfo &) const {
   return ~static_cast<uint32_t>(MI.getOperand(OpNo).getImm());
+}
+
+unsigned
+TMS340MCCodeEmitter::encodeNegatedShiftCount(const MCInst &MI, unsigned OpNo,
+                                             SmallVectorImpl<MCFixup> &,
+                                             const MCSubtargetInfo &) const {
+  return -static_cast<unsigned>(MI.getOperand(OpNo).getImm()) & 0x1f;
 }
 
 unsigned TMS340MCCodeEmitter::getMachineOpValue(const MCInst &,

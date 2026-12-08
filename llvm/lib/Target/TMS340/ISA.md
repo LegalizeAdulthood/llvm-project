@@ -297,6 +297,30 @@ Both CPUs are covered by [byte round trips][shift-reg] and
 [shift-reg]: ../../../test/MC/TMS340/shift-reg.s
 [shift-reg-invalid]: ../../../test/MC/TMS340/shift-reg-invalid.s
 
+### Immediate-count shifts
+
+The single word ends in `KKKKK R DDDD` and reads and writes `Rd`.
+TI syntax takes an absolute count from 0 through 31. Left shifts
+store the count directly. Right shifts store its five-bit two's
+complement. A zero field means a zero shift in all four encodings.
+
+The assembler warns and retains the low five bits for counts above
+31, as documented by TI. It rejects negative counts and unresolved
+expressions. The printer shows the effective count.
+
+| Form | Base word | LLVM record | TMS34010 page | TMS34020 page |
+| --- | --- | --- | --- | --- |
+| `SLA K, Rd` | `0x2000` | [`SLAri`][td] | 12-239 | 13-233 |
+| `SLL K, Rd` | `0x2400` | [`SLLri`][td] | 12-241 | 13-235 |
+| `SRA K, Rd` | `0x2800` | [`SRAri`][td] | 12-243 | 13-237 |
+| `SRL K, Rd` | `0x2c00` | [`SRLri`][td] | 12-245 | 13-239 |
+
+Both CPUs are covered by [byte round trips][shift-imm] and
+[operand diagnostics][shift-imm-invalid]. [TI manuals][guides]
+
+[shift-imm]: ../../../test/MC/TMS340/shift-imm.s
+[shift-imm-invalid]: ../../../test/MC/TMS340/shift-imm-invalid.s
+
 [guides]: https://bitsavers.org/components/ti/TMS340xx/
 [td]: TMS340.td
 [round-trip]: ../../../test/MC/TMS340/movk.s

@@ -74,14 +74,25 @@ def MOVK : CompactImmInst<0b000110, "MOVK", (ins CompactImm:$imm)> {
   let hasSideEffects = 0;
 }
 
-class CompactArithInst<bits<6> Opcode, string Mnemonic>
-    : CompactImmInst<Opcode, Mnemonic, (ins GR32:$oldDst, CompactImm:$imm)> {
+class CompactArithInst<bits<6> Opcode, string Mnemonic,
+                       Operand Imm = CompactImm>
+    : CompactImmInst<Opcode, Mnemonic, (ins GR32:$oldDst, Imm:$imm)> {
   let Constraints = "$oldDst = $dst";
   let hasSideEffects = 1; // Updates status flags.
 }
 
 def ADDK : CompactArithInst<0b000100, "ADDK">;
 def SUBK : CompactArithInst<0b000101, "SUBK">;
+
+def NegatedShiftCount : Operand<i32> {
+  let EncoderMethod = "encodeNegatedShiftCount";
+  let DecoderMethod = "decodeNegatedShiftCount";
+}
+
+def SLAri : CompactArithInst<0b001000, "SLA", i32imm>;
+def SLLri : CompactArithInst<0b001001, "SLL", i32imm>;
+def SRAri : CompactArithInst<0b001010, "SRA", NegatedShiftCount>;
+def SRLri : CompactArithInst<0b001011, "SRL", NegatedShiftCount>;
 
 def MoveDstReg : RegisterOperand<GR32> {
   let EncoderMethod = "encodeMoveDst";

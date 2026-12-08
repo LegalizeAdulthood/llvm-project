@@ -183,6 +183,7 @@ bool TMS340AsmParser::parseInstruction(ParseInstructionInfo &, StringRef Name,
                                        SMLoc NameLoc, OperandVector &Operands) {
   enum class SourceKind {
     Register,
+    RegisterOrShiftCount,
     CompactImm,
     ExtendedImm,
     LongImm,
@@ -194,9 +195,9 @@ bool TMS340AsmParser::parseInstruction(ParseInstructionInfo &, StringRef Name,
   struct Opcodes {
     unsigned Default;
     SourceKind Source = SourceKind::Register;
-    unsigned Long = 0;
+    unsigned Alternate = 0;
   };
-  const auto [DefaultOpcode, Source, LongOpcode] =
+  const auto [DefaultOpcode, Source, AlternateOpcode] =
       StringSwitch<Opcodes>(Name)
           .CaseLower("ABS", {TMS340::ABS, SourceKind::None})
           .CaseLower("NEG", {TMS340::NEG, SourceKind::None})
@@ -230,10 +231,14 @@ bool TMS340AsmParser::parseInstruction(ParseInstructionInfo &, StringRef Name,
           .CaseLower("DIVU", {TMS340::DIVUrr})
           .CaseLower("MPYS", {TMS340::MPYSrr})
           .CaseLower("MPYU", {TMS340::MPYUrr})
-          .CaseLower("SLA", {TMS340::SLArr})
-          .CaseLower("SLL", {TMS340::SLLrr})
-          .CaseLower("SRA", {TMS340::SRArr})
-          .CaseLower("SRL", {TMS340::SRLrr})
+          .CaseLower("SLA", {TMS340::SLArr, SourceKind::RegisterOrShiftCount,
+                             TMS340::SLAri})
+          .CaseLower("SLL", {TMS340::SLLrr, SourceKind::RegisterOrShiftCount,
+                             TMS340::SLLri})
+          .CaseLower("SRA", {TMS340::SRArr, SourceKind::RegisterOrShiftCount,
+                             TMS340::SRAri})
+          .CaseLower("SRL", {TMS340::SRLrr, SourceKind::RegisterOrShiftCount,
+                             TMS340::SRLri})
           .CaseLower("MODS", {TMS340::MODSrr})
           .CaseLower("MODU", {TMS340::MODUrr})
           .CaseLower("MOVE", {TMS340::MOVErr})
@@ -248,6 +253,7 @@ bool TMS340AsmParser::parseInstruction(ParseInstructionInfo &, StringRef Name,
                                  Source != SourceKind::ImplicitOne &&
                                  Source != SourceKind::ImplicitDestination;
 
+  const bool AcceptsShiftCount = Source == SourceKind::RegisterOrShiftCount;
   MCAsmParser &Parser = getParser();
   MCOperand Src;
   SMLoc SrcLoc = Parser.getTok().getLoc(), SrcEnd;
@@ -259,12 +265,25 @@ bool TMS340AsmParser::parseInstruction(ParseInstructionInfo &, StringRef Name,
     if (parseRegister(Reg, SrcLoc, SrcEnd))
       return true;
     Src = MCOperand::createReg(Reg);
-  } else if (HasExplicitSource) {
+  } else if (AcceptsShiftCount) {
+    MCRegister Reg;
+    if (tryParseRegister(Reg, SrcLoc, SrcEnd).isSuccess())
+      Src = MCOperand::createReg(Reg);
+  }
+  if (HasExplicitSource && !Src.isValid()) {
     int64_t Imm;
     if (Parser.parseAbsoluteExpression(Imm))
       return true;
     if (Source == SourceKind::CompactImm && (Imm < 1 || Imm > 32))
       return Error(SrcLoc, "expected an immediate in the range [1, 32]");
+    if (AcceptsShiftCount) {
+      if (Imm < 0)
+        return Error(SrcLoc, "shift count must be non-negative");
+      if (Imm > 31 && Warning(SrcLoc, "shift count truncated to 5 bits"))
+        return true;
+      Imm &= 0x1f;
+      Opcode = AlternateOpcode;
+    }
     Src = MCOperand::createImm(Imm);
     SrcEnd = Parser.getTok().getLoc();
   }
@@ -278,20 +297,20 @@ bool TMS340AsmParser::parseInstruction(ParseInstructionInfo &, StringRef Name,
     Src = MCOperand::createReg(Dst);
     SrcLoc = DstLoc;
     SrcEnd = DstEnd;
-  } else if (Source == SourceKind::Register && Opcode != TMS340::MOVErr) {
+  } else if (Src.isReg() && Opcode != TMS340::MOVErr) {
     MCRegister Reg = Src.getReg();
     if (matchRegisterFiles(Reg, {SrcLoc, SrcEnd}, Dst, {DstLoc, DstEnd}))
       return true;
     Src = MCOperand::createReg(Reg);
   }
-  if (LongOpcode || Source == SourceKind::LongImm ||
+  if (Source == SourceKind::ExtendedImm || Source == SourceKind::LongImm ||
       Source == SourceKind::InvertedLongImm) {
     int64_t Imm = Src.getImm();
     if (!isInt<32>(Imm) && !isUInt<32>(Imm))
       return Error(SrcLoc,
                    Twine(Name.upper()) + " immediate does not fit in 32 bits");
-    if (LongOpcode &&
-        parseImmediateWidth(Name, SrcLoc, Imm, LongOpcode, Opcode))
+    if (Source == SourceKind::ExtendedImm &&
+        parseImmediateWidth(Name, SrcLoc, Imm, AlternateOpcode, Opcode))
       return true;
     if (Source == SourceKind::InvertedLongImm)
       Imm = ~Imm;

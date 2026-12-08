@@ -57,6 +57,12 @@ static DecodeStatus decodeCompactImmediate(MCInst &Inst, uint64_t Encoding,
   return MCDisassembler::Success;
 }
 
+static DecodeStatus decodeNegatedShiftCount(MCInst &Inst, uint64_t Encoding,
+                                            uint64_t, const MCDisassembler *) {
+  Inst.addOperand(MCOperand::createImm(-Encoding & 0x1f));
+  return MCDisassembler::Success;
+}
+
 template <unsigned Width, bool Complemented = false>
 static DecodeStatus decodeSignedImmediate(MCInst &Inst, uint64_t Encoding,
                                           uint64_t Address,
