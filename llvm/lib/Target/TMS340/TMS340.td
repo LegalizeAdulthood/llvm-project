@@ -1,0 +1,64 @@
+//===-- TMS340.td - TMS340 instruction descriptions------------------------===//
+//
+//
+// Part of the LLVM Project, under the Apache License v2.0 with LLVM Exceptions.
+// See https://llvm.org/LICENSE.txt for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+//===----------------------------------------------------------------------===//
+
+include "llvm/Target/Target.td"
+
+def TMS340InstrInfo : InstrInfo;
+
+def TMS340 : Target {
+  let InstructionSet = TMS340InstrInfo;
+}
+
+def : Processor<"tms34010", NoItineraries, []>;
+
+class TMS340Reg<string Name, bits<5> Encoding> : Register<Name> {
+  let Namespace = "TMS340";
+  let HWEncoding{4-0} = Encoding;
+}
+
+foreach I = 0-14 in {
+  def A#I : TMS340Reg<"A"#I, I>;
+  def B#I : TMS340Reg<"B"#I, !add(I, 16)>;
+}
+
+def B15 : TMS340Reg<"B15", 31>;
+
+// Both encodings refer to the stack pointer. Keep them distinct in MC
+// instructions so disassembling and reassembling preserves the bank bit.
+def SP : TMS340Reg<"SP", 15> {
+  let Aliases = [B15];
+}
+// Keep the register class in encoding order for the MC decoder.
+def GR32 : RegisterClass<"TMS340", [i32], 32,
+                        (add (sequence "A%u", 0, 14), SP,
+                             (sequence "B%u", 0, 15))>;
+
+defm : RemapAllTargetPseudoPointerOperands<GR32>;
+
+def MOVKImm : Operand<i32> {
+  let DecoderMethod = "decodeMOVKImmediate";
+}
+
+def MOVK : Instruction {
+  bits<16> Inst;
+  bits<5> dst;
+  bits<5> imm;
+
+  let Namespace = "TMS340";
+  let Size = 2;
+  let OutOperandList = (outs GR32:$dst);
+  let InOperandList = (ins MOVKImm:$imm);
+  let AsmString = "MOVK\t$imm, $dst";
+  let mayLoad = 0;
+  let mayStore = 0;
+  let hasSideEffects = 0;
+
+  let Inst{15-10} = 0b000110;
+  let Inst{9-5} = imm;
+  let Inst{4-0} = dst;
+}

@@ -705,13 +705,19 @@ int main(int argc, char **argv) {
       OS = BOS.get();
     }
 
-    MCCodeEmitter *CE = TheTarget->createMCCodeEmitter(*MCII, Ctx);
-    MCAsmBackend *MAB = TheTarget->createMCAsmBackend(*STI, *MRI, MCOptions);
+    std::unique_ptr<MCCodeEmitter> CE(
+        TheTarget->createMCCodeEmitter(*MCII, Ctx));
+    std::unique_ptr<MCAsmBackend> MAB(
+        TheTarget->createMCAsmBackend(*STI, *MRI, MCOptions));
+    if (!MAB) {
+      WithColor::error() << "object emission is unsupported for target '"
+                         << TheTarget->getName() << "'\n";
+      return 1;
+    }
+    auto OW = DwoOut ? MAB->createDwoObjectWriter(*OS, DwoOut->os())
+                     : MAB->createObjectWriter(*OS);
     Str.reset(TheTarget->createMCObjectStreamer(
-        TheTriple, Ctx, std::unique_ptr<MCAsmBackend>(MAB),
-        DwoOut ? MAB->createDwoObjectWriter(*OS, DwoOut->os())
-               : MAB->createObjectWriter(*OS),
-        std::unique_ptr<MCCodeEmitter>(CE), *STI));
+        TheTriple, Ctx, std::move(MAB), std::move(OW), std::move(CE), *STI));
     Str->emitVersionForTarget(TheTriple, VersionTuple(), nullptr,
                               VersionTuple());
   }

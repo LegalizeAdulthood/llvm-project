@@ -603,6 +603,7 @@ std::string Triple::computeDataLayout(StringRef ABIName) const {
     // LLVM data layout.
     return "";
 
+  case Triple::tms340: // MC-only target.
   case Triple::UnknownArch:
     return "";
   }

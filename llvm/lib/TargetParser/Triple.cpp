@@ -77,6 +77,8 @@ StringRef Triple::getArchTypeName(ArchType Kind) {
     return "kalimba";
   case lanai:
     return "lanai";
+  case tms340:
+    return "tms340";
   case loongarch32:
     return "loongarch32";
   case loongarch64:
@@ -357,6 +359,8 @@ StringRef Triple::getArchTypePrefix(ArchType Kind) {
     return "kalimba";
   case lanai:
     return "lanai";
+  case tms340:
+    return "tms340";
   case shave:
     return "shave";
   case wasm32:
@@ -531,6 +535,7 @@ Triple::ArchType Triple::getArchTypeForLLVMName(StringRef Name) {
       .Case("spirv64", spirv64)
       .Case("kalimba", kalimba)
       .Case("lanai", lanai)
+      .Case("tms340", tms340)
       .Case("shave", shave)
       .Case("wasm32", wasm32)
       .Case("wasm64", wasm64)
@@ -685,6 +690,7 @@ Triple::ArchType Triple::parseArch(StringRef ArchName) {
                  Triple::spirv64)
           .StartsWith("kalimba", Triple::kalimba)
           .Case("lanai", Triple::lanai)
+          .Case("tms340", Triple::tms340)
           .Case("renderscript32", Triple::renderscript32)
           .Case("renderscript64", Triple::renderscript64)
           .Case("shave", Triple::shave)
@@ -1004,6 +1010,7 @@ static Triple::ObjectFormatType getDefaultFormat(const Triple &T) {
   case Triple::hsail:
   case Triple::kalimba:
   case Triple::lanai:
+  case Triple::tms340:
   case Triple::loongarch32:
   case Triple::loongarch64:
   case Triple::m68k:
@@ -1784,6 +1791,7 @@ unsigned Triple::getArchPointerBitWidth(llvm::Triple::ArchType Arch) {
   case llvm::Triple::hsail:
   case llvm::Triple::kalimba:
   case llvm::Triple::lanai:
+  case llvm::Triple::tms340:
   case llvm::Triple::loongarch32:
   case llvm::Triple::m68k:
   case llvm::Triple::mips:
@@ -1898,6 +1906,7 @@ Triple Triple::get32BitArchVariant() const {
   case Triple::hsail:
   case Triple::kalimba:
   case Triple::lanai:
+  case Triple::tms340:
   case Triple::loongarch32:
   case Triple::m68k:
   case Triple::mips:
@@ -2013,6 +2022,7 @@ Triple Triple::get64BitArchVariant() const {
   case Triple::shave:
   case Triple::sparcel:
   case Triple::tce:
+  case Triple::tms340:
   case Triple::xcore:
   case Triple::xtensa:
     T.setArch(UnknownArch);
@@ -2155,6 +2165,7 @@ Triple Triple::getBigEndianArchVariant() const {
   case Triple::tcele64:
   case Triple::wasm32:
   case Triple::wasm64:
+  case Triple::tms340:
   case Triple::x86:
   case Triple::x86_64:
   case Triple::xcore:
@@ -2303,6 +2314,7 @@ bool Triple::isLittleEndian() const {
   case Triple::tcele:
   case Triple::tcele64:
   case Triple::thumb:
+  case Triple::tms340:
   case Triple::ve:
   case Triple::wasm32:
   case Triple::wasm64:

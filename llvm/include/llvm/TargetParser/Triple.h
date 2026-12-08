@@ -118,7 +118,8 @@ public:
     renderscript32, // 32-bit RenderScript
     renderscript64, // 64-bit RenderScript
     ve,             // NEC SX-Aurora Vector Engine
-    LastArchType = ve
+    tms340,         // TI TMS340 graphics system processors
+    LastArchType = tms340
   };
   enum SubArchType {
     NoSubArch,
