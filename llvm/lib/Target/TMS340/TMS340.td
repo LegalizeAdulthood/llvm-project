@@ -347,6 +347,16 @@ def MOVEmor : FieldMoveOffset<0b101101, (outs GR32:$dst),
   let mayLoad = 1;
 }
 
+def MOVEmomp : FieldMoveOffset<0b110100, (outs GR32:$dst),
+    (ins GR32:$oldDst, GR32:$src, WordImm:$offset, i32imm:$selector)> {
+  let AsmString = "MOVE\t*$src($offset), *$dst+, $selector";
+  let Constraints = "$oldDst = $dst";
+  let DecoderMethod = "decodeSameFileWithFieldOffset<true>";
+  let mayLoad = 1;
+  let mayStore = 1;
+  let hasSideEffects = 0;
+}
+
 def MOVBrmo : SameFileRROffset<0b1010110, "MOVB", (outs),
                                (ins GR32:$dst, GR32:$src, WordImm:$offset)> {
   let AsmString = "MOVB\t$src, *$dst($offset)";
@@ -360,20 +370,31 @@ def MOVBmor : SameFileRROffset<0b1010111, "MOVB", (outs GR32:$dst),
   let mayLoad = 1;
 }
 
-def MOVBmomo : SameFileRRBase<0b1011110, "MOVB", (outs),
-                              (ins GR32:$dst, GR32:$src, WordImm:$srcOffset,
-                                   WordImm:$dstOffset), 6> {
+class SameFileRRTwoOffsets<bits<7> Opcode, string Mnemonic, dag Ins>
+    : SameFileRRBase<Opcode, Mnemonic, (outs), Ins, 6> {
   bits<48> Inst;
   bits<16> srcOffset;
   bits<16> dstOffset;
   let Inst{15-0} = RegWord;
   let Inst{31-16} = srcOffset;
   let Inst{47-32} = dstOffset;
-  let AsmString = "MOVB\t*$src($srcOffset), *$dst($dstOffset)";
+  let AsmString = Mnemonic#"\t*$src($srcOffset), *$dst($dstOffset)";
   let DecoderMethod = "decodeSameFileWithTwoOffsets";
   let mayLoad = 1;
   let mayStore = 1;
   let hasSideEffects = 0;
+}
+
+def MOVBmomo : SameFileRRTwoOffsets<0b1011110, "MOVB",
+    (ins GR32:$dst, GR32:$src, WordImm:$srcOffset, WordImm:$dstOffset)>;
+
+def MOVEmomo : SameFileRRTwoOffsets<0b1011100, "MOVE",
+    (ins GR32:$dst, GR32:$src, WordImm:$srcOffset, WordImm:$dstOffset,
+         i32imm:$selector)> {
+  bit selector;
+  let Inst{9} = selector;
+  let AsmString = "MOVE\t*$src($srcOffset), *$dst($dstOffset), $selector";
+  let DecoderMethod = "decodeSameFileWithTwoFieldOffsets";
 }
 
 def LongImm : Operand<i32> {

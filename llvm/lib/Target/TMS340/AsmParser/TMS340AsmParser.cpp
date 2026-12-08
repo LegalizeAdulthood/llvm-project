@@ -245,9 +245,16 @@ bool TMS340AsmParser::parseMove(StringRef Name, SMLoc NameLoc,
     const unsigned Update =
         static_cast<unsigned>(Src.Indirect ? Src.Update : Dst.Update);
     if (Src.Offset.isValid() || Dst.Offset.isValid()) {
-      if (Src.Indirect && Dst.Indirect)
-        return Error(NameLoc, "MOVE displaced copies are unsupported");
-      Opcode = Src.Indirect ? TMS340::MOVEmor : TMS340::MOVErmo;
+      if (!Src.Indirect || !Dst.Indirect)
+        Opcode = Src.Indirect ? TMS340::MOVEmor : TMS340::MOVErmo;
+      else if (Src.Offset.isValid() && Dst.Offset.isValid())
+        Opcode = TMS340::MOVEmomo;
+      else if (Src.Offset.isValid() &&
+               Dst.Update == AddressUpdate::PostIncrement)
+        Opcode = TMS340::MOVEmomp;
+      else
+        return Error(NameLoc, "MOVE displaced copies require two offsets or a "
+                              "source offset and a postincrement destination");
     } else if (Src.Indirect && Dst.Indirect) {
       if (Src.Update != Dst.Update)
         return Error(NameLoc,

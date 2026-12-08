@@ -111,11 +111,11 @@ static DecodeStatus decodeSameFileRegisters(MCInst &Inst, const InsnType &Insn,
   return DecodeGR32RegisterClass(Inst, Src, Address, Decoder);
 }
 
-template <typename InsnType>
+template <bool UpdatesDst = false, typename InsnType>
 static DecodeStatus decodeSameFileWithOffset(MCInst &Inst, const InsnType &Insn,
                                              uint64_t Address,
                                              const MCDisassembler *Decoder) {
-  if (decodeSameFileRegisters<false>(Inst, Insn, Address, Decoder) ==
+  if (decodeSameFileRegisters<UpdatesDst>(Inst, Insn, Address, Decoder) ==
       MCDisassembler::Fail)
     return MCDisassembler::Fail;
   return decodeSignedImmediate<16>(Inst, fieldFromInstruction(Insn, 16, 16),
@@ -140,11 +140,22 @@ static DecodeStatus decodeMoveFieldSelector(MCInst &Inst,
   return MCDisassembler::Success;
 }
 
-template <typename InsnType>
+template <bool UpdatesDst = false, typename InsnType>
 static DecodeStatus
 decodeSameFileWithFieldOffset(MCInst &Inst, const InsnType &Insn,
                               uint64_t Address, const MCDisassembler *Decoder) {
-  if (decodeSameFileWithOffset(Inst, Insn, Address, Decoder) ==
+  if (decodeSameFileWithOffset<UpdatesDst>(Inst, Insn, Address, Decoder) ==
+      MCDisassembler::Fail)
+    return MCDisassembler::Fail;
+  return decodeMoveFieldSelector(Inst, Insn);
+}
+
+template <typename InsnType>
+static DecodeStatus
+decodeSameFileWithTwoFieldOffsets(MCInst &Inst, const InsnType &Insn,
+                                  uint64_t Address,
+                                  const MCDisassembler *Decoder) {
+  if (decodeSameFileWithTwoOffsets(Inst, Insn, Address, Decoder) ==
       MCDisassembler::Fail)
     return MCDisassembler::Fail;
   return decodeMoveFieldSelector(Inst, Insn);
@@ -174,7 +185,10 @@ static unsigned getInstructionSize(uint16_t Word) {
   case 0xac00: // MOVBrmo and MOVBmor
   case 0xb000: // MOVErmo
   case 0xb400: // MOVEmor
+  case 0xd000: // MOVEmomp
     return 4;
+  case 0xb800: // MOVEmomo
+    return 6;
   }
   if ((Word & 0xfe00) == 0xbc00) // MOVBmomo
     return 6;

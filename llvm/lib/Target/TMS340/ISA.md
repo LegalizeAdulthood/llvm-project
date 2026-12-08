@@ -599,6 +599,29 @@ and [truncation checks][move-field-offset-truncated] cover both CPUs.
 [move-field-offset-truncated]:
   ../../../test/MC/TMS340/move-field-offset-truncated.txt
 
+### Displaced field copies
+
+The regular copy stores the source displacement word before the
+destination displacement word. The form with a postincrement
+destination carries only the source displacement. It defines the
+destination address register and ties its input to that definition.
+
+| Operands | Base word | LLVM record | TMS34010 page | TMS34020 page |
+| --- | --- | --- | --- | --- |
+| `*Rs(S), *Rd(D)` | `0xb800` | [`MOVEmomo`][td] | 12-151 | 13-162 |
+| `*Rs(S), *Rd+` | `0xd000` | [`MOVEmomp`][td] | 12-149 | 13-162 |
+
+[Round trips and MC operands][move-field-copy-offset],
+[diagnostics][move-field-copy-offset-invalid], and
+[truncation checks][move-field-copy-offset-truncated] cover both CPUs.
+[TI manuals][guides]
+
+[move-field-copy-offset]: ../../../test/MC/TMS340/move-field-copy-offset.s
+[move-field-copy-offset-invalid]:
+  ../../../test/MC/TMS340/move-field-copy-offset-invalid.s
+[move-field-copy-offset-truncated]:
+  ../../../test/MC/TMS340/move-field-copy-offset-truncated.txt
+
 [guides]: https://bitsavers.org/components/ti/TMS340xx/
 [td]: TMS340.td
 [round-trip]: ../../../test/MC/TMS340/movk.s
