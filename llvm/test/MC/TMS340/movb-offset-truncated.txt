@@ -1,0 +1,14 @@
+; RUN: echo 22 ac | llvm-mc -triple=tms340 -mcpu=tms34010 -disassemble --hex 2>&1 | FileCheck %s
+; RUN: echo 22 ac 18 | llvm-mc -triple=tms340 -mcpu=tms34010 -disassemble --hex 2>&1 | FileCheck %s
+; RUN: echo 19 af | llvm-mc -triple=tms340 -mcpu=tms34010 -disassemble --hex 2>&1 | FileCheck %s
+; RUN: echo 19 af 8c | llvm-mc -triple=tms340 -mcpu=tms34010 -disassemble --hex 2>&1 | FileCheck %s
+
+; RUN: echo 22 ac | llvm-mc -triple=tms340 -mcpu=tms34020 -disassemble --hex 2>&1 | FileCheck %s
+; RUN: echo 22 ac 18 | llvm-mc -triple=tms340 -mcpu=tms34020 -disassemble --hex 2>&1 | FileCheck %s
+; RUN: echo 19 af | llvm-mc -triple=tms340 -mcpu=tms34020 -disassemble --hex 2>&1 | FileCheck %s
+; RUN: echo 19 af 8c | llvm-mc -triple=tms340 -mcpu=tms34020 -disassemble --hex 2>&1 | FileCheck %s
+
+; Consume partial extension words with their opcode.
+; CHECK-NOT: MOVB
+; CHECK: warning: invalid instruction encoding
+; CHECK-NOT: {{MOVB|invalid instruction encoding}}

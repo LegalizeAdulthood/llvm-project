@@ -107,6 +107,15 @@ static DecodeStatus decodeSameFileRegisters(MCInst &Inst, uint64_t Word,
   return DecodeGR32RegisterClass(Inst, Src, Address, Decoder);
 }
 
+static DecodeStatus decodeSameFileWithOffset(MCInst &Inst, uint64_t Word,
+                                             uint64_t Address,
+                                             const MCDisassembler *Decoder) {
+  if (decodeSameFileRegisters<false>(Inst, Word, Address, Decoder) ==
+      MCDisassembler::Fail)
+    return MCDisassembler::Fail;
+  return decodeSignedImmediate<16>(Inst, Word >> 16, Address, Decoder);
+}
+
 #include "TMS340GenDisassemblerTables.inc"
 
 DecodeStatus TMS340Disassembler::getInstruction(MCInst &Inst, uint64_t &Size,
@@ -118,11 +127,15 @@ DecodeStatus TMS340Disassembler::getInstruction(MCInst &Inst, uint64_t &Size,
     return Fail;
 
   const uint16_t Word = support::endian::read16le(Bytes.data());
-  switch (Word & 0xffe0) {
+  // Displaced byte moves have a seven-bit opcode and two register fields.
+  const uint16_t Mask = (Word & 0xfc00) == 0xac00 ? 0xfe00 : 0xffe0;
+  switch (Word & Mask) {
   case 0x09c0: // MOVIW
   case 0x0b00: // ADDIW
   case 0x0b40: // CMPIW
   case 0x0be0: // SUBIW
+  case 0xac00: // MOVBrmo
+  case 0xae00: // MOVBmor
     Size = std::min<size_t>(Bytes.size(), 4);
     if (Size < 4)
       return Fail;

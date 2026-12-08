@@ -60,6 +60,7 @@ private:
                                SMLoc &End) override;
   bool matchRegisterFiles(MCRegister &Src, SMRange SrcRange, MCRegister &Dst,
                           SMRange DstRange);
+  bool parseOptionalDisplacement(MCOperand &Offset, SMRange &Range);
   bool parseImmediateWidth(StringRef Name, SMLoc ImmLoc, int64_t &Imm,
                            unsigned LongOpcode, unsigned &Opcode);
   bool parseInstruction(ParseInstructionInfo &Info, StringRef Name,
@@ -144,6 +145,24 @@ bool TMS340AsmParser::matchRegisterFiles(MCRegister &Src, SMRange SrcRange,
     Dst = TMS340::B15;
   else
     return Error(DstRange.Start, "register operands must be in the same file");
+  return false;
+}
+
+bool TMS340AsmParser::parseOptionalDisplacement(MCOperand &Offset,
+                                                SMRange &Range) {
+  if (!parseOptionalToken(AsmToken::LParen))
+    return false;
+  MCAsmParser &Parser = getParser();
+  SMLoc Start = Parser.getTok().getLoc();
+  int64_t Value;
+  if (Parser.parseAbsoluteExpression(Value))
+    return true;
+  if (!isInt<16>(Value))
+    return Error(Start, "displacement does not fit in signed 16 bits");
+  Range = {Start, Parser.getTok().getLoc()};
+  if (Parser.parseRParen())
+    return true;
+  Offset = MCOperand::createImm(Value);
   return false;
 }
 
@@ -307,6 +326,10 @@ bool TMS340AsmParser::parseInstruction(ParseInstructionInfo &, StringRef Name,
     SrcEnd = Parser.getTok().getLoc();
   }
 
+  MCOperand SrcOffset, DstOffset;
+  SMRange SrcOffsetRange, DstOffsetRange;
+  if (SrcIndirect && parseOptionalDisplacement(SrcOffset, SrcOffsetRange))
+    return true;
   if (HasExplicitSource && Parser.parseComma())
     return true;
   const bool DstIndirect = IsByteMove && parseOptionalToken(AsmToken::Star);
@@ -314,11 +337,22 @@ bool TMS340AsmParser::parseInstruction(ParseInstructionInfo &, StringRef Name,
   SMLoc DstLoc, DstEnd;
   if (parseRegister(Dst, DstLoc, DstEnd))
     return true;
+  if (DstIndirect && parseOptionalDisplacement(DstOffset, DstOffsetRange))
+    return true;
   if (IsByteMove) {
-    if (SrcIndirect)
-      Opcode = DstIndirect ? TMS340::MOVBmm : TMS340::MOVBmr;
-    else if (!DstIndirect)
+    if (SrcIndirect && DstIndirect) {
+      if (SrcOffset.isValid() || DstOffset.isValid())
+        return Error(SrcOffset.isValid() ? SrcOffsetRange.Start
+                                         : DstOffsetRange.Start,
+                     "MOVB memory-to-memory displacements are unsupported");
+      Opcode = TMS340::MOVBmm;
+    } else if (SrcIndirect) {
+      Opcode = SrcOffset.isValid() ? TMS340::MOVBmor : TMS340::MOVBmr;
+    } else if (DstIndirect) {
+      Opcode = DstOffset.isValid() ? TMS340::MOVBrmo : TMS340::MOVBrm;
+    } else {
       return Error(DstLoc, "MOVB requires a memory operand");
+    }
   }
   if (Source == SourceKind::ImplicitDestination) {
     Src = MCOperand::createReg(Dst);
@@ -353,6 +387,12 @@ bool TMS340AsmParser::parseInstruction(ParseInstructionInfo &, StringRef Name,
   Operands.push_back(std::make_unique<TMS340Operand>(Name, NameLoc, Opcode));
   if (Source != SourceKind::None)
     Operands.push_back(std::make_unique<TMS340Operand>(Src, SrcLoc, SrcEnd));
+  if (SrcOffset.isValid())
+    Operands.push_back(std::make_unique<TMS340Operand>(
+        SrcOffset, SrcOffsetRange.Start, SrcOffsetRange.End));
+  if (DstOffset.isValid())
+    Operands.push_back(std::make_unique<TMS340Operand>(
+        DstOffset, DstOffsetRange.Start, DstOffsetRange.End));
   Operands.push_back(std::make_unique<TMS340Operand>(MCOperand::createReg(Dst),
                                                      DstLoc, DstEnd));
   return false;
@@ -374,9 +414,9 @@ bool TMS340AsmParser::matchAndEmitInstruction(SMLoc IDLoc, unsigned &Opcode,
   Inst.addOperand(Dst);
   if (MII.get(Opcode).getOperandConstraint(1, MCOI::TIED_TO) == 0)
     Inst.addOperand(Dst);
-  if (Operands.size() == 3)
+  for (size_t I = 1; I + 1 < Operands.size(); ++I)
     Inst.addOperand(
-        static_cast<const TMS340Operand &>(*Operands[1]).getValue());
+        static_cast<const TMS340Operand &>(*Operands[I]).getValue());
   Out.emitInstruction(Inst, getSTI());
   return false;
 }

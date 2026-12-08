@@ -407,6 +407,28 @@ Both CPUs are covered by [byte round trips][movb-indirect] and
 [movb-indirect]: ../../../test/MC/TMS340/movb-indirect.s
 [movb-indirect-invalid]: ../../../test/MC/TMS340/movb-indirect-invalid.s
 
+### Byte loads and stores with a displacement
+
+The first word ends in `SSSS R DDDD`, as in plain indirect `MOVB`.
+The second word is a signed 16-bit displacement in bit units. Both
+registers share the file selected by `R`. The assembler accepts
+absolute expressions in the range -32768 through 32767. The printer
+uses signed decimal and retains the parentheses for a zero offset.
+
+| Form | Base word | LLVM record | TMS34010 page | TMS34020 page |
+| --- | --- | --- | --- | --- |
+| `MOVB Rs, *Rd(offset)` | `0xac00` | [`MOVBrmo`][td] | 12-116 | 13-155 |
+| `MOVB *Rs(offset), Rd` | `0xae00` | [`MOVBmor`][td] | 12-120 | 13-155 |
+
+[Byte round trips][movb-offset],
+[operand diagnostics][movb-offset-invalid], and
+[truncation checks][movb-offset-truncated] cover both CPUs.
+[TI manuals][guides]
+
+[movb-offset]: ../../../test/MC/TMS340/movb-offset.s
+[movb-offset-invalid]: ../../../test/MC/TMS340/movb-offset-invalid.s
+[movb-offset-truncated]: ../../../test/MC/TMS340/movb-offset-truncated.txt
+
 [guides]: https://bitsavers.org/components/ti/TMS340xx/
 [td]: TMS340.td
 [round-trip]: ../../../test/MC/TMS340/movk.s

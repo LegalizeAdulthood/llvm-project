@@ -157,14 +157,14 @@ def NEG : UnaryArith<0x01d, "NEG">;
 def NEGB : UnaryArith<0x01e, "NEGB">;
 def NOT : UnaryArith<0x01f, "NOT">;
 
-class SameFileRR<bits<7> Opcode, string Mnemonic, dag Outs, dag Ins>
-    : Instruction {
-  bits<16> Inst;
+class SameFileRRBase<bits<7> Opcode, string Mnemonic, dag Outs, dag Ins,
+                     int Bytes> : Instruction {
+  bits<16> RegWord;
   bits<5> dst;
   bits<4> src;
 
   let Namespace = "TMS340";
-  let Size = 2;
+  let Size = Bytes;
   let OutOperandList = Outs;
   let InOperandList = Ins;
   let AsmString = Mnemonic#"\t$src, $dst";
@@ -173,9 +173,14 @@ class SameFileRR<bits<7> Opcode, string Mnemonic, dag Outs, dag Ins>
   let mayStore = 0;
   let hasSideEffects = 1; // Updates status flags.
 
-  let Inst{15-9} = Opcode;
-  let Inst{8-5} = src;
-  let Inst{4-0} = dst; // Includes the shared register file bit.
+  let RegWord{15-9} = Opcode;
+  let RegWord{8-5} = src;
+  let RegWord{4-0} = dst; // Includes the shared register file bit.
+}
+
+class SameFileRR<bits<7> Opcode, string Mnemonic, dag Outs, dag Ins>
+    : SameFileRRBase<Opcode, Mnemonic, Outs, Ins, 2> {
+  bits<16> Inst = RegWord;
 }
 
 class ArithRR<bits<7> Opcode, string Mnemonic>
@@ -244,6 +249,28 @@ def MOVBmm : SameFileRR<0b1001110, "MOVB", (outs), (ins GR32:$dst, GR32:$src)> {
 
 def WordImm : Operand<i32> {
   let DecoderMethod = "decodeSignedImmediate<16>";
+}
+
+class SameFileRROffset<bits<7> Opcode, string Mnemonic, dag Outs, dag Ins>
+    : SameFileRRBase<Opcode, Mnemonic, Outs, Ins, 4> {
+  bits<32> Inst;
+  bits<16> offset;
+  let Inst{15-0} = RegWord;
+  let Inst{31-16} = offset;
+  let DecoderMethod = "decodeSameFileWithOffset";
+}
+
+def MOVBrmo : SameFileRROffset<0b1010110, "MOVB", (outs),
+                               (ins GR32:$dst, GR32:$src, WordImm:$offset)> {
+  let AsmString = "MOVB\t$src, *$dst($offset)";
+  let mayStore = 1;
+  let hasSideEffects = 0;
+}
+
+def MOVBmor : SameFileRROffset<0b1010111, "MOVB", (outs GR32:$dst),
+                               (ins GR32:$src, WordImm:$offset)> {
+  let AsmString = "MOVB\t*$src($offset), $dst";
+  let mayLoad = 1;
 }
 
 def LongImm : Operand<i32> {
