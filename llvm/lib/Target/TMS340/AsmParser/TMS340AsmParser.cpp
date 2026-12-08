@@ -250,6 +250,7 @@ bool TMS340AsmParser::parseInstruction(ParseInstructionInfo &, StringRef Name,
           .CaseLower("MODU", {TMS340::MODUrr})
           .CaseLower("RMO", {TMS340::RMOrr})
           .CaseLower("MOVE", {TMS340::MOVErr})
+          .CaseLower("MOVB", {TMS340::MOVBrm})
           .CaseLower("MOVK", {TMS340::MOVK, SourceKind::CompactImm})
           .CaseLower("MOVI",
                      {TMS340::MOVIW, SourceKind::ExtendedImm, TMS340::MOVIL})
@@ -267,6 +268,8 @@ bool TMS340AsmParser::parseInstruction(ParseInstructionInfo &, StringRef Name,
       Source == SourceKind::RegisterOrShiftCount ||
       Source == SourceKind::RegisterOrBitIndex;
   MCAsmParser &Parser = getParser();
+  const bool IsByteMove = DefaultOpcode == TMS340::MOVBrm;
+  const bool SrcIndirect = IsByteMove && parseOptionalToken(AsmToken::Star);
   MCOperand Src;
   SMLoc SrcLoc = Parser.getTok().getLoc(), SrcEnd;
   if (Source == SourceKind::ImplicitOne) {
@@ -304,11 +307,19 @@ bool TMS340AsmParser::parseInstruction(ParseInstructionInfo &, StringRef Name,
     SrcEnd = Parser.getTok().getLoc();
   }
 
+  if (HasExplicitSource && Parser.parseComma())
+    return true;
+  const bool DstIndirect = IsByteMove && parseOptionalToken(AsmToken::Star);
   MCRegister Dst;
   SMLoc DstLoc, DstEnd;
-  if ((HasExplicitSource && Parser.parseComma()) ||
-      parseRegister(Dst, DstLoc, DstEnd))
+  if (parseRegister(Dst, DstLoc, DstEnd))
     return true;
+  if (IsByteMove) {
+    if (SrcIndirect)
+      Opcode = DstIndirect ? TMS340::MOVBmm : TMS340::MOVBmr;
+    else if (!DstIndirect)
+      return Error(DstLoc, "MOVB requires a memory operand");
+  }
   if (Source == SourceKind::ImplicitDestination) {
     Src = MCOperand::createReg(Dst);
     SrcLoc = DstLoc;

@@ -224,6 +224,24 @@ def RMOrr : SameFileRR<0b0111101, "RMO", (outs GR32:$dst), (ins GR32:$src)> {
   let Predicates = [HasTMS34020];
 }
 
+def MOVBrm : SameFileRR<0b1000110, "MOVB", (outs), (ins GR32:$dst, GR32:$src)> {
+  let AsmString = "MOVB\t$src, *$dst";
+  let mayStore = 1;
+  let hasSideEffects = 0;
+}
+
+def MOVBmr : SameFileRR<0b1000111, "MOVB", (outs GR32:$dst), (ins GR32:$src)> {
+  let AsmString = "MOVB\t*$src, $dst";
+  let mayLoad = 1;
+}
+
+def MOVBmm : SameFileRR<0b1001110, "MOVB", (outs), (ins GR32:$dst, GR32:$src)> {
+  let AsmString = "MOVB\t*$src, *$dst";
+  let mayLoad = 1;
+  let mayStore = 1;
+  let hasSideEffects = 0;
+}
+
 def WordImm : Operand<i32> {
   let DecoderMethod = "decodeSignedImmediate<16>";
 }

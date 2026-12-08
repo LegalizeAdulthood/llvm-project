@@ -384,6 +384,29 @@ malformed operands. [TI manuals][guides]
 [bit-scan]: ../../../test/MC/TMS340/bit-scan.s
 [bit-scan-invalid]: ../../../test/MC/TMS340/bit-scan-invalid.s
 
+### Register-indirect byte moves
+
+Each word ends in `SSSS R DDDD`. Both registers belong to the file
+selected by `R`. The `*` marks a register whose contents supply a bit
+address. A byte may start at any bit address.
+
+The store writes the low eight bits of `Rs`. The load sign-extends
+the byte to 32 bits, updates N and Z, and clears V. The memory-to-memory
+form copies eight bits between the two addresses. Stores and
+memory-to-memory moves preserve the status flags.
+
+| Form | Base word | LLVM record | TMS34010 page | TMS34020 page |
+| --- | --- | --- | --- | --- |
+| `MOVB Rs, *Rd` | `0x8c00` | [`MOVBrm`][td] | 12-115 | 13-154 |
+| `MOVB *Rs, Rd` | `0x8e00` | [`MOVBmr`][td] | 12-118 | 13-155 |
+| `MOVB *Rs, *Rd` | `0x9c00` | [`MOVBmm`][td] | 12-119 | 13-155 |
+
+Both CPUs are covered by [byte round trips][movb-indirect] and
+[operand diagnostics][movb-indirect-invalid]. [TI manuals][guides]
+
+[movb-indirect]: ../../../test/MC/TMS340/movb-indirect.s
+[movb-indirect-invalid]: ../../../test/MC/TMS340/movb-indirect-invalid.s
+
 [guides]: https://bitsavers.org/components/ti/TMS340xx/
 [td]: TMS340.td
 [round-trip]: ../../../test/MC/TMS340/movk.s
