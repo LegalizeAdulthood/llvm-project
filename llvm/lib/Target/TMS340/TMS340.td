@@ -358,6 +358,25 @@ def MOVBar : LongImmInst<0x03f, "MOVB", (outs GR32:$dst),
   let mayLoad = 1;
 }
 
+def MOVBaa : Instruction {
+  bits<80> Inst;
+  bits<32> src;
+  bits<32> dst;
+
+  let Namespace = "TMS340";
+  let Size = 10;
+  let OutOperandList = (outs);
+  let InOperandList = (ins BitAddress:$dst, BitAddress:$src);
+  let AsmString = "MOVB\t@$src, @$dst";
+  let mayLoad = 1;
+  let mayStore = 1;
+  let hasSideEffects = 0;
+
+  let Inst{15-0} = 0x0340;
+  let Inst{47-16} = src;
+  let Inst{79-48} = dst;
+}
+
 multiclass TiedImm<bits<11> WordOpcode, bits<11> LongOpcode, string Mnemonic,
                    Operand WImm, Operand LImm> {
   let Constraints = "$oldDst = $dst" in {

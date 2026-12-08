@@ -481,6 +481,28 @@ manuals use a direct register for the other operand.
 [movb-absolute-truncated]:
   ../../../test/MC/TMS340/movb-absolute-truncated.txt
 
+### Byte copies between absolute addresses
+
+`MOVB @SAddress, @DAddress` starts with the fixed opcode word
+`0x0340`. The next two words hold the source bit address and the
+final two hold the destination bit address. Each address is stored
+low word first. Both operands accept absolute expressions from 0
+through 4294967295. The copy preserves status flags.
+
+LLVM record [`MOVBaa`][td] represents the five-word instruction
+documented on TMS34010 page 12-124 and TMS34020 page 13-156.
+
+[Byte round trips][movb-copy-absolute],
+[operand diagnostics][movb-copy-absolute-invalid], and
+[truncation checks][movb-copy-absolute-truncated] cover both CPUs.
+[TI manuals][guides]
+
+[movb-copy-absolute]: ../../../test/MC/TMS340/movb-copy-absolute.s
+[movb-copy-absolute-invalid]:
+  ../../../test/MC/TMS340/movb-copy-absolute-invalid.s
+[movb-copy-absolute-truncated]:
+  ../../../test/MC/TMS340/movb-copy-absolute-truncated.txt
+
 [guides]: https://bitsavers.org/components/ti/TMS340xx/
 [td]: TMS340.td
 [round-trip]: ../../../test/MC/TMS340/movk.s

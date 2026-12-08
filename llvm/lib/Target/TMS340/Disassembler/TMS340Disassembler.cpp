@@ -9,6 +9,7 @@
 
 #include "MCTargetDesc/TMS340MCTargetDesc.h"
 #include "TargetInfo/TMS340TargetInfo.h"
+#include "llvm/ADT/APInt.h"
 #include "llvm/MC/MCContext.h"
 #include "llvm/MC/MCDecoder.h"
 #include "llvm/MC/MCDecoderOps.h"
@@ -80,9 +81,11 @@ static DecodeStatus decodeSignedImmediate(MCInst &Inst, uint64_t Encoding,
   return MCDisassembler::Success;
 }
 
-static DecodeStatus decodeMoveRegisters(MCInst &Inst, uint64_t Word,
+template <typename InsnType>
+static DecodeStatus decodeMoveRegisters(MCInst &Inst, const InsnType &Insn,
                                         uint64_t Address,
                                         const MCDisassembler *Decoder) {
+  const unsigned Word = fieldFromInstruction(Insn, 0, 16);
   const unsigned SrcBank = Word & 0x10;
   const unsigned DstBank = SrcBank ^ ((Word >> 5) & 0x10);
   const unsigned Dst = DstBank | (Word & 0xf);
@@ -93,10 +96,11 @@ static DecodeStatus decodeMoveRegisters(MCInst &Inst, uint64_t Word,
   return DecodeGR32RegisterClass(Inst, Src, Address, Decoder);
 }
 
-template <bool HasTiedDestination>
-static DecodeStatus decodeSameFileRegisters(MCInst &Inst, uint64_t Word,
+template <bool HasTiedDestination, typename InsnType>
+static DecodeStatus decodeSameFileRegisters(MCInst &Inst, const InsnType &Insn,
                                             uint64_t Address,
                                             const MCDisassembler *Decoder) {
+  const unsigned Word = fieldFromInstruction(Insn, 0, 16);
   const unsigned Dst = Word & 0x1f;
   const unsigned Src = (Word & 0x10) | ((Word >> 5) & 0xf);
   if (DecodeGR32RegisterClass(Inst, Dst, Address, Decoder) ==
@@ -107,22 +111,26 @@ static DecodeStatus decodeSameFileRegisters(MCInst &Inst, uint64_t Word,
   return DecodeGR32RegisterClass(Inst, Src, Address, Decoder);
 }
 
-static DecodeStatus decodeSameFileWithOffset(MCInst &Inst, uint64_t Word,
+template <typename InsnType>
+static DecodeStatus decodeSameFileWithOffset(MCInst &Inst, const InsnType &Insn,
                                              uint64_t Address,
                                              const MCDisassembler *Decoder) {
-  if (decodeSameFileRegisters<false>(Inst, Word, Address, Decoder) ==
+  if (decodeSameFileRegisters<false>(Inst, Insn, Address, Decoder) ==
       MCDisassembler::Fail)
     return MCDisassembler::Fail;
-  return decodeSignedImmediate<16>(Inst, Word >> 16, Address, Decoder);
+  return decodeSignedImmediate<16>(Inst, fieldFromInstruction(Insn, 16, 16),
+                                   Address, Decoder);
 }
 
+template <typename InsnType>
 static DecodeStatus
-decodeSameFileWithTwoOffsets(MCInst &Inst, uint64_t Word, uint64_t Address,
-                             const MCDisassembler *Decoder) {
-  if (decodeSameFileWithOffset(Inst, Word, Address, Decoder) ==
+decodeSameFileWithTwoOffsets(MCInst &Inst, const InsnType &Insn,
+                             uint64_t Address, const MCDisassembler *Decoder) {
+  if (decodeSameFileWithOffset(Inst, Insn, Address, Decoder) ==
       MCDisassembler::Fail)
     return MCDisassembler::Fail;
-  return decodeSignedImmediate<16>(Inst, Word >> 32, Address, Decoder);
+  return decodeSignedImmediate<16>(Inst, fieldFromInstruction(Insn, 32, 16),
+                                   Address, Decoder);
 }
 
 #include "TMS340GenDisassemblerTables.inc"
@@ -136,6 +144,17 @@ DecodeStatus TMS340Disassembler::getInstruction(MCInst &Inst, uint64_t &Size,
     return Fail;
 
   const uint16_t Word = support::endian::read16le(Bytes.data());
+  if (Word == 0x0340) { // MOVBaa
+    Size = std::min<size_t>(Bytes.size(), 10);
+    if (Size < 10)
+      return Fail;
+    APInt Encoding(80, Word);
+    Encoding.insertBits(support::endian::read32le(Bytes.data() + 2), 16, 32);
+    Encoding.insertBits(support::endian::read32le(Bytes.data() + 6), 48, 32);
+    return decodeInstruction(DecoderTable80, Inst, Encoding, Address, this,
+                             STI);
+  }
+
   // Displaced byte moves have a seven-bit opcode and two register fields.
   const uint16_t RegisterPairOpcode = Word & 0xfe00;
   const uint16_t Opcode =

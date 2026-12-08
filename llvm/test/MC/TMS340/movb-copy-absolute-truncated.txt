@@ -1,0 +1,29 @@
+; RUN: echo 40 03 | llvm-mc -triple=tms340 -mcpu=tms34010 -disassemble --hex 2>&1 | FileCheck %s
+; RUN: echo 40 03 20 | llvm-mc -triple=tms340 -mcpu=tms34010 -disassemble --hex 2>&1 | FileCheck %s
+; RUN: echo 40 03 20 18 | llvm-mc -triple=tms340 -mcpu=tms34010 -disassemble --hex 2>&1 | FileCheck %s
+; RUN: echo 40 03 20 18 20 | llvm-mc -triple=tms340 -mcpu=tms34010 -disassemble --hex 2>&1 | FileCheck %s
+; RUN: echo 40 03 20 18 20 18 | llvm-mc -triple=tms340 -mcpu=tms34010 -disassemble --hex 2>&1 | FileCheck %s
+; RUN: echo 40 03 20 18 20 18 20 | llvm-mc -triple=tms340 -mcpu=tms34010 -disassemble --hex 2>&1 | FileCheck %s
+; RUN: echo 40 03 20 18 20 18 20 18 | llvm-mc -triple=tms340 -mcpu=tms34010 -disassemble --hex 2>&1 | FileCheck %s
+; RUN: echo 40 03 20 18 20 18 20 18 20 | llvm-mc -triple=tms340 -mcpu=tms34010 -disassemble --hex 2>&1 | FileCheck %s
+
+; RUN: echo 40 03 | llvm-mc -triple=tms340 -mcpu=tms34020 -disassemble --hex 2>&1 | FileCheck %s
+; RUN: echo 40 03 20 | llvm-mc -triple=tms340 -mcpu=tms34020 -disassemble --hex 2>&1 | FileCheck %s
+; RUN: echo 40 03 20 18 | llvm-mc -triple=tms340 -mcpu=tms34020 -disassemble --hex 2>&1 | FileCheck %s
+; RUN: echo 40 03 20 18 20 | llvm-mc -triple=tms340 -mcpu=tms34020 -disassemble --hex 2>&1 | FileCheck %s
+; RUN: echo 40 03 20 18 20 18 | llvm-mc -triple=tms340 -mcpu=tms34020 -disassemble --hex 2>&1 | FileCheck %s
+; RUN: echo 40 03 20 18 20 18 20 | llvm-mc -triple=tms340 -mcpu=tms34020 -disassemble --hex 2>&1 | FileCheck %s
+; RUN: echo 40 03 20 18 20 18 20 18 | llvm-mc -triple=tms340 -mcpu=tms34020 -disassemble --hex 2>&1 | FileCheck %s
+; RUN: echo 40 03 20 18 20 18 20 18 20 | llvm-mc -triple=tms340 -mcpu=tms34020 -disassemble --hex 2>&1 | FileCheck %s
+
+; RUN: echo 41 03 20 18 | llvm-mc -triple=tms340 -disassemble --hex 2>&1 \
+; RUN:   | FileCheck %s --check-prefix=ADJACENT --implicit-check-not=MOVB
+
+; All partial address words belong to the incomplete instruction.
+; CHECK-NOT: {{MOVB|MOVK}}
+; CHECK: warning: invalid instruction encoding
+; CHECK-NOT: {{MOVB|MOVK|invalid instruction encoding}}
+
+; The adjacent invalid opcode must leave the following word available.
+; ADJACENT-DAG: warning: invalid instruction encoding
+; ADJACENT-DAG: MOVK 1, A0

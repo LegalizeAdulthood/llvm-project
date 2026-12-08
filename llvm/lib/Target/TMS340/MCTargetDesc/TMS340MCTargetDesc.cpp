@@ -9,6 +9,7 @@
 
 #include "MCTargetDesc/TMS340MCTargetDesc.h"
 #include "TargetInfo/TMS340TargetInfo.h"
+#include "llvm/ADT/APInt.h"
 #include "llvm/BinaryFormat/ELF.h"
 #include "llvm/MC/MCAsmBackend.h"
 #include "llvm/MC/MCAsmInfo.h"
@@ -71,21 +72,22 @@ public:
                          const MCSubtargetInfo &STI) const override;
 
 private:
-  uint64_t getBinaryCodeForInstr(const MCInst &MI,
-                                 SmallVectorImpl<MCFixup> &Fixups,
-                                 const MCSubtargetInfo &STI) const;
-  unsigned encodeMoveDst(const MCInst &MI, unsigned OpNo,
-                         SmallVectorImpl<MCFixup> &Fixups,
-                         const MCSubtargetInfo &STI) const;
-  unsigned encodeComplementedImmediate(const MCInst &MI, unsigned OpNo,
-                                       SmallVectorImpl<MCFixup> &Fixups,
-                                       const MCSubtargetInfo &STI) const;
-  unsigned encodeNegatedShiftCount(const MCInst &MI, unsigned OpNo,
+  void getBinaryCodeForInstr(const MCInst &MI, SmallVectorImpl<MCFixup> &Fixups,
+                             APInt &Inst, APInt &Scratch,
+                             const MCSubtargetInfo &STI) const;
+  void encodeMoveDst(const MCInst &MI, unsigned OpNo, APInt &Value,
+                     SmallVectorImpl<MCFixup> &Fixups,
+                     const MCSubtargetInfo &STI) const;
+  void encodeComplementedImmediate(const MCInst &MI, unsigned OpNo,
+                                   APInt &Value,
                                    SmallVectorImpl<MCFixup> &Fixups,
                                    const MCSubtargetInfo &STI) const;
-  unsigned getMachineOpValue(const MCInst &MI, const MCOperand &Op,
-                             SmallVectorImpl<MCFixup> &Fixups,
-                             const MCSubtargetInfo &STI) const;
+  void encodeNegatedShiftCount(const MCInst &MI, unsigned OpNo, APInt &Value,
+                               SmallVectorImpl<MCFixup> &Fixups,
+                               const MCSubtargetInfo &STI) const;
+  void getMachineOpValue(const MCInst &MI, const MCOperand &Op, APInt &Value,
+                         SmallVectorImpl<MCFixup> &Fixups,
+                         const MCSubtargetInfo &STI) const;
 };
 
 class TMS340ELFObjectWriter : public MCELFObjectTargetWriter {
@@ -115,6 +117,7 @@ TMS340MCAsmInfo::TMS340MCAsmInfo(const Triple &, const MCTargetOptions &Options)
   CodePointerSize = 4;
   CalleeSaveStackSlotSize = 4;
   MinInstAlignment = 2;
+  MaxInstLength = 10;
   CommentString = ";";
 }
 
@@ -150,42 +153,44 @@ void TMS340MCCodeEmitter::encodeInstruction(const MCInst &MI,
                                             SmallVectorImpl<char> &Bytes,
                                             SmallVectorImpl<MCFixup> &Fixups,
                                             const MCSubtargetInfo &STI) const {
-  uint64_t Encoding = getBinaryCodeForInstr(MI, Fixups, STI);
+  APInt Encoding, Scratch;
+  getBinaryCodeForInstr(MI, Fixups, Encoding, Scratch, STI);
   const unsigned Size = MII.get(MI.getOpcode()).getSize();
-  for (unsigned I = 0; I < Size; I += 2) {
-    support::endian::write(Bytes, static_cast<uint16_t>(Encoding),
-                           llvm::endianness::little);
-    Encoding >>= 16;
-  }
+  for (unsigned I = 0; I < Size; I += 2)
+    support::endian::write(
+        Bytes,
+        static_cast<uint16_t>(Encoding.extractBitsAsZExtValue(16, I * 8)),
+        llvm::endianness::little);
 }
 
-unsigned TMS340MCCodeEmitter::encodeMoveDst(const MCInst &MI, unsigned OpNo,
-                                            SmallVectorImpl<MCFixup> &,
-                                            const MCSubtargetInfo &) const {
+void TMS340MCCodeEmitter::encodeMoveDst(const MCInst &MI, unsigned OpNo,
+                                        APInt &Value,
+                                        SmallVectorImpl<MCFixup> &,
+                                        const MCSubtargetInfo &) const {
   const unsigned Dst = MRI.getEncodingValue(MI.getOperand(OpNo).getReg());
   const unsigned Src = MRI.getEncodingValue(MI.getOperand(1).getReg());
   // Use bit 4 of the encoded operand for M instead of the destination file.
-  return (Dst & 0xf) | ((Dst ^ Src) & 0x10);
+  Value = (Dst & 0xf) | ((Dst ^ Src) & 0x10);
 }
 
-unsigned TMS340MCCodeEmitter::encodeComplementedImmediate(
-    const MCInst &MI, unsigned OpNo, SmallVectorImpl<MCFixup> &,
+void TMS340MCCodeEmitter::encodeComplementedImmediate(
+    const MCInst &MI, unsigned OpNo, APInt &Value, SmallVectorImpl<MCFixup> &,
     const MCSubtargetInfo &) const {
-  return ~static_cast<uint32_t>(MI.getOperand(OpNo).getImm());
+  Value = ~static_cast<uint32_t>(MI.getOperand(OpNo).getImm());
 }
 
-unsigned
-TMS340MCCodeEmitter::encodeNegatedShiftCount(const MCInst &MI, unsigned OpNo,
-                                             SmallVectorImpl<MCFixup> &,
-                                             const MCSubtargetInfo &) const {
-  return -static_cast<unsigned>(MI.getOperand(OpNo).getImm()) & 0x1f;
+void TMS340MCCodeEmitter::encodeNegatedShiftCount(
+    const MCInst &MI, unsigned OpNo, APInt &Value, SmallVectorImpl<MCFixup> &,
+    const MCSubtargetInfo &) const {
+  Value = -static_cast<unsigned>(MI.getOperand(OpNo).getImm()) & 0x1f;
 }
 
-unsigned TMS340MCCodeEmitter::getMachineOpValue(const MCInst &,
-                                                const MCOperand &Op,
-                                                SmallVectorImpl<MCFixup> &,
-                                                const MCSubtargetInfo &) const {
-  return Op.isReg() ? MRI.getEncodingValue(Op.getReg()) : Op.getImm();
+void TMS340MCCodeEmitter::getMachineOpValue(const MCInst &, const MCOperand &Op,
+                                            APInt &Value,
+                                            SmallVectorImpl<MCFixup> &,
+                                            const MCSubtargetInfo &) const {
+  Value = Op.isReg() ? MRI.getEncodingValue(Op.getReg())
+                     : static_cast<uint64_t>(Op.getImm());
 }
 
 TMS340ELFObjectWriter::TMS340ELFObjectWriter()

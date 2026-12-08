@@ -208,9 +208,10 @@ bool TMS340AsmParser::parseByteMove(StringRef Name, SMLoc NameLoc,
     return true;
 
   unsigned Opcode;
-  if (Src.Value.isImm() || Dst.Value.isImm()) {
-    if (Src.Indirect || Dst.Indirect ||
-        (Src.Value.isImm() && Dst.Value.isImm()))
+  if (Src.Value.isImm() && Dst.Value.isImm()) {
+    Opcode = TMS340::MOVBaa;
+  } else if (Src.Value.isImm() || Dst.Value.isImm()) {
+    if (Src.Indirect || Dst.Indirect)
       return Error(
           NameLoc,
           "MOVB with an absolute address requires a direct register operand");
