@@ -327,6 +327,26 @@ class SameFileRROffset<bits<7> Opcode, string Mnemonic, dag Outs, dag Ins>
   let DecoderMethod = "decodeSameFileWithOffset";
 }
 
+class FieldMoveOffset<bits<6> Opcode, dag Outs, dag Ins>
+    : SameFileRROffset<{Opcode, 0}, "MOVE", Outs, Ins> {
+  bit selector;
+  let Inst{9} = selector;
+  let DecoderMethod = "decodeSameFileWithFieldOffset";
+}
+
+def MOVErmo : FieldMoveOffset<0b101100, (outs),
+    (ins GR32:$dst, GR32:$src, WordImm:$offset, i32imm:$selector)> {
+  let AsmString = "MOVE\t$src, *$dst($offset), $selector";
+  let mayStore = 1;
+  let hasSideEffects = 0;
+}
+
+def MOVEmor : FieldMoveOffset<0b101101, (outs GR32:$dst),
+    (ins GR32:$src, WordImm:$offset, i32imm:$selector)> {
+  let AsmString = "MOVE\t*$src($offset), $dst, $selector";
+  let mayLoad = 1;
+}
+
 def MOVBrmo : SameFileRROffset<0b1010110, "MOVB", (outs),
                                (ins GR32:$dst, GR32:$src, WordImm:$offset)> {
   let AsmString = "MOVB\t$src, *$dst($offset)";

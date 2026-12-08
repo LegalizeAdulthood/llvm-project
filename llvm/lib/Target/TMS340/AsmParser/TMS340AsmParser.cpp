@@ -240,12 +240,15 @@ bool TMS340AsmParser::parseMove(StringRef Name, SMLoc NameLoc,
   const bool IsByteMove = Name.equals_insensitive("MOVB");
   unsigned Opcode;
   if (!IsByteMove) {
-    if (!Src.Value.isReg() || !Dst.Value.isReg() || Src.Offset.isValid() ||
-        Dst.Offset.isValid())
+    if (!Src.Value.isReg() || !Dst.Value.isReg())
       return Error(NameLoc, "MOVE addressing mode is unsupported");
     const unsigned Update =
         static_cast<unsigned>(Src.Indirect ? Src.Update : Dst.Update);
-    if (Src.Indirect && Dst.Indirect) {
+    if (Src.Offset.isValid() || Dst.Offset.isValid()) {
+      if (Src.Indirect && Dst.Indirect)
+        return Error(NameLoc, "MOVE displaced copies are unsupported");
+      Opcode = Src.Indirect ? TMS340::MOVEmor : TMS340::MOVErmo;
+    } else if (Src.Indirect && Dst.Indirect) {
       if (Src.Update != Dst.Update)
         return Error(NameLoc,
                      "MOVE indirect copies require matching address updates");

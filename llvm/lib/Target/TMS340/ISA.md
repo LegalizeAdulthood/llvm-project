@@ -579,6 +579,26 @@ input.
 [move-field-predecrement-invalid]:
   ../../../test/MC/TMS340/move-field-predecrement-invalid.s
 
+### Displaced field loads and stores
+
+A signed 16-bit displacement in bit-address units follows the opcode
+word. The field selector is bit 9. The two registers share bit 4.
+
+| Form | Base word | LLVM record | TMS34010 page | TMS34020 page |
+| --- | --- | --- | --- | --- |
+| `Rs, *Rd(offset)` | `0xb000` | [`MOVErmo`][td] | 12-132 | 13-160 |
+| `*Rs(offset), Rd` | `0xb400` | [`MOVEmor`][td] | 12-147 | 13-162 |
+
+[Round trips][move-field-offset], [diagnostics][move-field-offset-invalid],
+and [truncation checks][move-field-offset-truncated] cover both CPUs.
+[TI manuals][guides]
+
+[move-field-offset]: ../../../test/MC/TMS340/move-field-offset.s
+[move-field-offset-invalid]:
+  ../../../test/MC/TMS340/move-field-offset-invalid.s
+[move-field-offset-truncated]:
+  ../../../test/MC/TMS340/move-field-offset-truncated.txt
+
 [guides]: https://bitsavers.org/components/ti/TMS340xx/
 [td]: TMS340.td
 [round-trip]: ../../../test/MC/TMS340/movk.s

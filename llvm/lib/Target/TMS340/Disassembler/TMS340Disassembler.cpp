@@ -133,6 +133,23 @@ decodeSameFileWithTwoOffsets(MCInst &Inst, const InsnType &Insn,
                                    Address, Decoder);
 }
 
+template <typename InsnType>
+static DecodeStatus decodeMoveFieldSelector(MCInst &Inst,
+                                            const InsnType &Insn) {
+  Inst.addOperand(MCOperand::createImm(fieldFromInstruction(Insn, 9, 1)));
+  return MCDisassembler::Success;
+}
+
+template <typename InsnType>
+static DecodeStatus
+decodeSameFileWithFieldOffset(MCInst &Inst, const InsnType &Insn,
+                              uint64_t Address, const MCDisassembler *Decoder) {
+  if (decodeSameFileWithOffset(Inst, Insn, Address, Decoder) ==
+      MCDisassembler::Fail)
+    return MCDisassembler::Fail;
+  return decodeMoveFieldSelector(Inst, Insn);
+}
+
 template <bool UpdatesDst = false, bool UpdatesSrc = false, typename InsnType>
 static DecodeStatus decodeSameFileWithField(MCInst &Inst, const InsnType &Insn,
                                             uint64_t Address,
@@ -144,11 +161,44 @@ static DecodeStatus decodeSameFileWithField(MCInst &Inst, const InsnType &Insn,
     Inst.addOperand(Inst.getOperand(0));
   if constexpr (UpdatesSrc)
     Inst.addOperand(Inst.getOperand(1));
-  Inst.addOperand(MCOperand::createImm(fieldFromInstruction(Insn, 9, 1)));
-  return MCDisassembler::Success;
+  return decodeMoveFieldSelector(Inst, Insn);
 }
 
 #include "TMS340GenDisassemblerTables.inc"
+
+static unsigned getInstructionSize(uint16_t Word) {
+  if (Word == 0x0340) // MOVBaa
+    return 10;
+
+  switch (Word & 0xfc00) {
+  case 0xac00: // MOVBrmo and MOVBmor
+  case 0xb000: // MOVErmo
+  case 0xb400: // MOVEmor
+    return 4;
+  }
+  if ((Word & 0xfe00) == 0xbc00) // MOVBmomo
+    return 6;
+
+  switch (Word & 0xffe0) {
+  case 0x09c0: // MOVIW
+  case 0x0b00: // ADDIW
+  case 0x0b40: // CMPIW
+  case 0x0be0: // SUBIW
+    return 4;
+  case 0x05e0: // MOVBra
+  case 0x07e0: // MOVBar
+  case 0x09e0: // MOVIL
+  case 0x0b20: // ADDIL
+  case 0x0b60: // CMPIL
+  case 0x0b80: // ANDI
+  case 0x0ba0: // ORI
+  case 0x0bc0: // XORI
+  case 0x0d00: // SUBIL
+    return 6;
+  default:
+    return 2;
+  }
+}
 
 DecodeStatus TMS340Disassembler::getInstruction(MCInst &Inst, uint64_t &Size,
                                                 ArrayRef<uint8_t> Bytes,
@@ -159,57 +209,32 @@ DecodeStatus TMS340Disassembler::getInstruction(MCInst &Inst, uint64_t &Size,
     return Fail;
 
   const uint16_t Word = support::endian::read16le(Bytes.data());
-  if (Word == 0x0340) { // MOVBaa
-    Size = std::min<size_t>(Bytes.size(), 10);
-    if (Size < 10)
-      return Fail;
+  const unsigned InstructionSize = getInstructionSize(Word);
+  Size = std::min<size_t>(Bytes.size(), InstructionSize);
+  if (Size < InstructionSize)
+    return Fail;
+
+  switch (InstructionSize) {
+  case 2:
+    return decodeInstruction(DecoderTable16, Inst, Word, Address, this, STI);
+  case 4:
+    return decodeInstruction(DecoderTable32, Inst,
+                             support::endian::read32le(Bytes.data()), Address,
+                             this, STI);
+  case 6: {
+    const uint64_t Imm = support::endian::read32le(Bytes.data() + 2);
+    return decodeInstruction(DecoderTable48, Inst, Word | (Imm << 16), Address,
+                             this, STI);
+  }
+  case 10: {
     APInt Encoding(80, Word);
     Encoding.insertBits(support::endian::read32le(Bytes.data() + 2), 16, 32);
     Encoding.insertBits(support::endian::read32le(Bytes.data() + 6), 48, 32);
     return decodeInstruction(DecoderTable80, Inst, Encoding, Address, this,
                              STI);
   }
-
-  // Displaced byte moves have a seven-bit opcode and two register fields.
-  const uint16_t RegisterPairOpcode = Word & 0xfe00;
-  const uint16_t Opcode =
-      (Word & 0xfc00) == 0xac00 || RegisterPairOpcode == 0xbc00
-          ? RegisterPairOpcode
-          : Word & 0xffe0;
-  switch (Opcode) {
-  case 0x09c0: // MOVIW
-  case 0x0b00: // ADDIW
-  case 0x0b40: // CMPIW
-  case 0x0be0: // SUBIW
-  case 0xac00: // MOVBrmo
-  case 0xae00: // MOVBmor
-    Size = std::min<size_t>(Bytes.size(), 4);
-    if (Size < 4)
-      return Fail;
-    return decodeInstruction(DecoderTable32, Inst,
-                             support::endian::read32le(Bytes.data()), Address,
-                             this, STI);
-  case 0x05e0:   // MOVBra
-  case 0x07e0:   // MOVBar
-  case 0x09e0:   // MOVIL
-  case 0x0b20:   // ADDIL
-  case 0x0b60:   // CMPIL
-  case 0x0b80:   // ANDI
-  case 0x0ba0:   // ORI
-  case 0x0bc0:   // XORI
-  case 0x0d00:   // SUBIL
-  case 0xbc00: { // MOVBmomo
-    Size = std::min<size_t>(Bytes.size(), 6);
-    if (Size < 6)
-      return Fail;
-    const uint64_t Imm = support::endian::read32le(Bytes.data() + 2);
-    return decodeInstruction(DecoderTable48, Inst, Word | (Imm << 16), Address,
-                             this, STI);
   }
-  default:
-    Size = 2;
-    return decodeInstruction(DecoderTable16, Inst, Word, Address, this, STI);
-  }
+  llvm_unreachable("unexpected TMS340 instruction size");
 }
 
 static MCDisassembler *createTMS340Disassembler(const Target &,
