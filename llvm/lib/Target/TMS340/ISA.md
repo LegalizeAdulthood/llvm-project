@@ -277,6 +277,26 @@ Both CPUs are covered by [byte round trips][logic-imm],
 [logic-imm-invalid]: ../../../test/MC/TMS340/logic-imm-invalid.s
 [logic-imm-truncated]: ../../../test/MC/TMS340/logic-imm-truncated.txt
 
+### Register-count shifts
+
+The single word ends in `SSSS R DDDD`. `Rs` supplies the shift count
+and `Rd` is read and written. Both registers must be in the file
+selected by `R`. Left shifts use the low five bits of `Rs`. Right
+shifts use the five-bit two's complement of those bits at execution.
+
+| Form | Base word | LLVM record | TMS34010 page | TMS34020 page |
+| --- | --- | --- | --- | --- |
+| `SLA Rs, Rd` | `0x6000` | [`SLArr`][td] | 12-240 | 13-234 |
+| `SLL Rs, Rd` | `0x6200` | [`SLLrr`][td] | 12-242 | 13-236 |
+| `SRA Rs, Rd` | `0x6400` | [`SRArr`][td] | 12-244 | 13-238 |
+| `SRL Rs, Rd` | `0x6600` | [`SRLrr`][td] | 12-246 | 13-240 |
+
+Both CPUs are covered by [byte round trips][shift-reg] and
+[operand diagnostics][shift-reg-invalid]. [TI manuals][guides]
+
+[shift-reg]: ../../../test/MC/TMS340/shift-reg.s
+[shift-reg-invalid]: ../../../test/MC/TMS340/shift-reg-invalid.s
+
 [guides]: https://bitsavers.org/components/ti/TMS340xx/
 [td]: TMS340.td
 [round-trip]: ../../../test/MC/TMS340/movk.s

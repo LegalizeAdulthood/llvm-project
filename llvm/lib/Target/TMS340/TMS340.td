@@ -180,6 +180,11 @@ def DIVUrr : ArithRR<0b0101101, "DIVU">;
 def MPYSrr : ArithRR<0b0101110, "MPYS">;
 def MPYUrr : ArithRR<0b0101111, "MPYU">;
 
+def SLArr : ArithRR<0b0110000, "SLA">;
+def SLLrr : ArithRR<0b0110001, "SLL">;
+def SRArr : ArithRR<0b0110010, "SRA">;
+def SRLrr : ArithRR<0b0110011, "SRL">;
+
 def MODSrr : ArithRR<0b0110110, "MODS">;
 def MODUrr : ArithRR<0b0110111, "MODU">;
 
