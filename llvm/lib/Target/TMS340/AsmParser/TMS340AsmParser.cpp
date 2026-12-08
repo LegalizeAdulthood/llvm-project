@@ -9,8 +9,10 @@
 
 #include "MCTargetDesc/TMS340MCTargetDesc.h"
 #include "TargetInfo/TMS340TargetInfo.h"
+#include "llvm/ADT/StringSwitch.h"
 #include "llvm/MC/MCContext.h"
 #include "llvm/MC/MCInst.h"
+#include "llvm/MC/MCInstrInfo.h"
 #include "llvm/MC/MCParser/AsmLexer.h"
 #include "llvm/MC/MCParser/MCAsmParser.h"
 #include "llvm/MC/MCParser/MCParsedAsmOperand.h"
@@ -54,6 +56,8 @@ private:
   bool parseRegister(MCRegister &Reg, SMLoc &Start, SMLoc &End) override;
   ParseStatus tryParseRegister(MCRegister &Reg, SMLoc &Start,
                                SMLoc &End) override;
+  bool matchRegisterFiles(MCRegister &Src, SMRange SrcRange, MCRegister &Dst,
+                          SMRange DstRange);
   bool parseMOVIWidth(SMLoc ImmLoc, int64_t &Imm, unsigned &Opcode);
   bool parseInstruction(ParseInstructionInfo &Info, StringRef Name,
                         SMLoc NameLoc, OperandVector &Operands) override;
@@ -116,6 +120,30 @@ ParseStatus TMS340AsmParser::tryParseRegister(MCRegister &Reg, SMLoc &Start,
   return ParseStatus::NoMatch;
 }
 
+bool TMS340AsmParser::matchRegisterFiles(MCRegister &Src, SMRange SrcRange,
+                                         MCRegister &Dst, SMRange DstRange) {
+  const MCRegisterInfo &MRI = *getParser().getContext().getRegisterInfo();
+  const unsigned SrcEncoding = MRI.getEncodingValue(Src);
+  const unsigned DstEncoding = MRI.getEncodingValue(Dst);
+  if (!((SrcEncoding ^ DstEncoding) & 0x10))
+    return false;
+
+  // A bare SP can use either file. A15 and B15 specify an encoding.
+  auto IsUnqualifiedSP = [](MCRegister Reg, SMRange Range) {
+    return Reg == TMS340::SP &&
+           StringRef(Range.Start.getPointer(),
+                     Range.End.getPointer() - Range.Start.getPointer())
+               .equals_insensitive("SP");
+  };
+  if (IsUnqualifiedSP(Src, SrcRange))
+    Src = TMS340::B15;
+  else if (IsUnqualifiedSP(Dst, DstRange))
+    Dst = TMS340::B15;
+  else
+    return Error(DstRange.Start, "register operands must be in the same file");
+  return false;
+}
+
 bool TMS340AsmParser::parseMOVIWidth(SMLoc ImmLoc, int64_t &Imm,
                                      unsigned &Opcode) {
   if (!isInt<32>(Imm) && !isUInt<32>(Imm))
@@ -151,16 +179,25 @@ bool TMS340AsmParser::parseMOVIWidth(SMLoc ImmLoc, int64_t &Imm,
 
 bool TMS340AsmParser::parseInstruction(ParseInstructionInfo &, StringRef Name,
                                        SMLoc NameLoc, OperandVector &Operands) {
-  const bool IsMove = Name.equals_insensitive("MOVE");
-  const bool IsMOVI = Name.equals_insensitive("MOVI");
-  if (!IsMove && !IsMOVI && !Name.equals_insensitive("MOVK"))
+  unsigned Opcode = StringSwitch<unsigned>(Name)
+                        .CaseLower("ADD", TMS340::ADDrr)
+                        .CaseLower("ADDC", TMS340::ADDCrr)
+                        .CaseLower("SUB", TMS340::SUBrr)
+                        .CaseLower("SUBB", TMS340::SUBBrr)
+                        .CaseLower("CMP", TMS340::CMPrr)
+                        .CaseLower("MOVE", TMS340::MOVErr)
+                        .CaseLower("MOVK", TMS340::MOVK)
+                        .CaseLower("MOVI", TMS340::MOVIW)
+                        .Default(0);
+  if (!Opcode)
     return Error(NameLoc, "unrecognized instruction mnemonic");
-  unsigned Opcode = IsMove ? TMS340::MOVErr : TMS340::MOVK;
+  const bool IsMOVI = Opcode == TMS340::MOVIW;
+  const bool HasRegSrc = !IsMOVI && Opcode != TMS340::MOVK;
 
   MCAsmParser &Parser = getParser();
   MCOperand Src;
   SMLoc SrcLoc = Parser.getTok().getLoc(), SrcEnd;
-  if (IsMove) {
+  if (HasRegSrc) {
     MCRegister Reg;
     if (parseRegister(Reg, SrcLoc, SrcEnd))
       return true;
@@ -179,6 +216,12 @@ bool TMS340AsmParser::parseInstruction(ParseInstructionInfo &, StringRef Name,
   SMLoc DstLoc, DstEnd;
   if (Parser.parseComma() || parseRegister(Dst, DstLoc, DstEnd))
     return true;
+  if (HasRegSrc && Opcode != TMS340::MOVErr) {
+    MCRegister Reg = Src.getReg();
+    if (matchRegisterFiles(Reg, {SrcLoc, SrcEnd}, Dst, {DstLoc, DstEnd}))
+      return true;
+    Src = MCOperand::createReg(Reg);
+  }
   if (IsMOVI) {
     int64_t Imm = Src.getImm();
     if (parseMOVIWidth(SrcLoc, Imm, Opcode))
@@ -206,7 +249,11 @@ bool TMS340AsmParser::matchAndEmitInstruction(SMLoc IDLoc, unsigned &Opcode,
   Opcode = Mnemonic.getOpcode();
   Inst.setOpcode(Opcode);
   Inst.setLoc(IDLoc);
-  Inst.addOperand(static_cast<const TMS340Operand &>(*Operands[2]).getValue());
+  const MCOperand Dst =
+      static_cast<const TMS340Operand &>(*Operands[2]).getValue();
+  Inst.addOperand(Dst);
+  if (MII.get(Opcode).getOperandConstraint(1, MCOI::TIED_TO) == 0)
+    Inst.addOperand(Dst);
   Inst.addOperand(static_cast<const TMS340Operand &>(*Operands[1]).getValue());
   Out.emitInstruction(Inst, getSTI());
   return false;

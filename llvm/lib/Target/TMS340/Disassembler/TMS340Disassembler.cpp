@@ -78,6 +78,20 @@ static DecodeStatus decodeMoveRegisters(MCInst &Inst, uint64_t Word,
   return DecodeGR32RegisterClass(Inst, Src, Address, Decoder);
 }
 
+template <bool HasTiedDestination>
+static DecodeStatus decodeSameFileRegisters(MCInst &Inst, uint64_t Word,
+                                            uint64_t Address,
+                                            const MCDisassembler *Decoder) {
+  const unsigned Dst = Word & 0x1f;
+  const unsigned Src = (Word & 0x10) | ((Word >> 5) & 0xf);
+  if (DecodeGR32RegisterClass(Inst, Dst, Address, Decoder) ==
+      MCDisassembler::Fail)
+    return MCDisassembler::Fail;
+  if constexpr (HasTiedDestination)
+    Inst.addOperand(Inst.getOperand(0));
+  return DecodeGR32RegisterClass(Inst, Src, Address, Decoder);
+}
+
 #include "TMS340GenDisassemblerTables.inc"
 
 DecodeStatus TMS340Disassembler::getInstruction(MCInst &Inst, uint64_t &Size,

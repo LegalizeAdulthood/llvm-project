@@ -65,6 +65,32 @@ pp. 13-167--13-168 in the August 1990 TMS34020 User's Guide
 - [Operand diagnostics][movi-invalid] check range and selector errors.
   [Disassembly diagnostics][movi-truncated] check partial instructions.
 
+### `ADD`, `ADDC`, `SUB`, `SUBB`, and `CMP` register forms
+
+The TI syntax is `mnemonic Rs, Rd`. The word is `opcode SSSS R DDDD`
+and is stored low byte first. `R` selects the file for both operands
+(0 for A and 1 for B). A bare `SP` takes the other operand's file and
+defaults to A when both operands are `SP`. `A15` and `B15` select their
+respective encodings.
+
+| Form | Opcode bits | LLVM record | TMS34010 page | TMS34020 page |
+| --- | --- | --- | --- | --- |
+| `ADD Rs, Rd` | `0100000` | [`ADDrr`][td] | 12-36 | 13-33 |
+| `ADDC Rs, Rd` | `0100001` | [`ADDCrr`][td] | 12-37 | 13-34 |
+| `SUB Rs, Rd` | `0100010` | [`SUBrr`][td] | 12-247 | 13-241 |
+| `SUBB Rs, Rd` | `0100011` | [`SUBBrr`][td] | 12-248 | 13-242 |
+| `CMP Rs, Rd` | `0100100` | [`CMPrr`][td] | 12-53 | 13-80 |
+
+The arithmetic forms read and write `Rd`. `ADDC` adds the carry bit and
+`SUBB` subtracts it as a borrow. `CMP` reads both registers and sets the
+status flags from `Rd - Rs`. See the 1988 TMS34010 and August 1990
+TMS34020 user's guides. [TI manuals][guides]
+
+- [Assembly and disassembly][arith-reg] check both files, both
+  stack-pointer encodings, and byte-preserving reassembly on each CPU.
+- [Operand diagnostics][arith-reg-invalid] check mixed files and
+  out-of-range register numbers.
+
 [guides]: https://bitsavers.org/components/ti/TMS340xx/
 [td]: TMS340.td
 [round-trip]: ../../../test/MC/TMS340/movk.s
@@ -74,3 +100,5 @@ pp. 13-167--13-168 in the August 1990 TMS34020 User's Guide
 [movi]: ../../../test/MC/TMS340/movi.s
 [movi-invalid]: ../../../test/MC/TMS340/movi-invalid.s
 [movi-truncated]: ../../../test/MC/TMS340/movi-truncated.txt
+[arith-reg]: ../../../test/MC/TMS340/arith-reg.s
+[arith-reg-invalid]: ../../../test/MC/TMS340/arith-reg-invalid.s

@@ -96,6 +96,41 @@ def MOVErr : Instruction {
   let Inst{3-0} = dst{3-0};
 }
 
+class SameFileRR<bits<7> Opcode, string Mnemonic, dag Outs, dag Ins>
+    : Instruction {
+  bits<16> Inst;
+  bits<5> dst;
+  bits<4> src;
+
+  let Namespace = "TMS340";
+  let Size = 2;
+  let OutOperandList = Outs;
+  let InOperandList = Ins;
+  let AsmString = Mnemonic#"\t$src, $dst";
+  let DecoderMethod = "decodeSameFileRegisters<false>";
+  let mayLoad = 0;
+  let mayStore = 0;
+  let hasSideEffects = 1; // Updates status flags.
+
+  let Inst{15-9} = Opcode;
+  let Inst{8-5} = src;
+  let Inst{4-0} = dst; // Includes the shared register file bit.
+}
+
+class ArithRR<bits<7> Opcode, string Mnemonic>
+    : SameFileRR<Opcode, Mnemonic, (outs GR32:$dst),
+                 (ins GR32:$oldDst, GR32:$src)> {
+  let Constraints = "$oldDst = $dst";
+  let DecoderMethod = "decodeSameFileRegisters<true>";
+}
+
+def ADDrr : ArithRR<0b0100000, "ADD">;
+def ADDCrr : ArithRR<0b0100001, "ADDC">;
+def SUBrr : ArithRR<0b0100010, "SUB">;
+def SUBBrr : ArithRR<0b0100011, "SUBB">;
+def CMPrr : SameFileRR<0b0100100, "CMP", (outs),
+                      (ins GR32:$dst, GR32:$src)>;
+
 def MOVIWImm : Operand<i32> {
   let DecoderMethod = "decodeSignedImmediate<16>";
 }
