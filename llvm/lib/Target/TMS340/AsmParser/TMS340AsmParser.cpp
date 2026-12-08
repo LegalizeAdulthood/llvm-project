@@ -182,8 +182,10 @@ bool TMS340AsmParser::parseInstruction(ParseInstructionInfo &, StringRef Name,
   unsigned Opcode = StringSwitch<unsigned>(Name)
                         .CaseLower("ADD", TMS340::ADDrr)
                         .CaseLower("ADDC", TMS340::ADDCrr)
+                        .CasesLower({"ADDK", "INC"}, TMS340::ADDK)
                         .CaseLower("SUB", TMS340::SUBrr)
                         .CaseLower("SUBB", TMS340::SUBBrr)
+                        .CasesLower({"SUBK", "DEC"}, TMS340::SUBK)
                         .CaseLower("CMP", TMS340::CMPrr)
                         .CaseLower("MOVE", TMS340::MOVErr)
                         .CaseLower("MOVK", TMS340::MOVK)
@@ -192,12 +194,19 @@ bool TMS340AsmParser::parseInstruction(ParseInstructionInfo &, StringRef Name,
   if (!Opcode)
     return Error(NameLoc, "unrecognized instruction mnemonic");
   const bool IsMOVI = Opcode == TMS340::MOVIW;
-  const bool HasRegSrc = !IsMOVI && Opcode != TMS340::MOVK;
+  const bool HasCompactImm = Opcode == TMS340::MOVK || Opcode == TMS340::ADDK ||
+                             Opcode == TMS340::SUBK;
+  const bool IsIncDec =
+      Name.equals_insensitive("INC") || Name.equals_insensitive("DEC");
+  const bool HasRegSrc = !IsMOVI && !HasCompactImm;
 
   MCAsmParser &Parser = getParser();
   MCOperand Src;
   SMLoc SrcLoc = Parser.getTok().getLoc(), SrcEnd;
-  if (HasRegSrc) {
+  if (IsIncDec) {
+    Src = MCOperand::createImm(1);
+    SrcLoc = SrcEnd = NameLoc;
+  } else if (HasRegSrc) {
     MCRegister Reg;
     if (parseRegister(Reg, SrcLoc, SrcEnd))
       return true;
@@ -206,7 +215,7 @@ bool TMS340AsmParser::parseInstruction(ParseInstructionInfo &, StringRef Name,
     int64_t Imm;
     if (Parser.parseAbsoluteExpression(Imm))
       return true;
-    if (!IsMOVI && (Imm < 1 || Imm > 32))
+    if (HasCompactImm && (Imm < 1 || Imm > 32))
       return Error(SrcLoc, "expected an immediate in the range [1, 32]");
     Src = MCOperand::createImm(Imm);
     SrcEnd = Parser.getTok().getLoc();
@@ -214,7 +223,7 @@ bool TMS340AsmParser::parseInstruction(ParseInstructionInfo &, StringRef Name,
 
   MCRegister Dst;
   SMLoc DstLoc, DstEnd;
-  if (Parser.parseComma() || parseRegister(Dst, DstLoc, DstEnd))
+  if ((!IsIncDec && Parser.parseComma()) || parseRegister(Dst, DstLoc, DstEnd))
     return true;
   if (HasRegSrc && Opcode != TMS340::MOVErr) {
     MCRegister Reg = Src.getReg();

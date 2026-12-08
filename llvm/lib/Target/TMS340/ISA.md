@@ -91,6 +91,28 @@ TMS34020 user's guides. [TI manuals][guides]
 - [Operand diagnostics][arith-reg-invalid] check mixed files and
   out-of-range register numbers.
 
+### `ADDK K, Rd`, `SUBK K, Rd`, `INC Rd`, and `DEC Rd`
+
+The word is `opcode KKKKK R DDDD`, stored low byte first. `R` selects
+the destination register file. `K` ranges from 1 through 32, and
+the zero field represents 32. Both instructions read and write `Rd`.
+
+| Form | Opcode bits | LLVM record | TMS34010 page | TMS34020 page |
+| --- | --- | --- | --- | --- |
+| `ADDK K, Rd` | `000100` | [`ADDK`][td] | 12-40 | 13-37 |
+| `SUBK K, Rd` | `000101` | [`SUBK`][td] | 12-251 | 13-245 |
+| `INC Rd` | `000100` with `K=1` | [`ADDK`][td] | 12-91 | 13-134 |
+| `DEC Rd` | `000101` with `K=1` | [`SUBK`][td] | 12-61 | 13-94 |
+
+The printer uses `ADDK 1, Rd` and `SUBK 1, Rd` for the shared alias
+encodings. See the 1988 TMS34010 and August 1990 TMS34020 user's
+guides. [TI manuals][guides]
+
+- [Assembly and disassembly][arith-compact] check immediate boundaries,
+  alias equivalence, tied destinations, and reassembly on both CPUs.
+- [Operand diagnostics][arith-compact-invalid] reject out-of-range
+  immediates, invalid registers, and extra alias operands.
+
 [guides]: https://bitsavers.org/components/ti/TMS340xx/
 [td]: TMS340.td
 [round-trip]: ../../../test/MC/TMS340/movk.s
@@ -102,3 +124,5 @@ TMS34020 user's guides. [TI manuals][guides]
 [movi-truncated]: ../../../test/MC/TMS340/movi-truncated.txt
 [arith-reg]: ../../../test/MC/TMS340/arith-reg.s
 [arith-reg-invalid]: ../../../test/MC/TMS340/arith-reg-invalid.s
+[arith-compact]: ../../../test/MC/TMS340/arith-compact.s
+[arith-compact-invalid]: ../../../test/MC/TMS340/arith-compact-invalid.s

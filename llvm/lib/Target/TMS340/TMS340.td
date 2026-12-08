@@ -47,11 +47,12 @@ def GR32 : RegisterClass<"TMS340", [i32], 32,
 
 defm : RemapAllTargetPseudoPointerOperands<GR32>;
 
-def MOVKImm : Operand<i32> {
-  let DecoderMethod = "decodeMOVKImmediate";
+def CompactImm : Operand<i32> {
+  let DecoderMethod = "decodeCompactImmediate";
 }
 
-def MOVK : Instruction {
+class CompactImmInst<bits<6> Opcode, string Mnemonic, dag Inputs>
+    : Instruction {
   bits<16> Inst;
   bits<5> dst;
   bits<5> imm;
@@ -59,16 +60,28 @@ def MOVK : Instruction {
   let Namespace = "TMS340";
   let Size = 2;
   let OutOperandList = (outs GR32:$dst);
-  let InOperandList = (ins MOVKImm:$imm);
-  let AsmString = "MOVK\t$imm, $dst";
+  let InOperandList = Inputs;
+  let AsmString = Mnemonic#"\t$imm, $dst";
   let mayLoad = 0;
   let mayStore = 0;
-  let hasSideEffects = 0;
 
-  let Inst{15-10} = 0b000110;
+  let Inst{15-10} = Opcode;
   let Inst{9-5} = imm;
   let Inst{4-0} = dst;
 }
+
+def MOVK : CompactImmInst<0b000110, "MOVK", (ins CompactImm:$imm)> {
+  let hasSideEffects = 0;
+}
+
+class CompactArithInst<bits<6> Opcode, string Mnemonic>
+    : CompactImmInst<Opcode, Mnemonic, (ins GR32:$oldDst, CompactImm:$imm)> {
+  let Constraints = "$oldDst = $dst";
+  let hasSideEffects = 1; // Updates status flags.
+}
+
+def ADDK : CompactArithInst<0b000100, "ADDK">;
+def SUBK : CompactArithInst<0b000101, "SUBK">;
 
 def MoveDstReg : RegisterOperand<GR32> {
   let EncoderMethod = "encodeMoveDst";

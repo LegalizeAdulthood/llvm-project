@@ -49,9 +49,9 @@ static DecodeStatus DecodeGR32RegisterClass(MCInst &Inst, uint64_t Encoding,
   return MCDisassembler::Success;
 }
 
-static DecodeStatus decodeMOVKImmediate(MCInst &Inst, uint64_t Encoding,
-                                        uint64_t Address,
-                                        const MCDisassembler *Decoder) {
+static DecodeStatus decodeCompactImmediate(MCInst &Inst, uint64_t Encoding,
+                                           uint64_t Address,
+                                           const MCDisassembler *Decoder) {
   // Zero in the five-bit field encodes the constant 32.
   Inst.addOperand(MCOperand::createImm(Encoding == 0 ? 32 : Encoding));
   return MCDisassembler::Success;
