@@ -64,6 +64,7 @@ private:
     MCOperand Value;
     SMRange Range;
     bool Indirect = false;
+    bool PostIncrement = false;
     MCOperand Offset;
     SMRange OffsetRange;
   };
@@ -196,7 +197,10 @@ bool TMS340AsmParser::parseMoveOperand(MoveOperand &Operand) {
   if (parseRegister(Reg, Operand.Range.Start, Operand.Range.End))
     return true;
   Operand.Value = MCOperand::createReg(Reg);
-  return Operand.Indirect &&
+  if (!Operand.Indirect)
+    return false;
+  Operand.PostIncrement = parseOptionalToken(AsmToken::Plus);
+  return !Operand.PostIncrement &&
          parseOptionalDisplacement(Operand.Offset, Operand.OffsetRange);
 }
 
@@ -228,10 +232,20 @@ bool TMS340AsmParser::parseMove(StringRef Name, SMLoc NameLoc,
     if (!Src.Value.isReg() || !Dst.Value.isReg() || Src.Offset.isValid() ||
         Dst.Offset.isValid())
       return Error(NameLoc, "MOVE addressing mode is unsupported");
-    if (Src.Indirect)
-      Opcode = Dst.Indirect ? TMS340::MOVEmm : TMS340::MOVEmr;
-    else
-      Opcode = Dst.Indirect ? TMS340::MOVErm : TMS340::MOVErr;
+    if (Src.Indirect && Dst.Indirect) {
+      if (Src.PostIncrement != Dst.PostIncrement)
+        return Error(NameLoc, "MOVE indirect copies require postincrement on "
+                              "both operands or neither");
+      Opcode = Src.PostIncrement ? TMS340::MOVEmpmp : TMS340::MOVEmm;
+    } else if (Src.Indirect) {
+      Opcode = Src.PostIncrement ? TMS340::MOVEmpr : TMS340::MOVEmr;
+    } else if (Dst.Indirect) {
+      Opcode = Dst.PostIncrement ? TMS340::MOVErmp : TMS340::MOVErm;
+    } else {
+      Opcode = TMS340::MOVErr;
+    }
+  } else if (Src.PostIncrement || Dst.PostIncrement) {
+    return Error(NameLoc, "MOVB does not support postincrement");
   } else if (Src.Value.isImm() && Dst.Value.isImm()) {
     Opcode = TMS340::MOVBaa;
   } else if (Src.Value.isImm() || Dst.Value.isImm()) {
@@ -501,11 +515,17 @@ bool TMS340AsmParser::matchAndEmitInstruction(SMLoc IDLoc, unsigned &Opcode,
   const MCOperand Dst =
       static_cast<const TMS340Operand &>(*Operands.back()).getValue();
   Inst.addOperand(Dst);
-  if (MII.get(Opcode).getOperandConstraint(1, MCOI::TIED_TO) == 0)
-    Inst.addOperand(Dst);
   for (size_t I = 1; I + 1 < Operands.size(); ++I)
     Inst.addOperand(
         static_cast<const TMS340Operand &>(*Operands[I]).getValue());
+  const MCInstrDesc &Desc = MII.get(Opcode);
+  for (unsigned I = Desc.getNumDefs(), End = Desc.getNumOperands(); I < End;
+       ++I) {
+    if (int TiedTo = Desc.getOperandConstraint(I, MCOI::TIED_TO); TiedTo >= 0) {
+      const MCOperand Tied = Inst.getOperand(TiedTo);
+      Inst.insert(Inst.begin() + I, Tied);
+    }
+  }
   Out.emitInstruction(Inst, getSTI());
   return false;
 }

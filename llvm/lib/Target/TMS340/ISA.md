@@ -527,6 +527,32 @@ the source register, bit 4 selects the shared register file, and bits
 [move-field-indirect-invalid]:
   ../../../test/MC/TMS340/move-field-indirect-invalid.s
 
+### Register-indirect field moves with postincrement
+
+The address register marked with `+` is incremented by the selected
+field size in bits. An indirect-to-indirect copy increments both
+registers. When they are the same register, the copy reads from its
+original address and writes to the address after the first increment.
+
+These forms use the same field selector and register encoding as the
+plain indirect forms. Each updated address register is both a
+definition and a tied input in the LLVM instruction.
+
+| Form | Base word | LLVM record | TMS34010 page | TMS34020 page |
+| --- | --- | --- | --- | --- |
+| `MOVE Rs, *Rd+ [, F]` | `0x9000` | [`MOVErmp`][td] | 12-128 | 13-160 |
+| `MOVE *Rs+, Rd [, F]` | `0x9400` | [`MOVEmpr`][td] | 12-139 | 13-161 |
+| `MOVE *Rs+, *Rd+ [, F]` | `0x9800` | [`MOVEmpmp`][td] | 12-141 | 13-161 |
+
+[Round trips and MC operands][move-field-postincrement] and
+[operand diagnostics][move-field-postincrement-invalid] cover both CPUs.
+[TI manuals][guides]
+
+[move-field-postincrement]:
+  ../../../test/MC/TMS340/move-field-postincrement.s
+[move-field-postincrement-invalid]:
+  ../../../test/MC/TMS340/move-field-postincrement-invalid.s
+
 [guides]: https://bitsavers.org/components/ti/TMS340xx/
 [td]: TMS340.td
 [round-trip]: ../../../test/MC/TMS340/movk.s

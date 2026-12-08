@@ -133,13 +133,17 @@ decodeSameFileWithTwoOffsets(MCInst &Inst, const InsnType &Insn,
                                    Address, Decoder);
 }
 
-template <typename InsnType>
+template <bool UpdatesDst = false, bool UpdatesSrc = false, typename InsnType>
 static DecodeStatus decodeSameFileWithField(MCInst &Inst, const InsnType &Insn,
                                             uint64_t Address,
                                             const MCDisassembler *Decoder) {
   if (decodeSameFileRegisters<false>(Inst, Insn, Address, Decoder) ==
       MCDisassembler::Fail)
     return MCDisassembler::Fail;
+  if constexpr (UpdatesDst)
+    Inst.addOperand(Inst.getOperand(0));
+  if constexpr (UpdatesSrc)
+    Inst.addOperand(Inst.getOperand(1));
   Inst.addOperand(MCOperand::createImm(fieldFromInstruction(Insn, 9, 1)));
   return MCDisassembler::Success;
 }

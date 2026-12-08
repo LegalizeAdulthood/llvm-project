@@ -258,6 +258,33 @@ def MOVEmm : IndirectFieldMove<0b100010, (outs),
   let hasSideEffects = 0;
 }
 
+def MOVErmp : IndirectFieldMove<0b100100, (outs GR32:$dst),
+    (ins GR32:$src, GR32:$oldDst, i32imm:$selector)> {
+  let AsmString = "MOVE\t$src, *$dst+, $selector";
+  let Constraints = "$oldDst = $dst";
+  let DecoderMethod = "decodeSameFileWithField<true, false>";
+  let mayStore = 1;
+  let hasSideEffects = 0;
+}
+
+def MOVEmpr : IndirectFieldMove<0b100101, (outs GR32:$dst, GR32:$src),
+    (ins GR32:$oldSrc, i32imm:$selector)> {
+  let AsmString = "MOVE\t*$src+, $dst, $selector";
+  let Constraints = "$oldSrc = $src";
+  let DecoderMethod = "decodeSameFileWithField<false, true>";
+  let mayLoad = 1;
+}
+
+def MOVEmpmp : IndirectFieldMove<0b100110, (outs GR32:$dst, GR32:$src),
+    (ins GR32:$oldDst, GR32:$oldSrc, i32imm:$selector)> {
+  let AsmString = "MOVE\t*$src+, *$dst+, $selector";
+  let Constraints = "$oldDst = $dst, $oldSrc = $src";
+  let DecoderMethod = "decodeSameFileWithField<true, true>";
+  let mayLoad = 1;
+  let mayStore = 1;
+  let hasSideEffects = 0;
+}
+
 def MOVBrm : SameFileRR<0b1000110, "MOVB", (outs), (ins GR32:$dst, GR32:$src)> {
   let AsmString = "MOVB\t$src, *$dst";
   let mayStore = 1;
