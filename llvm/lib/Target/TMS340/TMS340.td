@@ -449,7 +449,9 @@ class LongImmInst<bits<11> Opcode, string Mnemonic, dag Outs, dag Ins>
   let Inst{4-0} = dst;
 }
 
-def BitAddress : Operand<i32>;
+def BitAddress : Operand<i32> {
+  let EncoderMethod = "encodeBitAddress";
+}
 
 class FieldMoveAbsolute<bits<11> Opcode, dag Outs, dag Ins>
     : LongImmInst<Opcode, "MOVE", Outs, Ins> {

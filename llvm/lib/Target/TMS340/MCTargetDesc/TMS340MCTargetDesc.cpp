@@ -16,12 +16,14 @@
 #include "llvm/MC/MCCodeEmitter.h"
 #include "llvm/MC/MCContext.h"
 #include "llvm/MC/MCELFObjectWriter.h"
+#include "llvm/MC/MCExpr.h"
 #include "llvm/MC/MCFixup.h"
 #include "llvm/MC/MCInst.h"
 #include "llvm/MC/MCInstPrinter.h"
 #include "llvm/MC/MCInstrInfo.h"
 #include "llvm/MC/MCRegisterInfo.h"
 #include "llvm/MC/MCSubtargetInfo.h"
+#include "llvm/MC/MCValue.h"
 #include "llvm/MC/TargetRegistry.h"
 #include "llvm/Support/EndianStream.h"
 #include "llvm/Support/ErrorHandling.h"
@@ -39,6 +41,9 @@
 using namespace llvm;
 
 namespace {
+constexpr MCFixupKind fixup_tms340_bitaddr32 = FirstTargetFixupKind;
+constexpr unsigned R_TMS340_BIT32 = 1;
+
 class TMS340MCAsmInfo : public MCAsmInfo {
 public:
   TMS340MCAsmInfo(const Triple &, const MCTargetOptions &);
@@ -75,6 +80,11 @@ private:
   void getBinaryCodeForInstr(const MCInst &MI, SmallVectorImpl<MCFixup> &Fixups,
                              APInt &Inst, APInt &Scratch,
                              const MCSubtargetInfo &STI) const;
+  uint32_t getOperandBitOffset(const MCInst &MI, unsigned OpNo,
+                               const MCSubtargetInfo &STI) const;
+  void encodeBitAddress(const MCInst &MI, unsigned OpNo, APInt &Value,
+                        SmallVectorImpl<MCFixup> &Fixups,
+                        const MCSubtargetInfo &STI) const;
   void encodeMoveDst(const MCInst &MI, unsigned OpNo, APInt &Value,
                      SmallVectorImpl<MCFixup> &Fixups,
                      const MCSubtargetInfo &STI) const;
@@ -95,6 +105,7 @@ public:
   TMS340ELFObjectWriter();
 
   unsigned getRelocType(const MCFixup &, const MCValue &, bool) const override;
+  bool needsRelocateWithSymbol(const MCValue &, unsigned Type) const override;
 };
 
 class TMS340AsmBackend : public MCAsmBackend {
@@ -103,6 +114,7 @@ public:
 
   std::unique_ptr<MCObjectTargetWriter>
   createObjectTargetWriter() const override;
+  MCFixupKindInfo getFixupKindInfo(MCFixupKind Kind) const override;
   void applyFixup(const MCFragment &, const MCFixup &Fixup, const MCValue &,
                   uint8_t *, uint64_t, bool) override;
   bool writeNopData(raw_ostream &, uint64_t Count,
@@ -133,6 +145,8 @@ void TMS340InstPrinter::printOperand(const MCInst *MI, unsigned OpNo,
   const MCOperand &Op = MI->getOperand(OpNo);
   if (Op.isReg())
     OS << getRegisterName(Op.getReg());
+  else if (Op.isExpr())
+    MAI.printExpr(OS, *Op.getExpr());
   else
     OS << Op.getImm();
 }
@@ -161,6 +175,23 @@ void TMS340MCCodeEmitter::encodeInstruction(const MCInst &MI,
         Bytes,
         static_cast<uint16_t>(Encoding.extractBitsAsZExtValue(16, I * 8)),
         llvm::endianness::little);
+}
+
+void TMS340MCCodeEmitter::encodeBitAddress(const MCInst &MI, unsigned OpNo,
+                                           APInt &Value,
+                                           SmallVectorImpl<MCFixup> &Fixups,
+                                           const MCSubtargetInfo &STI) const {
+  const MCOperand &Op = MI.getOperand(OpNo);
+  if (Op.isImm()) {
+    Value = static_cast<uint64_t>(Op.getImm());
+    return;
+  }
+  const unsigned BitOffset = getOperandBitOffset(MI, OpNo, STI);
+  assert(BitOffset % 8 == 0 &&
+         "bit address must be byte aligned in the object");
+  Fixups.push_back(
+      MCFixup::create(BitOffset / 8, Op.getExpr(), fixup_tms340_bitaddr32));
+  Value = 0;
 }
 
 void TMS340MCCodeEmitter::encodeMoveDst(const MCInst &MI, unsigned OpNo,
@@ -198,10 +229,17 @@ TMS340ELFObjectWriter::TMS340ELFObjectWriter()
                               // No assigned ELF machine number.
                               ELF::EM_NONE, /*HasRelocationAddend=*/false) {}
 
-unsigned TMS340ELFObjectWriter::getRelocType(const MCFixup &, const MCValue &,
-                                             bool) const {
-  llvm_unreachable(
-      "TMS340AsmBackend rejects fixups without recording relocations");
+unsigned TMS340ELFObjectWriter::getRelocType(const MCFixup &Fixup,
+                                             const MCValue &,
+                                             bool IsPCRel) const {
+  assert(Fixup.getKind() == fixup_tms340_bitaddr32 && !IsPCRel);
+  return R_TMS340_BIT32;
+}
+
+bool TMS340ELFObjectWriter::needsRelocateWithSymbol(const MCValue &,
+                                                    unsigned Type) const {
+  // Rebasing onto a section symbol would add a byte offset to a bit addend.
+  return Type == R_TMS340_BIT32;
 }
 
 std::unique_ptr<MCObjectTargetWriter>
@@ -209,12 +247,41 @@ TMS340AsmBackend::createObjectTargetWriter() const {
   return std::make_unique<TMS340ELFObjectWriter>();
 }
 
-void TMS340AsmBackend::applyFixup(const MCFragment &, const MCFixup &Fixup,
-                                  const MCValue &, uint8_t *, uint64_t, bool) {
-  getContext().reportError(Fixup.getLoc(), "TMS340 fixups are not supported");
+MCFixupKindInfo TMS340AsmBackend::getFixupKindInfo(MCFixupKind Kind) const {
+  if (Kind == fixup_tms340_bitaddr32)
+    return {"fixup_tms340_bitaddr32", 0, 32, 0};
+  return MCAsmBackend::getFixupKindInfo(Kind);
+}
+
+void TMS340AsmBackend::applyFixup(const MCFragment &F, const MCFixup &Fixup,
+                                  const MCValue &Target, uint8_t *Data,
+                                  uint64_t Value, bool IsResolved) {
+  if (Fixup.getKind() != fixup_tms340_bitaddr32) {
+    getContext().reportError(Fixup.getLoc(), "TMS340 fixups are not supported");
+    return;
+  }
+  if (Target.getSubSym()) {
+    getContext().reportError(
+        Fixup.getLoc(),
+        "bit address relocation requires one symbol and a constant addend");
+    return;
+  }
+  if (IsResolved && !isUInt<32>(Value)) {
+    getContext().reportError(Fixup.getLoc(),
+                             "bit address does not fit in unsigned 32 bits");
+    return;
+  }
+  if (!IsResolved && !isInt<32>(Target.getConstant())) {
+    getContext().reportError(
+        Fixup.getLoc(), "bit address addend does not fit in signed 32 bits");
+    return;
+  }
+  maybeAddReloc(F, Fixup, Target, Value, IsResolved);
+  support::endian::write32le(Data, static_cast<uint32_t>(Value));
 }
 
 #include "TMS340GenAsmWriter.inc"
+#define GET_OPERAND_BIT_OFFSET
 #include "TMS340GenMCCodeEmitter.inc"
 
 static MCInstrInfo *createTMS340MCInstrInfo() {

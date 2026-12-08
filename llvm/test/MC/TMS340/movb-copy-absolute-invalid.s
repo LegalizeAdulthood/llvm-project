@@ -9,10 +9,6 @@
         MOVB @0, @-1
 ; expected-error@+1 {{bit address does not fit in unsigned 32 bits}}
         MOVB @0, @4294967296
-; expected-error@+1 {{expected absolute expression}}
-        MOVB @unresolved, @0
-; expected-error@+1 {{expected absolute expression}}
-        MOVB @0, @unresolved
 ; expected-error@+1 {{expected TMS340 register}}
         MOVB @0, 1
 ; expected-error@+1 {{expected newline}}

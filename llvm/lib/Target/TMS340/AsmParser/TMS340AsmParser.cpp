@@ -12,6 +12,7 @@
 #include "llvm/ADT/StringSwitch.h"
 #include "llvm/ADT/Twine.h"
 #include "llvm/MC/MCContext.h"
+#include "llvm/MC/MCExpr.h"
 #include "llvm/MC/MCInst.h"
 #include "llvm/MC/MCInstrInfo.h"
 #include "llvm/MC/MCParser/AsmLexer.h"
@@ -72,7 +73,7 @@ private:
   };
 
   bool parseOptionalDisplacement(MCOperand &Offset, SMRange &Range);
-  bool parseMoveOperand(MoveOperand &Operand);
+  bool parseMoveOperand(MoveOperand &Operand, bool AllowSymbolicAddress);
   bool parseOptionalFieldSelector(MCOperand &Field, SMRange &Range);
   bool parseMove(StringRef Name, SMLoc NameLoc, OperandVector &Operands);
   bool parseImmediateWidth(StringRef Name, SMLoc ImmLoc, int64_t &Imm,
@@ -180,17 +181,26 @@ bool TMS340AsmParser::parseOptionalDisplacement(MCOperand &Offset,
   return false;
 }
 
-bool TMS340AsmParser::parseMoveOperand(MoveOperand &Operand) {
+bool TMS340AsmParser::parseMoveOperand(MoveOperand &Operand,
+                                       bool AllowSymbolicAddress) {
   MCAsmParser &Parser = getParser();
   if (parseOptionalToken(AsmToken::At)) {
     SMLoc Start = Parser.getTok().getLoc();
-    int64_t Address;
-    if (Parser.parseAbsoluteExpression(Address))
+    const MCExpr *Expr;
+    if (Parser.parseExpression(Expr))
       return true;
-    if (!isUInt<32>(Address))
-      return Error(Start, "bit address does not fit in unsigned 32 bits");
-    Operand.Value = MCOperand::createImm(Address);
     Operand.Range = {Start, Parser.getTok().getLoc()};
+    int64_t Address;
+    if (Expr->evaluateAsAbsolute(Address,
+                                 Parser.getStreamer().getAssemblerPtr())) {
+      if (!isUInt<32>(Address))
+        return Error(Start, "bit address does not fit in unsigned 32 bits");
+      Operand.Value = MCOperand::createImm(Address);
+    } else {
+      if (!AllowSymbolicAddress)
+        return Error(Start, "expected absolute expression");
+      Operand.Value = MCOperand::createExpr(Expr);
+    }
     return false;
   }
 
@@ -233,11 +243,12 @@ bool TMS340AsmParser::parseOptionalFieldSelector(MCOperand &Field,
 bool TMS340AsmParser::parseMove(StringRef Name, SMLoc NameLoc,
                                 OperandVector &Operands) {
   MCAsmParser &Parser = getParser();
+  const bool IsByteMove = Name.equals_insensitive("MOVB");
   MoveOperand Src, Dst;
-  if (parseMoveOperand(Src) || Parser.parseComma() || parseMoveOperand(Dst))
+  if (parseMoveOperand(Src, IsByteMove) || Parser.parseComma() ||
+      parseMoveOperand(Dst, IsByteMove))
     return true;
 
-  const bool IsByteMove = Name.equals_insensitive("MOVB");
   unsigned Opcode;
   if (!IsByteMove && (Src.Value.isImm() || Dst.Value.isImm())) {
     if (Src.Value.isImm() && Dst.Value.isImm())
@@ -284,14 +295,14 @@ bool TMS340AsmParser::parseMove(StringRef Name, SMLoc NameLoc,
              Dst.Update != AddressUpdate::None) {
     return Error(NameLoc,
                  "MOVB does not support postincrement or predecrement");
-  } else if (Src.Value.isImm() && Dst.Value.isImm()) {
+  } else if (!Src.Value.isReg() && !Dst.Value.isReg()) {
     Opcode = TMS340::MOVBaa;
-  } else if (Src.Value.isImm() || Dst.Value.isImm()) {
+  } else if (!Src.Value.isReg() || !Dst.Value.isReg()) {
     if (Src.Indirect || Dst.Indirect)
       return Error(
           NameLoc,
           "MOVB with an absolute address requires a direct register operand");
-    Opcode = Src.Value.isImm() ? TMS340::MOVBar : TMS340::MOVBra;
+    Opcode = Src.Value.isReg() ? TMS340::MOVBra : TMS340::MOVBar;
   } else if (Src.Indirect && Dst.Indirect) {
     if (Src.Offset.isValid() != Dst.Offset.isValid())
       return Error(Src.Offset.isValid() ? Dst.Range.Start : Src.Range.Start,

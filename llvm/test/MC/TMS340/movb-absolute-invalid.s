@@ -5,10 +5,6 @@
         MOVB A0, @4294967296
 ; expected-error@+1 {{bit address does not fit in unsigned 32 bits}}
         MOVB @-1, B1
-; expected-error@+1 {{expected absolute expression}}
-        MOVB A0, @unresolved
-; expected-error@+1 {{expected absolute expression}}
-        MOVB @unresolved, A1
 ; expected-error@+1 {{MOVB with an absolute address requires a direct register operand}}
         MOVB @8, *A2
 ; expected-error@+1 {{MOVB with an absolute address requires a direct register operand}}

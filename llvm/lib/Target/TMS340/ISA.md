@@ -669,6 +669,25 @@ Both forms encode the selector in bit 9.
 [move-field-copy-absolute-truncated]:
   ../../../test/MC/TMS340/move-field-copy-absolute-truncated.txt
 
+### Symbolic absolute byte addresses
+
+An absolute `MOVB` operand accepts a symbol with a constant bit addend.
+ELF32 `REL` relocation type 1 (`R_TMS340_BIT32`) stores that signed
+32-bit addend in the address words. Relocation computes `8 * S + A`,
+where the symbol address `S` is measured in bytes and `A` in bits.
+The result must fit an unsigned 32-bit bit address. Preserve the
+referenced symbol so its byte offset is scaled at relocation time.
+
+This is a project-local relocation under the existing ELF `EM_NONE`
+machine number. Numeric addresses retain their unsigned 32-bit range.
+
+[Relocation records and addends][movb-absolute-symbolic] and
+[diagnostics][movb-absolute-symbolic-invalid] cover both CPUs.
+
+[movb-absolute-symbolic]: ../../../test/MC/TMS340/movb-absolute-symbolic.s
+[movb-absolute-symbolic-invalid]:
+  ../../../test/MC/TMS340/movb-absolute-symbolic-invalid.s
+
 [guides]: https://bitsavers.org/components/ti/TMS340xx/
 [td]: TMS340.td
 [round-trip]: ../../../test/MC/TMS340/movk.s
