@@ -210,6 +210,22 @@ See the 1988 TMS34010 and August 1990 TMS34020 user's guides.
 - [Operand diagnostics][arith-divide-invalid] check mixed files,
   register bounds, and extra operands.
 
+### Signed and unsigned remainder
+
+`MODS Rs, Rd` and `MODU Rs, Rd` take two registers in the same file.
+`Rs` is the divisor. The tied `Rd` holds the 32-bit dividend on input and
+the remainder on output, for either destination parity. With `MODS`
+the remainder takes the sign of the dividend. The low nine bits of
+the opcode words `0x6c00` and `0x6e00` hold `SSSS R DDDD`.
+
+The TI TMS34010 User's Guide covers these forms on pp. 12-113 and
+12-114 and the TI TMS34020 User's Guide on pp. 13-152 and 13-153.
+Both CPUs are checked by [arith-remainder.s][remainder] and
+[arith-remainder-invalid.s][remainder-invalid].
+
+[remainder]: ../../../test/MC/TMS340/arith-remainder.s
+[remainder-invalid]: ../../../test/MC/TMS340/arith-remainder-invalid.s
+
 [guides]: https://bitsavers.org/components/ti/TMS340xx/
 [td]: TMS340.td
 [round-trip]: ../../../test/MC/TMS340/movk.s

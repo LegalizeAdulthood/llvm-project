@@ -174,6 +174,9 @@ def DIVUrr : ArithRR<0b0101101, "DIVU">;
 def MPYSrr : ArithRR<0b0101110, "MPYS">;
 def MPYUrr : ArithRR<0b0101111, "MPYU">;
 
+def MODSrr : ArithRR<0b0110110, "MODS">;
+def MODUrr : ArithRR<0b0110111, "MODU">;
+
 def WordImm : Operand<i32> {
   let DecoderMethod = "decodeSignedImmediate<16>";
 }
