@@ -190,6 +190,7 @@ bool TMS340AsmParser::parseInstruction(ParseInstructionInfo &, StringRef Name,
     CompactImm,
     ExtendedImm,
     ImplicitOne,
+    ImplicitDestination,
     None
   };
   struct Opcodes {
@@ -202,6 +203,7 @@ bool TMS340AsmParser::parseInstruction(ParseInstructionInfo &, StringRef Name,
           .CaseLower("ABS", {TMS340::ABS, SourceKind::None})
           .CaseLower("NEG", {TMS340::NEG, SourceKind::None})
           .CaseLower("NEGB", {TMS340::NEGB, SourceKind::None})
+          .CaseLower("NOT", {TMS340::NOT, SourceKind::None})
           .CaseLower("ADD", {TMS340::ADDrr})
           .CaseLower("ADDC", {TMS340::ADDCrr})
           .CaseLower("ADDK", {TMS340::ADDK, SourceKind::CompactImm})
@@ -217,6 +219,11 @@ bool TMS340AsmParser::parseInstruction(ParseInstructionInfo &, StringRef Name,
           .CaseLower("CMP", {TMS340::CMPrr})
           .CaseLower("CMPI",
                      {TMS340::CMPIW, SourceKind::ExtendedImm, TMS340::CMPIL})
+          .CaseLower("AND", {TMS340::ANDrr})
+          .CaseLower("ANDN", {TMS340::ANDNrr})
+          .CaseLower("OR", {TMS340::ORrr})
+          .CaseLower("XOR", {TMS340::XORrr})
+          .CaseLower("CLR", {TMS340::XORrr, SourceKind::ImplicitDestination})
           .CaseLower("DIVS", {TMS340::DIVSrr})
           .CaseLower("DIVU", {TMS340::DIVUrr})
           .CaseLower("MPYS", {TMS340::MPYSrr})
@@ -231,8 +238,9 @@ bool TMS340AsmParser::parseInstruction(ParseInstructionInfo &, StringRef Name,
   unsigned Opcode = DefaultOpcode;
   if (!Opcode)
     return Error(NameLoc, "unrecognized instruction mnemonic");
-  const bool HasExplicitSource =
-      Source != SourceKind::None && Source != SourceKind::ImplicitOne;
+  const bool HasExplicitSource = Source != SourceKind::None &&
+                                 Source != SourceKind::ImplicitOne &&
+                                 Source != SourceKind::ImplicitDestination;
 
   MCAsmParser &Parser = getParser();
   MCOperand Src;
@@ -260,7 +268,11 @@ bool TMS340AsmParser::parseInstruction(ParseInstructionInfo &, StringRef Name,
   if ((HasExplicitSource && Parser.parseComma()) ||
       parseRegister(Dst, DstLoc, DstEnd))
     return true;
-  if (Source == SourceKind::Register && Opcode != TMS340::MOVErr) {
+  if (Source == SourceKind::ImplicitDestination) {
+    Src = MCOperand::createReg(Dst);
+    SrcLoc = DstLoc;
+    SrcEnd = DstEnd;
+  } else if (Source == SourceKind::Register && Opcode != TMS340::MOVErr) {
     MCRegister Reg = Src.getReg();
     if (matchRegisterFiles(Reg, {SrcLoc, SrcEnd}, Dst, {DstLoc, DstEnd}))
       return true;

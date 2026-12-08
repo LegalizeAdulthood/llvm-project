@@ -130,6 +130,7 @@ class UnaryArith<bits<11> Opcode, string Mnemonic> : Instruction {
 def ABS : UnaryArith<0x01c, "ABS">;
 def NEG : UnaryArith<0x01d, "NEG">;
 def NEGB : UnaryArith<0x01e, "NEGB">;
+def NOT : UnaryArith<0x01f, "NOT">;
 
 class SameFileRR<bits<7> Opcode, string Mnemonic, dag Outs, dag Ins>
     : Instruction {
@@ -165,6 +166,11 @@ def SUBrr : ArithRR<0b0100010, "SUB">;
 def SUBBrr : ArithRR<0b0100011, "SUBB">;
 def CMPrr : SameFileRR<0b0100100, "CMP", (outs),
                       (ins GR32:$dst, GR32:$src)>;
+
+def ANDrr : ArithRR<0b0101000, "AND">;
+def ANDNrr : ArithRR<0b0101001, "ANDN">;
+def ORrr : ArithRR<0b0101010, "OR">;
+def XORrr : ArithRR<0b0101011, "XOR">;
 
 // An even destination reads and writes a dividend/quotient-remainder pair.
 def DIVSrr : ArithRR<0b0101100, "DIVS">;

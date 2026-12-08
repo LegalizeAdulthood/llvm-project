@@ -226,6 +226,29 @@ Both CPUs are checked by [arith-remainder.s][remainder] and
 [remainder]: ../../../test/MC/TMS340/arith-remainder.s
 [remainder-invalid]: ../../../test/MC/TMS340/arith-remainder-invalid.s
 
+### Register logic
+
+`AND`, `ANDN`, `OR`, and `XOR` take `Rs, Rd` from one register file.
+Their words end in `SSSS R DDDD`. `NOT` takes one register and its word
+ends in `R DDDD`. Each form reads and writes `Rd` and sets Z according
+to the result. The assembler accepts `CLR Rd` for `XOR Rd, Rd`, which
+is the spelling used by the printer.
+
+| Form | Base word | LLVM record | TMS34010 page | TMS34020 page |
+| --- | --- | --- | --- | --- |
+| `AND Rs, Rd` | `0x5000` | [`ANDrr`][td] | 12-42 | 13-40 |
+| `ANDN Rs, Rd` | `0x5200` | [`ANDNrr`][td] | 12-44 | 13-42 |
+| `OR Rs, Rd` | `0x5400` | [`ORrr`][td] | 12-172 | 13-182 |
+| `XOR Rs, Rd` | `0x5600` | [`XORrr`][td] | 12-255 | 13-266 |
+| `NOT Rd` | `0x03e0` | [`NOT`][td] | 12-171 | 13-181 |
+| `CLR Rd` | `0x5600` | [`XORrr`][td] | 12-51 | 13-57 |
+
+Both CPUs are covered by the [byte round trips][logic-reg] and
+[operand diagnostics][logic-reg-invalid]. [TI manuals][guides]
+
+[logic-reg]: ../../../test/MC/TMS340/logic-reg.s
+[logic-reg-invalid]: ../../../test/MC/TMS340/logic-reg-invalid.s
+
 [guides]: https://bitsavers.org/components/ti/TMS340xx/
 [td]: TMS340.td
 [round-trip]: ../../../test/MC/TMS340/movk.s
