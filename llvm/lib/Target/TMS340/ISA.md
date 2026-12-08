@@ -160,6 +160,31 @@ See the 1988 TMS34010 and August 1990 TMS34020 user's guides.
 - [Operand diagnostics][arith-unary-invalid] check operand count,
   operand kind, and register bounds.
 
+### `MPYS Rs, Rd` and `MPYU Rs, Rd`
+
+The opcode word is stored low byte first and has the layout
+`opcode SSSS R DDDD`. `R` selects a common register file for both
+operands. `Rd` is read and written. The source field width is set by
+FS1 and is an even number of bits from 2 through 32.
+
+An even `Rd` receives the high half of the product and `Rd+1`
+receives the low half. An odd `Rd` receives only the low half.
+The paired form names only the first destination in assembly. TI
+cautions that the encodable A14 and B14 pairs overwrite `SP`.
+
+| Form | Opcode bits | LLVM record | TMS34010 page | TMS34020 page |
+| --- | --- | --- | --- | --- |
+| `MPYS Rs, Rd` | `0101110` | [`MPYSrr`][td] | 12-164 | 13-172 |
+| `MPYU Rs, Rd` | `0101111` | [`MPYUrr`][td] | 12-166 | 13-175 |
+
+See the 1988 TMS34010 and August 1990 TMS34020 user's guides.
+[TI manuals][guides]
+
+- [Assembly and disassembly][arith-multiply] check both register files,
+  destination parities, stack-pointer encodings, and operand order.
+- [Operand diagnostics][arith-multiply-invalid] check mixed files,
+  register bounds, and extra operands.
+
 [guides]: https://bitsavers.org/components/ti/TMS340xx/
 [td]: TMS340.td
 [round-trip]: ../../../test/MC/TMS340/movk.s
@@ -179,3 +204,5 @@ See the 1988 TMS34010 and August 1990 TMS34020 user's guides.
   ../../../test/MC/TMS340/arith-extended-truncated.txt
 [arith-unary]: ../../../test/MC/TMS340/arith-unary.s
 [arith-unary-invalid]: ../../../test/MC/TMS340/arith-unary-invalid.s
+[arith-multiply]: ../../../test/MC/TMS340/arith-multiply.s
+[arith-multiply-invalid]: ../../../test/MC/TMS340/arith-multiply-invalid.s

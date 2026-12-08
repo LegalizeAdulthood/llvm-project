@@ -166,6 +166,10 @@ def SUBBrr : ArithRR<0b0100011, "SUBB">;
 def CMPrr : SameFileRR<0b0100100, "CMP", (outs),
                       (ins GR32:$dst, GR32:$src)>;
 
+// Even destinations additionally write the next register in the same file.
+def MPYSrr : ArithRR<0b0101110, "MPYS">;
+def MPYUrr : ArithRR<0b0101111, "MPYU">;
+
 def WordImm : Operand<i32> {
   let DecoderMethod = "decodeSignedImmediate<16>";
 }
