@@ -472,6 +472,15 @@ def MOVEar : FieldMoveAbsolute<0x02d, (outs GR32:$dst),
   let mayLoad = 1;
 }
 
+def MOVEamp : FieldMoveAbsolute<0x6a0, (outs GR32:$dst),
+    (ins GR32:$oldDst, BitAddress:$imm, i32imm:$selector)> {
+  let AsmString = "MOVE\t@$imm, *$dst+, $selector";
+  let Constraints = "$oldDst = $dst";
+  let mayLoad = 1;
+  let mayStore = 1;
+  let hasSideEffects = 0;
+}
+
 def MOVBra : LongImmInst<0x02f, "MOVB", (outs),
                          (ins BitAddress:$imm, GR32:$src)> {
   bits<5> src;
@@ -487,7 +496,8 @@ def MOVBar : LongImmInst<0x03f, "MOVB", (outs GR32:$dst),
   let mayLoad = 1;
 }
 
-def MOVBaa : Instruction {
+class AbsoluteMoveCopy<bits<16> Opcode, string Mnemonic, dag Ins>
+    : Instruction {
   bits<80> Inst;
   bits<32> src;
   bits<32> dst;
@@ -495,15 +505,25 @@ def MOVBaa : Instruction {
   let Namespace = "TMS340";
   let Size = 10;
   let OutOperandList = (outs);
-  let InOperandList = (ins BitAddress:$dst, BitAddress:$src);
-  let AsmString = "MOVB\t@$src, @$dst";
+  let InOperandList = Ins;
+  let AsmString = Mnemonic#"\t@$src, @$dst";
   let mayLoad = 1;
   let mayStore = 1;
   let hasSideEffects = 0;
 
-  let Inst{15-0} = 0x0340;
+  let Inst{15-0} = Opcode;
   let Inst{47-16} = src;
   let Inst{79-48} = dst;
+}
+
+def MOVBaa : AbsoluteMoveCopy<0x0340, "MOVB",
+    (ins BitAddress:$dst, BitAddress:$src)>;
+
+def MOVEaa : AbsoluteMoveCopy<0x05c0, "MOVE",
+    (ins BitAddress:$dst, BitAddress:$src, i32imm:$selector)> {
+  bit selector;
+  let Inst{9} = selector;
+  let AsmString = "MOVE\t@$src, @$dst, $selector";
 }
 
 multiclass TiedImm<bits<11> WordOpcode, bits<11> LongOpcode, string Mnemonic,

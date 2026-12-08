@@ -240,10 +240,14 @@ bool TMS340AsmParser::parseMove(StringRef Name, SMLoc NameLoc,
   const bool IsByteMove = Name.equals_insensitive("MOVB");
   unsigned Opcode;
   if (!IsByteMove && (Src.Value.isImm() || Dst.Value.isImm())) {
-    if (Src.Indirect || Dst.Indirect ||
-        (Src.Value.isImm() && Dst.Value.isImm()))
+    if (Src.Value.isImm() && Dst.Value.isImm())
+      Opcode = TMS340::MOVEaa;
+    else if (Src.Value.isImm() && Dst.Update == AddressUpdate::PostIncrement)
+      Opcode = TMS340::MOVEamp;
+    else if (Src.Indirect || Dst.Indirect)
       return Error(NameLoc, "MOVE addressing mode is unsupported");
-    Opcode = Src.Value.isImm() ? TMS340::MOVEar : TMS340::MOVEra;
+    else
+      Opcode = Src.Value.isImm() ? TMS340::MOVEar : TMS340::MOVEra;
   } else if (!IsByteMove) {
     const unsigned Update =
         static_cast<unsigned>(Src.Indirect ? Src.Update : Dst.Update);

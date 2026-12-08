@@ -178,7 +178,7 @@ static DecodeStatus decodeSameFileWithField(MCInst &Inst, const InsnType &Insn,
 #include "TMS340GenDisassemblerTables.inc"
 
 static unsigned getInstructionSize(uint16_t Word) {
-  if (Word == 0x0340) // MOVBaa
+  if (Word == 0x0340 || (Word & 0xfdff) == 0x05c0) // MOVBaa, MOVEaa
     return 10;
 
   switch (Word & 0xfc00) {
@@ -193,8 +193,12 @@ static unsigned getInstructionSize(uint16_t Word) {
   if ((Word & 0xfe00) == 0xbc00) // MOVBmomo
     return 6;
   const uint16_t AbsoluteOpcode = Word & 0xfde0;
-  if (AbsoluteOpcode == 0x0580 || AbsoluteOpcode == 0x05a0) // MOVEra, MOVEar
+  switch (AbsoluteOpcode) {
+  case 0x0580: // MOVEra
+  case 0x05a0: // MOVEar
+  case 0xd400: // MOVEamp
     return 6;
+  }
 
   switch (Word & 0xffe0) {
   case 0x09c0: // MOVIW

@@ -644,6 +644,31 @@ and [truncation checks][move-field-absolute-truncated] cover both CPUs.
 [move-field-absolute-truncated]:
   ../../../test/MC/TMS340/move-field-absolute-truncated.txt
 
+### Field copies from absolute addresses
+
+The copy between absolute addresses encodes the 32-bit source before
+the 32-bit destination, low word first for each. The postincrement
+form encodes only the source address after the opcode word. It uses
+the opcode register field for the tied destination address register.
+Both forms encode the selector in bit 9.
+
+| Operands | Base word | LLVM record | TMS34010 page | TMS34020 page |
+| --- | --- | --- | --- | --- |
+| `@SAddress, @DAddress` | `0x05c0` | [`MOVEaa`][td] | 12-157 | 13-163 |
+| `@SAddress, *Rd+` | `0xd400` | [`MOVEamp`][td] | 12-155 | 13-163 |
+
+[Round trips and MC operands][move-field-copy-absolute],
+[diagnostics][move-field-copy-absolute-invalid], and
+[truncation checks][move-field-copy-absolute-truncated] cover both CPUs.
+[TI manuals][guides]
+
+[move-field-copy-absolute]:
+  ../../../test/MC/TMS340/move-field-copy-absolute.s
+[move-field-copy-absolute-invalid]:
+  ../../../test/MC/TMS340/move-field-copy-absolute-invalid.s
+[move-field-copy-absolute-truncated]:
+  ../../../test/MC/TMS340/move-field-copy-absolute-truncated.txt
+
 [guides]: https://bitsavers.org/components/ti/TMS340xx/
 [td]: TMS340.td
 [round-trip]: ../../../test/MC/TMS340/movk.s
