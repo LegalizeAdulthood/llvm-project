@@ -229,6 +229,53 @@ def RMOrr : SameFileRR<0b0111101, "RMO", (outs GR32:$dst), (ins GR32:$src)> {
   let Predicates = [HasTMS34020];
 }
 
+def SETF : Instruction {
+  bits<16> Inst;
+  bits<5> fieldSize;
+  bit extension;
+  bit selector;
+
+  let Namespace = "TMS340";
+  let Size = 2;
+  let OutOperandList = (outs);
+  let InOperandList = (ins CompactImm:$fieldSize, i32imm:$extension,
+                           i32imm:$selector);
+  let AsmString = "SETF\t$fieldSize, $extension, $selector";
+  let mayLoad = 0;
+  let mayStore = 0;
+  let hasSideEffects = 1;
+
+  let Inst{15-10} = 0b000001;
+  let Inst{9} = selector;
+  let Inst{8-6} = 0b101;
+  let Inst{5} = extension;
+  let Inst{4-0} = fieldSize;
+}
+
+class FieldRegInst<bits<6> Opcode, bits<4> SubOpcode, string Mnemonic>
+    : Instruction {
+  bits<16> Inst;
+  bits<5> dst;
+  bit selector;
+
+  let Namespace = "TMS340";
+  let Size = 2;
+  let OutOperandList = (outs GR32:$dst);
+  let InOperandList = (ins GR32:$oldDst, i32imm:$selector);
+  let AsmString = Mnemonic#"\t$dst, $selector";
+  let Constraints = "$oldDst = $dst";
+  let mayLoad = 0;
+  let mayStore = 0;
+  let hasSideEffects = 1;
+
+  let Inst{15-10} = Opcode;
+  let Inst{9} = selector;
+  let Inst{8-5} = SubOpcode;
+  let Inst{4-0} = dst;
+}
+
+def EXGF : FieldRegInst<0b110101, 0b1000, "EXGF">;
+
 class IndirectFieldMove<bits<6> Opcode, dag Outs, dag Ins>
     : SameFileRRBase<{Opcode, 0}, "MOVE", Outs, Ins, 2> {
   bits<16> Inst = RegWord;

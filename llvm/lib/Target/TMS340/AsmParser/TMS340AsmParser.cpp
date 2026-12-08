@@ -75,6 +75,9 @@ private:
   bool parseOptionalDisplacement(MCOperand &Offset, SMRange &Range);
   bool parseMoveOperand(MoveOperand &Operand);
   bool parseOptionalFieldSelector(MCOperand &Field, SMRange &Range);
+  bool parseSetField(StringRef Name, SMLoc NameLoc, OperandVector &Operands);
+  bool parseFieldRegister(StringRef Name, SMLoc NameLoc, unsigned Opcode,
+                          OperandVector &Operands);
   bool parseMove(StringRef Name, SMLoc NameLoc, OperandVector &Operands);
   bool parseImmediateWidth(StringRef Name, SMLoc ImmLoc, int64_t &Imm,
                            unsigned LongOpcode, unsigned &Opcode);
@@ -237,6 +240,62 @@ bool TMS340AsmParser::parseOptionalFieldSelector(MCOperand &Field,
   return false;
 }
 
+bool TMS340AsmParser::parseSetField(StringRef Name, SMLoc NameLoc,
+                                    OperandVector &Operands) {
+  MCAsmParser &Parser = getParser();
+  SMLoc SizeLoc = Parser.getTok().getLoc();
+  int64_t Size;
+  if (Parser.parseAbsoluteExpression(Size))
+    return true;
+  if (Size < 1 || Size > 32)
+    return Error(SizeLoc, "field size must be between 1 and 32");
+  SMLoc SizeEnd = Parser.getTok().getLoc();
+  if (Parser.parseComma())
+    return true;
+
+  SMLoc ExtensionLoc = Parser.getTok().getLoc();
+  int64_t Extension;
+  if (Parser.parseAbsoluteExpression(Extension))
+    return true;
+  if (!isUInt<1>(Extension))
+    return Error(ExtensionLoc, "field extension must be 0 or 1");
+  SMLoc ExtensionEnd = Parser.getTok().getLoc();
+  MCOperand Field;
+  SMRange FieldRange;
+  if (parseOptionalFieldSelector(Field, FieldRange) || Parser.parseEOL())
+    return true;
+
+  Operands.push_back(
+      std::make_unique<TMS340Operand>(Name, NameLoc, TMS340::SETF));
+  Operands.push_back(std::make_unique<TMS340Operand>(
+      MCOperand::createImm(Extension), ExtensionLoc, ExtensionEnd));
+  Operands.push_back(
+      std::make_unique<TMS340Operand>(Field, FieldRange.Start, FieldRange.End));
+  // The matcher emits the last parsed operand first.
+  Operands.push_back(std::make_unique<TMS340Operand>(MCOperand::createImm(Size),
+                                                     SizeLoc, SizeEnd));
+  return false;
+}
+
+bool TMS340AsmParser::parseFieldRegister(StringRef Name, SMLoc NameLoc,
+                                         unsigned Opcode,
+                                         OperandVector &Operands) {
+  MCRegister Reg;
+  SMLoc RegLoc, RegEnd;
+  MCOperand Field;
+  SMRange FieldRange;
+  if (parseRegister(Reg, RegLoc, RegEnd) ||
+      parseOptionalFieldSelector(Field, FieldRange) || getParser().parseEOL())
+    return true;
+
+  Operands.push_back(std::make_unique<TMS340Operand>(Name, NameLoc, Opcode));
+  Operands.push_back(
+      std::make_unique<TMS340Operand>(Field, FieldRange.Start, FieldRange.End));
+  Operands.push_back(std::make_unique<TMS340Operand>(MCOperand::createReg(Reg),
+                                                     RegLoc, RegEnd));
+  return false;
+}
+
 bool TMS340AsmParser::parseMove(StringRef Name, SMLoc NameLoc,
                                 OperandVector &Operands) {
   MCAsmParser &Parser = getParser();
@@ -383,6 +442,10 @@ bool TMS340AsmParser::parseInstruction(ParseInstructionInfo &, StringRef Name,
                                        SMLoc NameLoc, OperandVector &Operands) {
   if (Name.equals_insensitive("MOVB") || Name.equals_insensitive("MOVE"))
     return parseMove(Name, NameLoc, Operands);
+  if (Name.equals_insensitive("SETF"))
+    return parseSetField(Name, NameLoc, Operands);
+  if (Name.equals_insensitive("EXGF"))
+    return parseFieldRegister(Name, NameLoc, TMS340::EXGF, Operands);
 
   enum class SourceKind {
     Register,

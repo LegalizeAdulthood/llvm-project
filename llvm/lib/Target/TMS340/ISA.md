@@ -694,6 +694,30 @@ position, field selection, and the postincrement destination.
 [move-field-absolute-symbolic]:
   ../../../test/MC/TMS340/move-field-absolute-symbolic.s
 
+### Configure and exchange field parameters
+
+`SETF FS, FE [, F]` sets the size and extension of the selected field.
+`FS` accepts 1 through 32, with 32 encoded as zero. `FE` accepts 0
+for zero extension and 1 for sign extension. The instruction word
+is `000001 F 101 E SSSSS`.
+
+`EXGF Rd [, F]` exchanges the low six bits of the register with the
+selected size and extension and clears its upper 26 bits. The
+instruction word is `110101 F 1000 R DDDD`. LLVM ties the register
+input to its definition. Both instructions default to field 0 and
+print the selector explicitly.
+
+| Mnemonic | LLVM record | TMS34010 page | TMS34020 page |
+| --- | --- | --- | --- |
+| `SETF` | [`SETF`][td] | 12-237 | 13-230 |
+| `EXGF` | [`EXGF`][td] | 12-78 | 13-111 |
+
+[Round trips and MC operands][field-config] and
+[diagnostics][field-config-invalid] cover both CPUs. [TI manuals][guides]
+
+[field-config]: ../../../test/MC/TMS340/field-config.s
+[field-config-invalid]: ../../../test/MC/TMS340/field-config-invalid.s
+
 [guides]: https://bitsavers.org/components/ti/TMS340xx/
 [td]: TMS340.td
 [round-trip]: ../../../test/MC/TMS340/movk.s
