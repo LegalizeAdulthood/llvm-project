@@ -451,6 +451,27 @@ class LongImmInst<bits<11> Opcode, string Mnemonic, dag Outs, dag Ins>
 
 def BitAddress : Operand<i32>;
 
+class FieldMoveAbsolute<bits<11> Opcode, dag Outs, dag Ins>
+    : LongImmInst<Opcode, "MOVE", Outs, Ins> {
+  bit selector;
+  let Inst{9} = selector;
+}
+
+def MOVEra : FieldMoveAbsolute<0x02c, (outs),
+    (ins BitAddress:$imm, GR32:$src, i32imm:$selector)> {
+  bits<5> src;
+  let Inst{4-0} = src;
+  let AsmString = "MOVE\t$src, @$imm, $selector";
+  let mayStore = 1;
+  let hasSideEffects = 0;
+}
+
+def MOVEar : FieldMoveAbsolute<0x02d, (outs GR32:$dst),
+    (ins BitAddress:$imm, i32imm:$selector)> {
+  let AsmString = "MOVE\t@$imm, $dst, $selector";
+  let mayLoad = 1;
+}
+
 def MOVBra : LongImmInst<0x02f, "MOVB", (outs),
                          (ins BitAddress:$imm, GR32:$src)> {
   bits<5> src;

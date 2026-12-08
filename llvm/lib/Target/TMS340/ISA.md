@@ -622,6 +622,28 @@ destination address register and ties its input to that definition.
 [move-field-copy-offset-truncated]:
   ../../../test/MC/TMS340/move-field-copy-offset-truncated.txt
 
+### Field loads and stores at absolute addresses
+
+The opcode word encodes the selector in bit 9 and the register in
+bits 4-0. The next two words encode the unsigned 32-bit bit address,
+low word first.
+
+| Operands | Base word | LLVM record | TMS34010 page | TMS34020 page |
+| --- | --- | --- | --- | --- |
+| `Rs, @DAddress` | `0x0580` | [`MOVEra`][td] | 12-134 | 13-160 |
+| `@SAddress, Rd` | `0x05a0` | [`MOVEar`][td] | 12-153 | 13-162 |
+
+[Round trips][move-field-absolute],
+[diagnostics][move-field-absolute-invalid],
+and [truncation checks][move-field-absolute-truncated] cover both CPUs.
+[TI manuals][guides]
+
+[move-field-absolute]: ../../../test/MC/TMS340/move-field-absolute.s
+[move-field-absolute-invalid]:
+  ../../../test/MC/TMS340/move-field-absolute-invalid.s
+[move-field-absolute-truncated]:
+  ../../../test/MC/TMS340/move-field-absolute-truncated.txt
+
 [guides]: https://bitsavers.org/components/ti/TMS340xx/
 [td]: TMS340.td
 [round-trip]: ../../../test/MC/TMS340/movk.s
