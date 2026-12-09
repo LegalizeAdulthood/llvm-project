@@ -38,6 +38,7 @@ enum FixupKind : MCFixupKind {
   fixup_tms340_dsjs,
   fixup_tms340_rel8,
   fixup_tms340_rel16_relax,
+  fixup_tms340_complement32,
 };
 
 inline constexpr unsigned AbsoluteJumpOpcodes[] = {

@@ -46,6 +46,7 @@ using namespace llvm;
 
 namespace {
 using TMS340::fixup_tms340_bitaddr32;
+using TMS340::fixup_tms340_complement32;
 using TMS340::fixup_tms340_dsjs;
 using TMS340::fixup_tms340_rel16;
 using TMS340::fixup_tms340_rel16_relax;
@@ -244,7 +245,8 @@ void TMS340InstPrinter::printLongImmRegister(const MCInst *MI, unsigned OpNo,
                                              raw_ostream &OS) {
   printOperand(MI, OpNo, OS);
   // A small immediate needs L to retain its long encoding on reassembly.
-  if (isInt<16>(MI->getOperand(MI->getNumOperands() - 1).getImm()))
+  const MCOperand &Imm = MI->getOperand(MI->getNumOperands() - 1);
+  if (Imm.isExpr() || isInt<16>(Imm.getImm()))
     OS << ", L";
 }
 
@@ -326,9 +328,18 @@ void TMS340MCCodeEmitter::encodeMoveDst(const MCInst &MI, unsigned OpNo,
 }
 
 void TMS340MCCodeEmitter::encodeComplementedImmediate(
-    const MCInst &MI, unsigned OpNo, APInt &Value, SmallVectorImpl<MCFixup> &,
-    const MCSubtargetInfo &) const {
-  Value = ~static_cast<uint32_t>(MI.getOperand(OpNo).getImm());
+    const MCInst &MI, unsigned OpNo, APInt &Value,
+    SmallVectorImpl<MCFixup> &Fixups, const MCSubtargetInfo &STI) const {
+  const MCOperand &Op = MI.getOperand(OpNo);
+  if (Op.isImm()) {
+    Value = ~static_cast<uint32_t>(Op.getImm());
+    return;
+  }
+  const unsigned Offset = getOperandBitOffset(MI, OpNo, STI);
+  assert(Offset % 8 == 0 && "complemented operand must be byte aligned");
+  Fixups.push_back(
+      MCFixup::create(Offset / 8, Op.getExpr(), fixup_tms340_complement32));
+  Value = 0;
 }
 
 void TMS340MCCodeEmitter::encodeNegatedShiftCount(
@@ -378,6 +389,8 @@ TMS340AsmBackend::createObjectTargetWriter() const {
 MCFixupKindInfo TMS340AsmBackend::getFixupKindInfo(MCFixupKind Kind) const {
   if (Kind == fixup_tms340_bitaddr32)
     return {"fixup_tms340_bitaddr32", 0, 32, 0};
+  if (Kind == fixup_tms340_complement32)
+    return {"fixup_tms340_complement32", 0, 32, 0};
   if (Kind == fixup_tms340_rel16)
     return {"fixup_tms340_rel16", 0, 16, 0};
   if (Kind == fixup_tms340_dsjs)
@@ -482,6 +495,17 @@ void TMS340AsmBackend::applyFixup(const MCFragment &F, const MCFixup &Fixup,
       support::endian::write16le(Data, Value);
     else
       support::endian::write32le(Data, Value);
+    return;
+  }
+  if (UseTICOFF && Fixup.getKind() == fixup_tms340_complement32) {
+    if (IsResolved && !isUInt<32>(Value) &&
+        !isInt<32>(static_cast<int64_t>(Value))) {
+      getContext().reportError(Fixup.getLoc(),
+                               "immediate does not fit in 32 bits");
+      return;
+    }
+    maybeAddReloc(F, Fixup, Target, Value, IsResolved);
+    support::endian::write32le(Data, ~static_cast<uint32_t>(Value));
     return;
   }
   if (Fixup.getKind() != fixup_tms340_bitaddr32) {

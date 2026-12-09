@@ -36,6 +36,7 @@ constexpr uint32_t SymbolSize = 18;
 constexpr uint32_t RelocationSize = 10;
 constexpr uint16_t RelWord = 0x0010;
 constexpr uint16_t RelLong = 0x0011;
+constexpr uint16_t OnesComplementLong = 0x0018;
 constexpr uint16_t InternalRelocation = 0xffff;
 constexpr uint8_t ExternalSymbol = 2;
 constexpr uint8_t StaticSymbol = 3;
@@ -106,6 +107,9 @@ void TMS340COFFObjectWriter::recordRelocation(const MCFragment &F,
   case FK_Data_4:
   case TMS340::fixup_tms340_bitaddr32:
     Type = RelLong;
+    break;
+  case TMS340::fixup_tms340_complement32:
+    Type = OnesComplementLong;
     break;
   default:
     Asm->reportError(Fixup.getLoc(), "TI COFF relocation is unsupported");

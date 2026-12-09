@@ -151,7 +151,8 @@ private:
                                    ArrayRef<CoprocessorOperand> Fields);
   ParseStatus parseDirective(AsmToken DirectiveID) override;
   bool parseImmediateWidth(StringRef Name, SMLoc ImmLoc, int64_t &Imm,
-                           unsigned LongOpcode, unsigned &Opcode);
+                           unsigned LongOpcode, unsigned &Opcode,
+                           bool Relocatable = false);
   bool parseInstruction(ParseInstructionInfo &Info, StringRef Name,
                         SMLoc NameLoc, OperandVector &Operands) override;
   bool matchAndEmitInstruction(SMLoc IDLoc, unsigned &Opcode,
@@ -1416,9 +1417,9 @@ ParseStatus TMS340AsmParser::parseDirective(AsmToken DirectiveID) {
 
 bool TMS340AsmParser::parseImmediateWidth(StringRef Name, SMLoc ImmLoc,
                                           int64_t &Imm, unsigned LongOpcode,
-                                          unsigned &Opcode) {
+                                          unsigned &Opcode, bool Relocatable) {
   if (!parseOptionalToken(AsmToken::Comma)) {
-    if (!isInt<16>(Imm))
+    if (Relocatable || !isInt<16>(Imm))
       Opcode = LongOpcode;
     return false;
   }
@@ -1428,6 +1429,8 @@ bool TMS340AsmParser::parseImmediateWidth(StringRef Name, SMLoc ImmLoc,
   StringRef Width =
       Token.is(AsmToken::Identifier) ? Token.getIdentifier() : StringRef();
   if (Width.equals_insensitive("W")) {
+    if (Relocatable)
+      return Error(ImmLoc, "symbolic immediate requires L");
     if (!isInt<16>(Imm) &&
         Warning(ImmLoc,
                 Twine(Name.upper()) + " immediate truncated to 16 bits"))
@@ -1691,9 +1694,20 @@ bool TMS340AsmParser::parseInstruction(ParseInstructionInfo &, StringRef Name,
       Src = MCOperand::createReg(Reg);
   }
   if (HasExplicitSource && !Src.isValid()) {
-    int64_t Imm;
-    if (Parser.parseAbsoluteExpression(Imm))
+    int64_t Imm = 0;
+    const bool CanRelocate =
+        getSTI().hasFeature(TMS340::FeatureTICOFF) &&
+        (Name.equals_insensitive("CMPI") || Name.equals_insensitive("SUBI"));
+    if (CanRelocate) {
+      const MCExpr *Expr;
+      if (Parser.parseExpression(Expr))
+        return true;
+      if (!Expr->evaluateAsAbsolute(Imm,
+                                    Parser.getStreamer().getAssemblerPtr()))
+        Src = MCOperand::createExpr(Expr);
+    } else if (Parser.parseAbsoluteExpression(Imm)) {
       return true;
+    }
     if (Source == SourceKind::CompactImm && (Imm < 1 || Imm > 32))
       return Error(SrcLoc, "expected an immediate in the range [1, 32]");
     if (AcceptsFiveBitImmediate) {
@@ -1708,7 +1722,8 @@ bool TMS340AsmParser::parseInstruction(ParseInstructionInfo &, StringRef Name,
       Imm &= 0x1f;
       Opcode = AlternateOpcode;
     }
-    Src = MCOperand::createImm(Imm);
+    if (!Src.isExpr())
+      Src = MCOperand::createImm(Imm);
     SrcEnd = Parser.getTok().getLoc();
   }
 
@@ -1729,16 +1744,19 @@ bool TMS340AsmParser::parseInstruction(ParseInstructionInfo &, StringRef Name,
   }
   if (Source == SourceKind::ExtendedImm || Source == SourceKind::LongImm ||
       Source == SourceKind::InvertedLongImm) {
-    int64_t Imm = Src.getImm();
+    const bool Relocatable = Src.isExpr();
+    int64_t Imm = Relocatable ? 0 : Src.getImm();
     if (!isInt<32>(Imm) && !isUInt<32>(Imm))
       return Error(SrcLoc,
                    Twine(Name.upper()) + " immediate does not fit in 32 bits");
     if (Source == SourceKind::ExtendedImm &&
-        parseImmediateWidth(Name, SrcLoc, Imm, AlternateOpcode, Opcode))
+        parseImmediateWidth(Name, SrcLoc, Imm, AlternateOpcode, Opcode,
+                            Relocatable))
       return true;
     if (Source == SourceKind::InvertedLongImm)
       Imm = ~Imm;
-    Src = MCOperand::createImm(SignExtend64<32>(Imm));
+    if (!Relocatable)
+      Src = MCOperand::createImm(SignExtend64<32>(Imm));
   }
   if (Parser.parseEOL())
     return true;
