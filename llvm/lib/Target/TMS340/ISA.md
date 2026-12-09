@@ -1441,6 +1441,24 @@ and define the same general register.
 [pixel-size]: ../../../test/MC/TMS340/pixel-size.s
 [pixel-size-invalid]: ../../../test/MC/TMS340/pixel-size-invalid.s
 
+### Pixel searches
+
+`FPIXEQ` and `FPIXNE` are TMS34020 instructions with no explicit
+operands. They scan from B10 (MADDR) for a pixel equal to or
+different from B8 (COLOR0), respectively. B11 (MPTCH) holds the
+signed count. Its sign selects the search direction. The search
+updates B10 and B11 and sets Z when it finds a qualifying pixel.
+
+| Form | Word | TMS34020 page |
+| --- | --- | --- |
+| [`FPIXEQ`][td] | `0x0abb` | 13-126 |
+| [`FPIXNE`][td] | `0x0adb` | 13-128 |
+
+[Round trips, CPU gating, and operand diagnostics][pixel-search]
+cover both forms. [TI manuals][guides]
+
+[pixel-search]: ../../../test/MC/TMS340/pixel-search.s
+
 [guides]: https://bitsavers.org/components/ti/TMS340xx/
 [td]: TMS340.td
 [round-trip]: ../../../test/MC/TMS340/movk.s

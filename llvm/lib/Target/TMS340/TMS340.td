@@ -479,6 +479,17 @@ let Predicates = [HasTMS34020] in {
   }
 }
 
+class PixelSearch<bits<16> Word, string Mnemonic>
+    : FixedSystemInst<Word, Mnemonic> {
+  let Predicates = [HasTMS34020];
+  let Uses = [B8, B10, B11];
+  let Defs = [B10, B11];
+  let mayLoad = 1;
+}
+
+def FPIXEQ : PixelSearch<0x0abb, "FPIXEQ">;
+def FPIXNE : PixelSearch<0x0adb, "FPIXNE">;
+
 class InterruptReturn<bits<16> Word, string Mnemonic>
     : FixedSystemInst<Word, Mnemonic> {
   let Uses = [SP];
