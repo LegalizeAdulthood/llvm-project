@@ -11,7 +11,7 @@
 // RUN: not %clang_cc1 -triple tms340 -target-cpu tms34020 -target-feature -tms34020 -fsyntax-only %s 2>&1 | FileCheck %s --check-prefix=FEATURE -DFEATURE=-tms34020
 // RUN: not %clang_cc1 -triple tms340 -target-cpu tms34020 -target-feature -ti-coff -fsyntax-only %s 2>&1 | FileCheck %s --check-prefix=FEATURE -DFEATURE=-ti-coff
 
-// IR: target datalayout = "e-m:t-p:32:32-i64:32-f64:32-n32-S32"
+// IR: target datalayout = "e-m:t-p:32:8:32-i16:8:16-i32:8:32-i64:8:32-f32:8:32-f64:8:32-a:8:8-n32-S32"
 // IR: define{{.*}} i32 @answer()
 // IR: ret i32 42
 // IR: "target-cpu"="tms340[[CPU]]"

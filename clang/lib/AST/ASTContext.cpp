@@ -1909,9 +1909,13 @@ CharUnits ASTContext::getDeclAlign(const Decl *D, bool ForAlignof) const {
         Align = Target->getCharWidth();
     }
 
-    // Ensure minimum alignment for global variables.
+    // Apply the allocation alignment of standalone objects. TMS340 uses
+    // the same minimum for automatic objects as it does for globals.
     if (const auto *VD = dyn_cast<VarDecl>(D))
-      if (VD->hasGlobalStorage() && !ForAlignof) {
+      if (!ForAlignof &&
+          (VD->hasGlobalStorage() ||
+           (VD->hasLocalStorage() &&
+            Target->getTriple().getArch() == llvm::Triple::tms340))) {
         uint64_t TypeSize =
             !BaseT->isIncompleteType() ? getTypeSize(T.getTypePtr()) : 0;
         Align = std::max(Align, getMinGlobalAlignOfVar(TypeSize, VD));

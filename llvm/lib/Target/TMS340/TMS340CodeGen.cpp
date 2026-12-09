@@ -125,6 +125,9 @@ public:
   const char *getTargetNodeName(unsigned Opcode) const override;
   SDValue LowerOperation(SDValue Op, SelectionDAG &DAG) const override;
   bool isOffsetFoldingLegal(const GlobalAddressSDNode *GA) const override;
+  bool allowsMisalignedMemoryAccesses(EVT VT, unsigned AddrSpace, Align,
+                                      MachineMemOperand::Flags Flags,
+                                      unsigned *Fast) const override;
   EVT getSetCCResultType(const DataLayout &, LLVMContext &,
                          EVT VT) const override;
   MachineBasicBlock *
@@ -343,6 +346,11 @@ bool TMS340InstrInfo::expandPostRAPseudo(MachineInstr &MI) const {
   MachineBasicBlock &MBB = *MI.getParent();
   auto Where = MI.getIterator();
   switch (MI.getOpcode()) {
+  case TMS340::MulLow:
+    // An odd destination keeps only the low word and leaves the next register
+    // untouched. The register class enforced this constraint before allocation.
+    MI.setDesc(get(TMS340::MPYSrr));
+    return true;
   case TMS340::SaveProgramSP:
     BuildMI(MBB, Where, MI.getDebugLoc(), get(TMS340::MOVErmd), TMS340::SP)
         .addReg(TMS340::A14)
@@ -498,6 +506,16 @@ TMS340TargetLowering::TMS340TargetLowering(const TargetMachine &TM,
     setTruncStoreAction(MVT::i32, Width, Legal);
     setOperationAction(ISD::SIGN_EXTEND_INREG, Width, Expand);
   }
+}
+
+bool TMS340TargetLowering::allowsMisalignedMemoryAccesses(
+    EVT VT, unsigned AddrSpace, Align, MachineMemOperand::Flags,
+    unsigned *Fast) const {
+  if (AddrSpace || (VT != MVT::i8 && VT != MVT::i16 && VT != MVT::i32))
+    return false;
+  if (Fast)
+    *Fast = 1;
+  return true;
 }
 
 bool TMS340TargetLowering::isOffsetFoldingLegal(

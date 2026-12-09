@@ -9,6 +9,7 @@
 
 #include "MCTargetDesc/TMS340MCTargetDesc.h"
 #include "TargetInfo/TMS340TargetInfo.h"
+#include "llvm/ADT/STLFunctionalExtras.h"
 #include "llvm/BinaryFormat/ELF.h"
 #include "llvm/CodeGen/AsmPrinter.h"
 #include "llvm/CodeGen/MachineInstr.h"
@@ -51,6 +52,11 @@ public:
 
 private:
   const MCExpr *lowerNativeAddress(const Constant &Value);
+  void emitInitializerHeader(MCSymbol *Symbol, uint64_t Offset, uint64_t Bytes);
+  void emitPackedInitializer(const Constant &Init, MCSymbol *Symbol);
+  void visitInitializerFields(
+      const Constant &Init,
+      function_ref<void(uint64_t, uint32_t, const MCExpr *)> EmitField);
 };
 
 } // namespace
@@ -192,6 +198,127 @@ const MCExpr *TMS340AsmPrinter::lowerNativeAddress(const Constant &Value) {
       OutContext);
 }
 
+void TMS340AsmPrinter::emitInitializerHeader(MCSymbol *Symbol, uint64_t Offset,
+                                             uint64_t Bytes) {
+  OutStreamer->emitInt16(divideCeil(Bytes, 2));
+  const MCExpr *Dest = MCSymbolRefExpr::create(Symbol, OutContext);
+  if (Offset)
+    Dest = MCBinaryExpr::createAdd(
+        Dest, MCConstantExpr::create(Offset * 8, OutContext), OutContext);
+  OutStreamer->emitValue(Dest, 4);
+}
+
+void TMS340AsmPrinter::visitInitializerFields(
+    const Constant &Init,
+    function_ref<void(uint64_t, uint32_t, const MCExpr *)> EmitField) {
+  const DataLayout &DL = getDataLayout();
+  Type *Ty = Init.getType();
+  uint64_t Size = DL.getTypeAllocSize(Ty);
+  if (Init.isNullValue() || isa<UndefValue>(Init)) {
+    EmitField(Size, 0, nullptr);
+    return;
+  }
+  if (auto *Record = dyn_cast<StructType>(Ty)) {
+    const StructLayout *Layout = DL.getStructLayout(Record);
+    uint64_t End = 0;
+    for (unsigned I = 0; I < Record->getNumElements(); ++I) {
+      uint64_t Offset = Layout->getElementOffset(I);
+      EmitField(Offset - End, 0, nullptr);
+      visitInitializerFields(*Init.getAggregateElement(I), EmitField);
+      End = Offset + DL.getTypeAllocSize(Record->getElementType(I));
+    }
+    EmitField(Size - End, 0, nullptr);
+    return;
+  }
+  if (auto *Array = dyn_cast<ArrayType>(Ty)) {
+    for (unsigned I = 0; I < Array->getNumElements(); ++I)
+      visitInitializerFields(*Init.getAggregateElement(I), EmitField);
+    return;
+  }
+  if (const auto *Int = dyn_cast<ConstantInt>(&Init);
+      Int && (Size == 1 || Size == 2 || Size == 4)) {
+    EmitField(Size, Int->getZExtValue(), nullptr);
+    return;
+  }
+  if (Size == 4)
+    if (const MCExpr *Address = lowerNativeAddress(Init)) {
+      EmitField(Size, 0, Address);
+      return;
+    }
+  reportFatalUsageError("unsupported TMS340 record initializer field");
+}
+
+void TMS340AsmPrinter::emitPackedInitializer(const Constant &Init,
+                                             MCSymbol *Symbol) {
+  struct Field {
+    uint64_t Bytes;
+    uint32_t Value;
+    const MCExpr *Address;
+  };
+
+  SmallVector<Field, 16> Fields;
+  uint64_t Bytes = 0;
+  uint64_t Offset = 0;
+  auto Emit = [&](const Field &F) {
+    if (!OutStreamer->hasRawTextSupport()) {
+      if (F.Address)
+        OutStreamer->emitValue(F.Address, F.Bytes);
+      else if (F.Value)
+        OutStreamer->emitIntValue(F.Value, F.Bytes);
+      else
+        OutStreamer->emitZeros(F.Bytes);
+      return;
+    }
+
+    std::string Text;
+    raw_string_ostream OS(Text);
+    if (F.Address || F.Value) {
+      OS << "\t.field\t";
+      if (F.Address)
+        OutContext.getAsmInfo().printExpr(OS, *F.Address);
+      else
+        OS << F.Value;
+      OS << ", " << F.Bytes * 8;
+    } else {
+      OS << "\t.space\t" << F.Bytes * 8;
+    }
+    OutStreamer->emitRawText(OS.str());
+  };
+
+  auto Flush = [&] {
+    if (!Bytes)
+      return;
+    emitInitializerHeader(Symbol, Offset, Bytes);
+    for (const Field &F : Fields)
+      Emit(F);
+    // The loader copies complete words. If this chunk ends on an odd byte,
+    // the next chunk starts at that byte and overwrites the padding.
+    if (Bytes % 2)
+      Emit({1, 0, nullptr});
+    Offset += Bytes;
+    Bytes = 0;
+    Fields.clear();
+  };
+
+  constexpr uint64_t MaxBytes = UINT16_MAX * 2;
+  visitInitializerFields(
+      Init, [&](uint64_t Size, uint32_t Value, const MCExpr *Address) {
+        if (Size > MaxBytes - Bytes)
+          Flush();
+        while (Size > MaxBytes) {
+          Fields.push_back({MaxBytes, 0, nullptr});
+          Bytes = MaxBytes;
+          Flush();
+          Size -= MaxBytes;
+        }
+        if (Size) {
+          Fields.push_back({Size, Value, Address});
+          Bytes += Size;
+        }
+      });
+  Flush();
+}
+
 void TMS340AsmPrinter::emitGlobalVariable(const GlobalVariable *GV) {
   if (!GV->hasInitializer() || emitSpecialLLVMGlobal(GV))
     return;
@@ -200,31 +327,32 @@ void TMS340AsmPrinter::emitGlobalVariable(const GlobalVariable *GV) {
   auto *Array = dyn_cast<ArrayType>(Init->getType());
   Type *Elem = Array ? Array->getElementType() : Init->getType();
   unsigned Bits = Elem->isIntegerTy() ? Elem->getIntegerBitWidth() : 0;
-  if (Bits != 8 && Bits != 16 && Bits != 32)
+  const bool IsInteger = Bits == 8 || Bits == 16 || Bits == 32;
+  if (!IsInteger && !Elem->isAggregateType())
     reportFatalUsageError("unsupported TMS340 global element type");
-  uint64_t Count = Array ? Array->getNumElements() : 1;
-  if (Count > UINT32_MAX / Bits)
+  uint64_t Size = getDataLayout().getTypeAllocSize(Init->getType());
+  if (Size > UINT32_MAX / 8)
     reportFatalUsageError("TMS340 global exceeds the native address range");
-  uint64_t Size = Bits * Count;
   Align Requested = getGVAlignment(GV, GV->getDataLayout());
   if (GV->hasSection() || GV->getAddressSpace() || GV->isThreadLocal() ||
       (!GV->hasExternalLinkage() && !GV->hasLocalLinkage()) ||
       Requested > Align(4))
-    reportFatalUsageError("unsupported TMS340 integer global attributes");
+    reportFatalUsageError("unsupported TMS340 global attributes");
 
-  Align Alignment = std::max(Requested, Bits == 32 ? Align(4) : Align(2));
+  Align Alignment = std::max(Requested, Size >= 4 ? Align(4) : Align(2));
 
   MCSymbol *Symbol = getSymbol(GV);
   emitLinkage(GV, Symbol);
   if (OutStreamer->hasRawTextSupport()) {
     OutStreamer->emitRawText(Twine("\t.bss\t") + Symbol->getName() + ", " +
-                             Twine(Size) + ", " + Twine(Alignment.value() * 8));
+                             Twine(Size * 8) + ", " +
+                             Twine(Alignment.value() * 8));
   } else {
     OutStreamer->pushSection();
     OutStreamer->switchSection(getObjFileLowering().getBSSSection());
     OutStreamer->emitValueToAlignment(Alignment);
     OutStreamer->emitLabel(Symbol);
-    OutStreamer->emitZeros(Size / 8);
+    OutStreamer->emitZeros(Size);
     OutStreamer->popSection();
   }
 
@@ -235,6 +363,12 @@ void TMS340AsmPrinter::emitGlobalVariable(const GlobalVariable *GV) {
   // a 32-bit destination bit address and the initial value.
   OutStreamer->switchSection(OutContext.getELFSection(
       ".cinit", ELF::SHT_PROGBITS, ELF::SHF_ALLOC | ELF::SHF_WRITE));
+  if (!IsInteger) {
+    emitPackedInitializer(*Init, Symbol);
+    return;
+  }
+
+  uint64_t Count = Array ? Array->getNumElements() : 1;
   auto GetElement = [&](unsigned Index) -> const Constant * {
     return Array ? Init->getAggregateElement(Index) : Init;
   };
@@ -249,13 +383,8 @@ void TMS340AsmPrinter::emitGlobalVariable(const GlobalVariable *GV) {
   unsigned MaxElements = UINT16_MAX * 16 / Bits;
   for (unsigned Start = 0; Start < Count;) {
     unsigned Length = std::min<uint64_t>(Count - Start, MaxElements);
-    OutStreamer->emitInt16(divideCeil(Length * Bits, 16));
-    const MCExpr *Dest = MCSymbolRefExpr::create(Symbol, OutContext);
-    if (Start)
-      Dest = MCBinaryExpr::createAdd(
-          Dest, MCConstantExpr::create(uint64_t(Start) * Bits, OutContext),
-          OutContext);
-    OutStreamer->emitValue(Dest, 4);
+    emitInitializerHeader(Symbol, uint64_t(Start) * Bits / 8,
+                          Length * Bits / 8);
 
     unsigned End = Start + Length;
     if (Bits == 8) {

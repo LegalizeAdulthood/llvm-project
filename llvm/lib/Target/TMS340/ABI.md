@@ -50,12 +50,13 @@ widths and library types.
   arrays scale by the full packed bit stride. The project uses signed
   32-bit pointer differences measured in elements. Pointer arithmetic
   and conversions must preserve the low address bits through lowering.
-- Use the family compiler's allocation alignment for independent
-  objects. In both modes GSPCL 5.01 emits 16-bit alignment for char
-  and short, and 32-bit alignment for int, pointers, and the tested
-  37-bit record and its array. Reserve the requested payload and align
-  the start of the next object independently. SPVU005A describes an
-  older 16-bit minimum and rounding of standalone storage to words.
+- GSPCL 5.01 aligns standalone objects smaller than 32 bits to 16 bits
+  and objects of at least 32 bits to 32 bits. This includes byte
+  arrays and records.
+  Its automatic objects follow the same minimums. This allocation
+  alignment does not add padding to members, elements, or C type
+  sizes. SPVU005A describes word alignment and standalone word
+  rounding in sections 4.3 and 5.1.6.
 - Pack fields from lower to higher bit addresses in declaration
   order. Bit-fields can cross words and occupy their declared width,
   up to 32 bits. Plain integer bit-fields are signed. A zero-width
@@ -111,8 +112,9 @@ common bit position before division by the element size.
 - Direct global relocations and frame displacements already carry
   bit offsets. Indirect accesses decode the IR pointer before
   accessing memory. Global and stack layouts measure size and
-  alignment in bytes. Standalone byte arrays start on a 16-bit
-  boundary. Standalone i32 arrays start on a 32-bit boundary.
+  alignment in bytes. Scalar type alignment is one byte so pointers
+  to packed record members can be dereferenced across C files.
+  Independently allocated objects use the size-based alignment above.
 - The model covers byte-layout objects. Packed records with sub-byte
   strides and aliases between overlapping bit windows require
   lowering and alias semantics that account for bit intervals. The
@@ -126,6 +128,22 @@ block-copy, and stack addresses during expansion. These paths identify
 where unit assumptions matter. The LLVM model keeps byte-based
 optimizer reasoning and converts at native boundaries. See the
 [archived source mirror][morton].
+
+## Byte-layout records
+
+Ordinary members are contiguous, including nested records and arrays.
+GSPCL 5.01 emits an 11-byte record for a char, int, pointer, and short,
+with member offsets of 0, 1, 5, and 9 bytes. An array of two such
+records has size 22. LLVM uses an 11-byte stride and decodes the
+computed address for the access.
+
+TI COFF stores the pointer field at its exact byte offset even when
+it crosses a word boundary. Emit the initializer with packed field
+directives and preserve the same bytes and relocation bit offsets in
+direct object output. The ROM loader copies complete words. Padding
+the last word does not change the C object size. If a large record
+requires several copy entries, the next entry overwrites any
+intermediate padding byte.
 
 ## Ordinary calls
 

@@ -1,0 +1,12 @@
+# REQUIRES: tms340-registered-target, tms340-gspsim
+
+# RUN: %clang --target=tms340-unknown-none -mcpu=tms34010 -ffreestanding -mllvm -verify-machineinstrs -O0 -S %S/records.c -o %t.use.s
+# RUN: %clang --target=tms340-unknown-none -mcpu=tms34010 -ffreestanding -mllvm -verify-machineinstrs -O0 -S %S/Inputs/records-data.c -o %t.def.s
+# RUN: %python %S/Inputs/run-answer.py tms34010 llvm-mc %t.use.s 42 --callee %t.def.s --probe %S/Inputs/records-probe.s
+
+# Serialize each optimized translation unit before lowering and linking.
+# RUN: %clang --target=tms340-unknown-none -mcpu=tms34010 -ffreestanding -O2 -c -emit-llvm %S/records.c -o %t.use.bc
+# RUN: %clang --target=tms340-unknown-none -mcpu=tms34010 -ffreestanding -O2 -c -emit-llvm %S/Inputs/records-data.c -o %t.def.bc
+# RUN: llc -mcpu=tms34010 -verify-machineinstrs %t.use.bc -o %t.use.s
+# RUN: llc -mcpu=tms34010 -verify-machineinstrs %t.def.bc -o %t.def.s
+# RUN: %python %S/Inputs/run-answer.py tms34010 llvm-mc %t.use.s 42 --callee %t.def.s --probe %S/Inputs/records-probe.s

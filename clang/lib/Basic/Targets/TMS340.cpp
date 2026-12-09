@@ -18,16 +18,20 @@ TMS340TargetInfo::TMS340TargetInfo(const llvm::Triple &Triple,
                                    const TargetOptions &)
     : TargetInfo(Triple) {
   TLSSupported = false;
-  PointerWidth = PointerAlign = 32;
-  IntWidth = IntAlign = LongWidth = LongAlign = 32;
-  LongLongAlign = DoubleAlign = LongDoubleAlign = 32;
+  PointerWidth = IntWidth = LongWidth = 32;
+  PointerAlign = ShortAlign = IntAlign = LongAlign = LongLongAlign = 8;
+  FloatAlign = DoubleAlign = LongDoubleAlign = 8;
+  HasUnalignedAccess = true;
   LongDoubleWidth = DoubleWidth;
   LongDoubleFormat = DoubleFormat;
   SuitableAlign = 32;
-  MinGlobalAlign = 16;
   SizeType = UnsignedInt;
   IntPtrType = PtrDiffType = SignedInt;
   resetDataLayout();
+}
+
+unsigned TMS340TargetInfo::getMinGlobalAlign(uint64_t Size, bool) const {
+  return Size >= 32 ? 32 : 16;
 }
 
 void TMS340TargetInfo::getTargetDefines(const LangOptions &,

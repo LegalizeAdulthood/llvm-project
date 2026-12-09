@@ -3,7 +3,7 @@
 ; RUN: llc -mtriple=tms340 -mcpu=tms34020 -verify-machineinstrs -filetype=obj %s -o %t.obj
 ; RUN: %python %S/../../MC/TMS340/Inputs/print-ti-coff.py %t.obj | FileCheck %s --check-prefix=COFF
 
-target datalayout = "e-m:t-p:32:32-i64:32-f64:32-n32-S32"
+target datalayout = "e-m:t-p:32:8:32-i16:8:16-i32:8:32-i64:8:32-f32:8:32-f64:8:32-a:8:8-n32-S32"
 
 @bytes = global [3 x i8] [i8 1, i8 2, i8 3], align 2
 @words = global [2 x i32] [i32 11, i32 22], align 4

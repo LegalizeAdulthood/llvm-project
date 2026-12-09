@@ -28,6 +28,7 @@ public:
   bool setCPU(StringRef Name) override;
   void fillValidCPUList(SmallVectorImpl<StringRef> &Values) const override;
   bool hasFeature(StringRef Feature) const override;
+  unsigned getMinGlobalAlign(uint64_t Size, bool HasNonWeakDef) const override;
   bool handleTargetFeatures(std::vector<std::string> &Features,
                             DiagnosticsEngine &Diags) override;
 

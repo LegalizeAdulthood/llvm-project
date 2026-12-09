@@ -64,6 +64,9 @@ def GR32 : RegisterClass<"TMS340", [i32], 32,
                         (add (sequence "A%u", 0, 14), SP,
                              (sequence "B%u", 0, 15))>;
 
+def GR32Odd : RegisterClass<"TMS340", [i32], 32,
+                           (add A1, A3, A5, A7, A9, A11)>;
+
 def CSR_TMS340 : CalleeSavedRegs<
     (add (sequence "A%u", 0, 7), (sequence "A%u", 9, 14),
          (sequence "B%u", 0, 14), SP, Field1)>;
@@ -285,8 +288,27 @@ def DIVSrr : ArithRR<0b0101100, "DIVS">;
 def DIVUrr : ArithRR<0b0101101, "DIVU">;
 
 // Even destinations additionally write the next register in the same file.
-def MPYSrr : ArithRR<0b0101110, "MPYS">;
+def MPYSrr : ArithRR<0b0101110, "MPYS"> {
+  let Uses = [Field1];
+}
 def MPYUrr : ArithRR<0b0101111, "MPYU">;
+
+def MulLow : Instruction {
+  let Namespace = "TMS340";
+  let isPseudo = 1;
+  let isCodeGenOnly = 1;
+  let Size = 2;
+  let OutOperandList = (outs GR32Odd:$dst);
+  let InOperandList = (ins GR32Odd:$oldDst, GR32:$src);
+  let Constraints = "$oldDst = $dst";
+  let Uses = [Field1];
+  let Defs = [ST];
+  let mayLoad = 0;
+  let mayStore = 0;
+  let hasSideEffects = 1;
+}
+
+def : Pat<(mul GR32Odd:$lhs, GR32:$rhs), (MulLow $lhs, $rhs)>;
 
 def SLArr : ArithRR<0b0110000, "SLA">;
 def SLLrr : ArithRR<0b0110001, "SLL">;

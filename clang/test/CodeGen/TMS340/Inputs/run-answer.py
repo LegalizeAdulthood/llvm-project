@@ -55,7 +55,8 @@ def read_gspsim_state(dosbox, work, simulator, image, registers, addresses):
     return (*(regs[name] for name in registers), *values)
 
 
-def main(cpu, mc, answer, global_result=None, callee=None, narrow=False):
+def main(cpu, mc, answer, global_result=None, callee=None, narrow=False,
+         probe=None):
     inputs = Path(__file__).resolve().parent
     tools = Path(os.environ["TMS340_TI_TOOLS"]).resolve()
     dosbox = Path(os.environ["TMS340_DOSBOX"]).resolve()
@@ -72,6 +73,8 @@ def main(cpu, mc, answer, global_result=None, callee=None, narrow=False):
         sources.append((callee, "callee"))
     if narrow:
         sources.append((inputs / "narrow-check.s", "probe"))
+    if probe is not None:
+        sources.append((probe, "extra"))
     with tempfile.TemporaryDirectory(prefix="tms340-answer-", dir=answer.parent) as folder:
         work = Path(folder)
         for src, name in sources:
@@ -141,4 +144,5 @@ if __name__ == "__main__":
     parser.add_argument("global_result", nargs="?", type=int)
     parser.add_argument("--callee", type=lambda name: Path(name).resolve())
     parser.add_argument("--narrow", action="store_true")
+    parser.add_argument("--probe", type=lambda name: Path(name).resolve())
     main(**vars(parser.parse_args()))
