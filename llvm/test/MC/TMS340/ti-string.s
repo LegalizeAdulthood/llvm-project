@@ -1,6 +1,9 @@
-; RUN: llvm-mc -triple=tms340 -filetype=obj %s -o %t 2> %t.log
-; RUN: %python %S/Inputs/print-ti-coff.py %t | FileCheck %s
-; RUN: FileCheck %s --check-prefix=WARN < %t.log
+; RUN: llvm-mc -triple=tms340 -mcpu=tms34010 -filetype=obj %s -o %t10 2> %t10.log
+; RUN: llvm-mc -triple=tms340 -mcpu=tms34020 -filetype=obj %s -o %t20 2> %t20.log
+; RUN: %python %S/Inputs/print-ti-coff.py %t10 | FileCheck %s
+; RUN: %python %S/Inputs/print-ti-coff.py %t20 | FileCheck %s
+; RUN: FileCheck %s --check-prefix=WARN < %t10.log
+; RUN: FileCheck %s --check-prefix=WARN < %t20.log
 
 ; CHECK:      .data paddr=0 vaddr=0 bits=112
 ; CHECK-NEXT:   data 41424334ff00442245465c6e4142

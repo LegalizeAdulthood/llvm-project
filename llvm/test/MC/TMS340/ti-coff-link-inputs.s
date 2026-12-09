@@ -4,7 +4,7 @@
 ; RUN: llvm-mc -triple=tms340 -mcpu=tms34020 -filetype=obj %t/data.s -o %t/data.obj
 ; RUN: %python %S/Inputs/print-ti-coff.py %t/data.obj | FileCheck %s --check-prefix=DATAOBJ
 
-; STARTOBJ:      .text paddr=0 vaddr=0 bits=256 {{.*}} reloc={{[0-9]+}}/5
+; STARTOBJ:      .text paddr=0 vaddr=0 bits=272 {{.*}} reloc={{[0-9]+}}/5
 ; STARTOBJ:      reloc address=32 symbol=[[ROUTINE:[0-9]+]] reserved=0 type=0011
 ; STARTOBJ-NEXT: reloc address=80 symbol=[[ROUTINE]] reserved=0 type=0019
 ; STARTOBJ-NEXT: reloc address=112 symbol=[[PIXELS:[0-9]+]] reserved=0 type=0011
@@ -37,6 +37,7 @@ START:
         MOVE @PIXELS+16,A1
         MOVE @SCRATCH+1,A2
         MOVE @FLAG+2,A3
+        DINT
         RETS
         .end
 
@@ -44,7 +45,7 @@ START:
         .def ROUTINE
         .text
 ROUTINE:
-        NOP
+        FILL L
         RETS
         .end
 

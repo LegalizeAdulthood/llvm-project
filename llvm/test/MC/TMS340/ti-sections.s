@@ -1,5 +1,7 @@
-; RUN: llvm-mc -triple=tms340 -filetype=obj %s -o %t.obj
-; RUN: %python %S/Inputs/print-ti-coff.py %t.obj | FileCheck %s
+; RUN: llvm-mc -triple=tms340 -mcpu=tms34010 -filetype=obj %s -o %t10
+; RUN: llvm-mc -triple=tms340 -mcpu=tms34020 -filetype=obj %s -o %t20
+; RUN: %python %S/Inputs/print-ti-coff.py %t10 | FileCheck %s
+; RUN: %python %S/Inputs/print-ti-coff.py %t20 | FileCheck %s
 
 ; CHECK:      .text paddr=0 vaddr=0 bits=32 raw=180
 ; CHECK-NEXT:   data 00030003

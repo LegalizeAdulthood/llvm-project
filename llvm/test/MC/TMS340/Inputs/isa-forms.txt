@@ -1,0 +1,101 @@
+# CPU | MC fixture and fixture options | TI manual forms | TableGen records
+#
+# Shared entries come from SPVU001A sections 12.3-12.9 and SPVU019
+# sections 13.2-13.9. The processor-specific entries follow the SPVU019
+# instruction additions in section 13.8 and the EMU change in section
+# 13.9. JA/JR conditions include the spelling aliases checked by the
+# jump fixtures. CLR, ANDNI, INC and DEC map to their canonical records.
+# A real encoding must appear here. CodeGen-only pseudos have no bytes.
+
+10 | emulation-34010 | EMU | EMU10
+10/20 | arith-compact | ADDK, SUBK, INC, DEC | ADDK SUBK
+10/20 | arith-divide -verify | DIVS, DIVU | DIVSrr DIVUrr
+10/20 | arith-extended -verify | ADDI, CMPI, SUBI (word and long) | ADDIL ADDIW CMPIL CMPIW SUBIL SUBIW
+10/20 | arith-multiply | MPYS, MPYU | MPYSrr MPYUrr
+10/20 | arith-reg | ADD, ADDC, CMP, SUB, SUBB | ADDrr ADDCrr CMPrr SUBrr SUBBrr
+10/20 | arith-remainder -verify | MODS, MODU | MODSrr MODUrr
+10/20 | arith-unary | ABS, NEG, NEGB | ABS NEG NEGB
+10/20 | bit-scan | LMO | LMOrr
+10/20 | block-fill | FILL L, FILL XY | FILLL FILLXY
+10/20 | btst -verify | BTST (constant and register) | BTSTri BTSTrr
+10/20 | call-absolute | CALLA | CALLA
+10/20 | call-register | CALL | CALL
+10/20 | call-relative | CALLR | CALLR
+10/20 | coordinate-arithmetic | ADDXY, CMPXY, SUBXY | ADDXYrr CMPXYrr SUBXYrr
+10/20 | coordinate-convert | CVXYL | CVXYLrr
+10/20 | coordinate-half | MOVX, MOVY | MOVXrr MOVYrr
+10/20 | coordinate-window | CPW | CPWrr
+10/20 | draw-advance | DRAV | DRAVrr
+10/20 | draw-line | LINE | LINE
+10/20 | field-config | EXGF, SETF | EXGF SETF
+10/20 | field-extension | SEXT, ZEXT | SEXT ZEXT
+10/20 | interrupt-return | RETI | RETI
+10/20 | jump-absolute | JAcc (all conditions) | JAUC JAP JALS JAHI JALT JAGE JALE JAGT JALO JAHS JAEQ JANE JAV JANV JAN JANN
+10/20 | jump-loop | DSJ, DSJEQ, DSJNE, DSJS | DSJ DSJEQ DSJNE DSJS
+10/20 | jump-register | JUMP | JUMP
+10/20 | jump-relative-conditions | JRcc (short, all conditions) | JRUC JRP JRLS JRHI JRLT JRGE JRLE JRGT JRLO JRHS JREQ JRNE JRV JRNV JRN JRNN
+10/20 | jump-relative-conditions | JRcc (long, all conditions) | JRUCL JRPL JRLSL JRHIL JRLTL JRGEL JRLEL JRGTL JRLOL JRHSL JREQL JRNEL JRVL JRNVL JRNL JRNNL
+10/20 | store-register-list | MMTM | MMTM
+10/20 | load-register-list | MMFM | MMFM
+10/20 | logic-imm | ANDI, ANDNI, ORI, XORI | ANDI ORI XORI
+10/20 | logic-reg | AND, ANDN, NOT, OR, XOR, CLR | ANDrr ANDNrr NOT ORrr XORrr
+10/20 | movb-absolute | MOVB (register/absolute) | MOVBar MOVBra
+10/20 | movb-copy-absolute | MOVB (absolute/absolute) | MOVBaa
+10/20 | movb-copy-offset | MOVB (offset/offset) | MOVBmomo
+10/20 | movb-indirect | MOVB (register/indirect, indirect/indirect) | MOVBrm MOVBmr MOVBmm
+10/20 | movb-offset | MOVB (register/offset) | MOVBmor MOVBrmo
+10/20 | move-field-absolute | MOVE (register/absolute) | MOVEar MOVEra
+10/20 | move-field-copy-absolute | MOVE (absolute/absolute, absolute/postincrement) | MOVEaa MOVEamp
+10/20 | move-field-copy-offset | MOVE (offset/offset, offset/postincrement) | MOVEmomo MOVEmomp
+10/20 | move-field-indirect | MOVE (register/indirect, indirect/indirect) | MOVErm MOVEmr MOVEmm
+10/20 | move-field-offset | MOVE (register/offset) | MOVEmor MOVErmo
+10/20 | move-field-postincrement | MOVE (postincrement) | MOVEmpmp MOVEmpr MOVErmp
+10/20 | move-field-predecrement | MOVE (predecrement) | MOVEmdmd MOVEmdr MOVErmd
+10/20 | move | MOVE (register/register) | MOVErr
+10/20 | movi -verify | MOVI (word and long) | MOVIL MOVIW
+10/20 | movk | MOVK | MOVK
+10/20 | block-fill | NOP | NOP
+10/20 | pixel-block-binary | PIXBLT B,L / B,XY | PIXBLTBL PIXBLTBXY
+10/20 | pixel-block-linear | PIXBLT L,L / L,XY | PIXBLTLL PIXBLTLXY
+10/20 | pixel-block-xy | PIXBLT XY,L / XY,XY | PIXBLTXYL PIXBLTXYXY
+10/20 | pixel-linear-load-copy | PIXT (indirect/register, indirect/indirect) | PIXTmr PIXTmm
+10/20 | pixel-linear-store | PIXT (register/indirect) | PIXTrm
+10/20 | pixel-xy-load-copy | PIXT (XY/register, XY/XY) | PIXTxyr PIXTxyxy
+10/20 | pixel-xy-store | PIXT (register/XY) | PIXTrxy
+10/20 | processor-register | EXGPC, GETPC, REV | EXGPC GETPC REV
+10/20 | return-subroutine | RETS | RETS
+10/20 | rotate -verify | RL (constant and register) | RLri RLrr
+10/20 | shift-imm -verify | SLA, SLL, SRA, SRL (constant) | SLAri SLLri SRAri SRLri
+10/20 | shift-reg | SLA, SLL, SRA, SRL (register) | SLArr SLLrr SRArr SRLrr
+10/20 | software-trap | TRAP (zero and nonzero) | TRAP0 TRAP
+10/20 | status-bit-control | CLRC, DINT, EINT, SETC | CLRC DINT EINT SETC
+10/20 | status-register-transfer | GETST, PUTST | GETST PUTST
+10/20 | status-stack | POPST, PUSHST | POPST PUSHST
+20 | bit-scan --defsym=RMO_FOR_TEST=1 | RMO | RMOrr
+20 | block-move | BLMOVE | BLMOVE
+20 | block-special-fill | PFILL XY, TFILL XY | PFILLXY TFILLXY
+20 | compact-compare | CMPK | CMPK
+20 | coordinate-add-immediate | ADDXYI | ADDXYI
+20 | coordinate-clip | CLIP | CLIP
+20 | coordinate-convert-destination | CVDXYL | CVDXYL
+20 | coordinate-convert-source-mask | CVMXYL, CVSXYL | CVMXYL CVSXYLrr
+20 | coordinate-pitch | SETCDP, SETCMP, SETCSP | SETCDP SETCMP SETCSP
+20 | coprocessor-exec | CEXEC (short, long) | CEXECS CEXECL
+20 | coprocessor-read | CMOVCG (one and two registers) | CMOVCG1 CMOVCG2
+20 | coprocessor-status | CMOVCS | CMOVCS
+20 | coprocessor-to-memory | CMOVCM (size and update variants) | CMOVCMPost32 CMOVCMPost64 CMOVCMPre32 CMOVCMPre64
+20 | coprocessor-write-one | CMOVGC (one register) | CMOVGC1
+20 | coprocessor-write-pair | CMOVGC (two registers) | CMOVGC2
+20 | draw-fast-line | FLINE | FLINE
+20 | draw-line-init | LINIT | LINIT
+20 | emulation-34020 | EMU count, IDLE | EMU20 IDLE
+20 | memory-to-coprocessor-reg | CMOVMC (register count) | CMOVMCReg
+20 | memory-to-coprocessor | CMOVMC (constant count, size and update variants) | CMOVMCPost32 CMOVMCPost64 CMOVMCPre32 CMOVMCPre64
+20 | memory-wait | MWAIT | MWAIT
+20 | monitor-return | RETM | RETM
+20 | pixel-block-masked | PIXBLT L,M,L | PIXBLTLML
+20 | pixel-search | FPIXEQ, FPIXNE | FPIXEQ FPIXNE
+20 | pixel-size | EXGPS, GETPS, RPIX | EXGPS GETPS RPIX
+20 | software-trap-long | TRAPL | TRAPL
+20 | swap-field | SWAPF | SWAPF
+20 | vram-block | VBLT, VFILL, VLCOL | VBLTBL VFILLL VLCOL

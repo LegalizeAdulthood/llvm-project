@@ -3,6 +3,21 @@
 Each form cites the processor manual and names the LLVM instruction
 record and MC tests. The TI encoding is the reference for the test bytes.
 
+The [machine-readable inventory][isa-forms] maps the instructions in
+SPVU001A chapter 12 and SPVU019 chapter 13 to TableGen records and
+independent byte fixtures. The [coverage test][isa-coverage] checks
+that every real record has a fixture for each CPU that implements it.
+It assembles source, decodes the fixture bytes, checks the canonical
+form and its reassembly, and exercises operand and CPU rejection.
+The [relative jump fixture][jump-relative-conditions] covers all 16
+conditions in both widths. The family tests cover additional
+operand values, aliases, reserved words, and fixups.
+
+[isa-forms]: ../../../test/MC/TMS340/Inputs/isa-forms.txt
+[isa-coverage]: ../../../test/MC/TMS340/isa-coverage.test
+[jump-relative-conditions]:
+  ../../../test/MC/TMS340/jump-relative-conditions.s
+
 ## Shared by TMS34010 and TMS34020
 
 ### `MOVK K, Rd`
@@ -1956,6 +1971,25 @@ and data objects with GSPLNK 5.01. It checks the executable's entry,
 section placement, serialized payloads, packed bit addresses, relocated
 instructions, and diagnostics. It also verifies that GSPLNK extracts the
 routine from a GSPAR 5.01 archive and leaves the unused member unlinked.
+The fixture combines scalar, graphics, and processor-control instructions
+and checks both absolute and PC-relative references across source files.
+
+Chapter 5 of SPVU004 lists the supported directive groups:
+
+- Sections and storage: `.text`, `.data`, `.sect`, `.bss`, and `.usect`.
+  See `ti-sections.s` and `ti-bss.s`.
+- Constants and space: `.byte`, `.word`, `.int`, `.long`, `.field`,
+  `.float`, `.double`, `.string`, `.set`, `.space`, and `.bes`.
+  See `ti-integers.s`, `ti-field.s`, `ti-float.s`, `ti-string.s`,
+  `ti-set.s`, and `ti-space.s`.
+- Alignment, linkage, and termination: `.align`, `.even`, `.global`,
+  `.def`, `.ref`, and `.end`. See `ti-align.s`, `ti-externals.s`,
+  and `ti-end.s`.
+
+The Appendix B checks are in `ti-coff-debug-file.s`, `ti-coff-debug.s`,
+and the debug linkage test. They cover `.file`, `.func`, `.endfunc`,
+`.line`, `.block`, `.endblock`, `.sym`, `.stag`, `.utag`, `.etag`,
+`.member`, and `.eos`.
 
 Set `TMS340_TI_TOOLS` to the directory containing `gsplnk.exe` and
 `gspar.exe` from the first Code Generation Tools 5.01 disk, and set

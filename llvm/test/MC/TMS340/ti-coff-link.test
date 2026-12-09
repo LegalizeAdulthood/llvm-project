@@ -18,36 +18,37 @@
 ; RUN: %python %S/Inputs/print-ti-coff.py %t/10.over.out | FileCheck %s -DCPU=1 --check-prefix=NOT-EXEC
 ; RUN: %python %S/Inputs/print-ti-coff.py %t/20.over.out | FileCheck %s -DCPU=2 --check-prefix=NOT-EXEC
 
-; Startup occupies 256 bits at 0x1000, so ROUTINE is at 0x1100.
-; CALLR starts at 0x1040 and ends at 0x1060. The target is 0x1110,
-; giving an encoded displacement of (0x1110 - 0x1060) / 16 = 11.
+; Startup occupies 272 bits at 0x1000, so ROUTINE is at 0x1110.
+; CALLR starts at 0x1040 and ends at 0x1060. The target is 0x1120,
+; giving an encoded displacement of (0x1120 - 0x1060) / 16 = 12.
 ; PIXELS+16 is 0x2010, SCRATCH+1 is 0x3011, and FLAG+2 is 0x3002.
 ; The vector contains ROUTINE+16. BSS occupies 32 bits in memory only.
-; CHECK:      magic=0090 sections=4 {{.*}} symbols=252 count=24 optional=28 flags=01[[CPU]]3
-; CHECK-NEXT: version=501 entry=4112 text=288 data=32 bss=32 code=4096 data_start=8192
-; CHECK-NEXT: .text paddr=4096 vaddr=4096 bits=288 raw=208 reloc=0/0
-; CHECK-NEXT:   data 00035f0d001100003f0d0b00a10510200000a20511300000a30502300000600900036009
-; CHECK-NEXT: .data paddr=8192 vaddr=8192 bits=32 raw=244 reloc=0/0
+; CHECK:      magic=0090 sections=4 {{.*}} symbols=254 count=24 optional=28 flags=01[[CPU]]3
+; CHECK-NEXT: version=501 entry=4112 text=304 data=32 bss=32 code=4096 data_start=8192
+; CHECK-NEXT: .text paddr=4096 vaddr=4096 bits=304 raw=208 reloc=0/0
+; CHECK-NEXT:   data 00035f0d101100003f0d0c00a10510200000a20511300000a3050230000060036009c00f6009
+; CHECK-NEXT: .data paddr=8192 vaddr=8192 bits=32 raw=246 reloc=0/0
 ; CHECK-NEXT:   data 34127856
-; CHECK-NEXT: vectors paddr=8448 vaddr=8448 bits=32 raw=248 reloc=0/0
-; CHECK-NEXT:   data 10110000
+; CHECK-NEXT: vectors paddr=8448 vaddr=8448 bits=32 raw=250 reloc=0/0
+; CHECK-NEXT:   data 20110000
 ; CHECK-NEXT: .bss paddr=12288 vaddr=12288 bits=32 raw=0 reloc=0/0
 ; CHECK-DAG:  START value=4112 section=1 type=0 storage=2
-; CHECK-DAG:  ROUTINE value=4352 section=1 type=0 storage=2
+; CHECK-DAG:  ROUTINE value=4368 section=1 type=0 storage=2
 ; CHECK-DAG:  PIXELS value=8192 section=2 type=0 storage=2
 ; CHECK-DAG:  SCRATCH value=12304 section=4 type=0 storage=2
 ; CHECK-DAG:  FLAG value=12288 section=4 type=0 storage=2
 ; CHECK-DAG:  VECTOR value=8448 section=3 type=0 storage=2
-; CHECK:      file size=684
+; CHECK:      file size=686
 
 ; DIS:      NOP
-; DIS-NEXT: CALLA 4352
-; DIS-NEXT: CALLR $+208
+; DIS-NEXT: CALLA 4368
+; DIS-NEXT: CALLR $+224
 ; DIS-NEXT: MOVE @8208, A1, 0
 ; DIS-NEXT: MOVE @12305, A2, 0
 ; DIS-NEXT: MOVE @12290, A3, 0
+; DIS-NEXT: DINT
 ; DIS-NEXT: RETS 0
-; DIS-NEXT: NOP
+; DIS-NEXT: FILL L
 ; DIS-NEXT: RETS 0
 
 ; AR: GSP Archiver Version 5.01

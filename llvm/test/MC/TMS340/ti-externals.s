@@ -1,9 +1,14 @@
 ; RUN: split-file %s %t
-; RUN: llvm-mc -triple=tms340 -filetype=obj %t/def.s -o %t/def.obj
-; RUN: llvm-mc -triple=tms340 -filetype=obj %t/ref.s -o %t/ref.obj
-; RUN: %python %S/Inputs/print-ti-coff.py %t/def.obj | FileCheck %s --check-prefix=DEF
-; RUN: %python %S/Inputs/print-ti-coff.py %t/ref.obj | FileCheck %s --check-prefix=REF --implicit-check-not=unused_global
-; RUN: llvm-mc -triple=tms340 -filetype=obj -verify %t/bad.s -o %t/bad.obj
+; RUN: llvm-mc -triple=tms340 -mcpu=tms34010 -filetype=obj %t/def.s -o %t/def10.obj
+; RUN: llvm-mc -triple=tms340 -mcpu=tms34010 -filetype=obj %t/ref.s -o %t/ref10.obj
+; RUN: %python %S/Inputs/print-ti-coff.py %t/def10.obj | FileCheck %s --check-prefix=DEF
+; RUN: %python %S/Inputs/print-ti-coff.py %t/ref10.obj | FileCheck %s --check-prefix=REF --implicit-check-not=unused_global
+; RUN: llvm-mc -triple=tms340 -mcpu=tms34010 -filetype=obj -verify %t/bad.s -o %t/bad10.obj
+; RUN: llvm-mc -triple=tms340 -mcpu=tms34020 -filetype=obj %t/def.s -o %t/def20.obj
+; RUN: llvm-mc -triple=tms340 -mcpu=tms34020 -filetype=obj %t/ref.s -o %t/ref20.obj
+; RUN: %python %S/Inputs/print-ti-coff.py %t/def20.obj | FileCheck %s --check-prefix=DEF
+; RUN: %python %S/Inputs/print-ti-coff.py %t/ref20.obj | FileCheck %s --check-prefix=REF --implicit-check-not=unused_global
+; RUN: llvm-mc -triple=tms340 -mcpu=tms34020 -filetype=obj -verify %t/bad.s -o %t/bad20.obj
 
 ; DEF-DAG: routine value=0 section=1 type=0 storage=2 aux=0
 ; DEF-DAG: alternate value=16 section=1 type=0 storage=2 aux=0

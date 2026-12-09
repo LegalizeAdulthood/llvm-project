@@ -1,0 +1,2 @@
+# RUN: llvm-tblgen -dump-json -I %S/../../../include %S/../../../lib/Target/TMS340/TMS340.td -o %t.json
+# RUN: %python %S/Inputs/check-isa-forms.py llvm-mc %t.json %S/Inputs/isa-forms.txt
