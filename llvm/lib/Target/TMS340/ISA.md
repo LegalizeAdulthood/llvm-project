@@ -1191,6 +1191,27 @@ register file bit.
 [coordinate-half-invalid]:
   ../../../test/MC/TMS340/coordinate-half-invalid.s
 
+### Register coordinate arithmetic
+
+`ADDXY` and `SUBXY` operate on each 16-bit half independently.
+The destination register is tied to its input. `CMPXY` reads both
+registers and updates the coordinate condition flags. All three
+forms require the explicit registers to share a file.
+
+| Form | Base word | TMS34010 page | TMS34020 page |
+| --- | --- | --- | --- |
+| [`ADDXY Rs, Rd`][td] | `0xe000` | 12-41 | 13-38 |
+| [`SUBXY Rs, Rd`][td] | `0xe200` | 12-252 | 13-246 |
+| [`CMPXY Rs, Rd`][td] | `0xe400` | 12-56 | 13-84 |
+
+[Round trips and MC operands][coordinate-arithmetic] and
+[operand diagnostics][coordinate-arithmetic-invalid] cover both CPUs.
+[TI manuals][guides]
+
+[coordinate-arithmetic]: ../../../test/MC/TMS340/coordinate-arithmetic.s
+[coordinate-arithmetic-invalid]:
+  ../../../test/MC/TMS340/coordinate-arithmetic-invalid.s
+
 [guides]: https://bitsavers.org/components/ti/TMS340xx/
 [td]: TMS340.td
 [round-trip]: ../../../test/MC/TMS340/movk.s

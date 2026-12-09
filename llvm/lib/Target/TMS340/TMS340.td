@@ -234,6 +234,12 @@ let hasSideEffects = 0 in {
   def MOVYrr : ArithRR<0b1110111, "MOVY">;
 }
 
+def ADDXYrr : ArithRR<0b1110000, "ADDXY">;
+def SUBXYrr : ArithRR<0b1110001, "SUBXY">;
+
+def CMPXYrr : SameFileRR<0b1110010, "CMPXY", (outs),
+                        (ins GR32:$dst, GR32:$src)>;
+
 def RMOrr : SameFileRR<0b0111101, "RMO", (outs GR32:$dst), (ins GR32:$src)> {
   let Predicates = [HasTMS34020];
 }
