@@ -964,11 +964,17 @@ bool TMS340AsmParser::parseInstruction(ParseInstructionInfo &, StringRef Name,
                                             .CaseLower("REV", TMS340::REV)
                                             .CaseLower("CVDXYL", TMS340::CVDXYL)
                                             .CaseLower("CVMXYL", TMS340::CVMXYL)
+                                            .CaseLower("GETPS", TMS340::GETPS)
+                                            .CaseLower("EXGPS", TMS340::EXGPS)
+                                            .CaseLower("RPIX", TMS340::RPIX)
                                             .Default(0);
   if (SystemRegisterOpcode) {
-    if ((SystemRegisterOpcode == TMS340::CVDXYL ||
-         SystemRegisterOpcode == TMS340::CVMXYL) &&
-        !getSTI().hasFeature(TMS340::FeatureTMS34020))
+    const bool RequiresTMS34020 = SystemRegisterOpcode == TMS340::CVDXYL ||
+                                  SystemRegisterOpcode == TMS340::CVMXYL ||
+                                  SystemRegisterOpcode == TMS340::GETPS ||
+                                  SystemRegisterOpcode == TMS340::EXGPS ||
+                                  SystemRegisterOpcode == TMS340::RPIX;
+    if (RequiresTMS34020 && !getSTI().hasFeature(TMS340::FeatureTMS34020))
       return Error(NameLoc, "instruction requires: TMS34020");
     return parseControlRegister(Name, NameLoc, SystemRegisterOpcode, Operands);
   }

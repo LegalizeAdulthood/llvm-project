@@ -1421,6 +1421,26 @@ PIXT encoding.
 [pixel-xy-load-copy-invalid]:
   ../../../test/MC/TMS340/pixel-xy-load-copy-invalid.s
 
+### Pixel size and replication
+
+TMS34020 `GETPS Rd` reads PSIZE. `EXGPS Rd` exchanges Rd with
+PSIZE, writing the low 16 bits of the old Rd to PSIZE. `RPIX Rd`
+replicates the low PSIZE bits throughout Rd. EXGPS and RPIX read
+and define the same general register.
+
+| Form | Base word | TMS34020 page |
+| --- | --- | --- |
+| [`GETPS Rd`][td] | `0x02c0` | 13-131 |
+| [`EXGPS Rd`][td] | `0x02a0` | 13-113 |
+| [`RPIX Rd`][td] | `0x0280` | 13-225 |
+
+[Round trips and CPU gating][pixel-size] and
+[operand diagnostics][pixel-size-invalid] cover the three forms.
+[TI manuals][guides]
+
+[pixel-size]: ../../../test/MC/TMS340/pixel-size.s
+[pixel-size-invalid]: ../../../test/MC/TMS340/pixel-size-invalid.s
+
 [guides]: https://bitsavers.org/components/ti/TMS340xx/
 [td]: TMS340.td
 [round-trip]: ../../../test/MC/TMS340/movk.s

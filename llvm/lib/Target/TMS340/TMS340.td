@@ -544,6 +544,17 @@ def CVMXYL : SystemRegisterInst<0x053, "CVMXYL", (outs GR32:$reg),
   let Uses = [B11];
 }
 
+let Predicates = [HasTMS34020] in {
+  def GETPS : SystemRegisterInst<0x016, "GETPS", (outs GR32:$reg), (ins)>;
+
+  let Constraints = "$oldReg = $reg" in {
+    def EXGPS : SystemRegisterInst<0x015, "EXGPS", (outs GR32:$reg),
+                                   (ins GR32:$oldReg)>;
+    def RPIX : SystemRegisterInst<0x014, "RPIX", (outs GR32:$reg),
+                                  (ins GR32:$oldReg)>;
+  }
+}
+
 def SETF : Instruction {
   bits<16> Inst;
   bits<5> fieldSize;
