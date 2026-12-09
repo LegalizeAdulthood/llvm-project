@@ -73,6 +73,9 @@ class TMS340COFFObjectWriter final : public MCObjectWriter {
   raw_pwrite_stream &OS;
   support::endian::Writer W;
   const uint16_t FileFlags;
+  DenseMap<const MCSymbol *, int8_t> SymbolBitOffsets;
+
+  uint64_t toBitAddress(const MCSymbol &Sym, uint64_t Offset) const;
   DenseMap<const MCSection *, SmallVector<Relocation, 4>> Relocations;
 
   bool collectSymbols(ArrayRef<Section> Sections,
@@ -94,6 +97,7 @@ public:
   void recordRelocation(const MCFragment &F, const MCFixup &Fixup,
                         MCValue Target, uint64_t &FixedValue) override;
   void reset() override;
+  void setSymbolBitOffset(const MCSymbol &Sym, int8_t Offset);
   uint64_t writeObject() override;
 };
 } // namespace
@@ -139,7 +143,7 @@ void TMS340COFFObjectWriter::recordRelocation(const MCFragment &F,
 
   FixedValue = Target.getConstant();
   if (Symbol->isInSection())
-    FixedValue += Asm->getSymbolOffset(*Symbol) * 8;
+    FixedValue += toBitAddress(*Symbol, Asm->getSymbolOffset(*Symbol));
   if (Type == RelativeWord) {
     // The linker adjusts this displacement by the relative movement of
     // the sections. PC' points just past the relocated word.
@@ -171,6 +175,7 @@ void TMS340COFFObjectWriter::recordRelocation(const MCFragment &F,
 
 void TMS340COFFObjectWriter::reset() {
   Relocations.clear();
+  SymbolBitOffsets.clear();
   MCObjectWriter::reset();
 }
 
@@ -295,7 +300,7 @@ bool TMS340COFFObjectWriter::collectSymbols(ArrayRef<Section> Sections,
                                       Sym.getName());
         return false;
       }
-      Value *= 8;
+      Value = toBitAddress(Sym, Value);
     } else if (Sym.isAbsolute()) {
       if (!Asm->getSymbolOffset(Sym, Value) ||
           (!isUInt<32>(Value) && !isInt<32>(static_cast<int64_t>(Value)))) {
@@ -445,6 +450,21 @@ void TMS340COFFObjectWriter::writeSectionHeader(const Section &Sec) {
   W.write<uint16_t>(0); // Line count.
   W.write<uint16_t>(Sec.Flags);
   OS.write_zeros(2); // Reserved byte and memory page.
+}
+
+uint64_t TMS340COFFObjectWriter::toBitAddress(const MCSymbol &Sym,
+                                              uint64_t Offset) const {
+  return Offset * 8 + SymbolBitOffsets.lookup(&Sym);
+}
+
+void TMS340COFFObjectWriter::setSymbolBitOffset(const MCSymbol &Sym,
+                                                int8_t Offset) {
+  SymbolBitOffsets[&Sym] = Offset;
+}
+
+void llvm::setTMS340COFFSymbolBitOffset(MCObjectWriter &Writer,
+                                        const MCSymbol &Sym, int8_t Offset) {
+  static_cast<TMS340COFFObjectWriter &>(Writer).setSymbolBitOffset(Sym, Offset);
 }
 
 std::unique_ptr<MCObjectWriter>

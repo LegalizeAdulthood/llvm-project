@@ -25,10 +25,13 @@
 
 namespace llvm {
 class MCObjectWriter;
+class MCSymbol;
 class raw_pwrite_stream;
 
 std::unique_ptr<MCObjectWriter>
 createTMS340COFFObjectWriter(raw_pwrite_stream &OS, bool IsTMS34020);
+void setTMS340COFFSymbolBitOffset(MCObjectWriter &Writer, const MCSymbol &Sym,
+                                  int8_t Offset);
 } // namespace llvm
 
 namespace llvm::TMS340 {

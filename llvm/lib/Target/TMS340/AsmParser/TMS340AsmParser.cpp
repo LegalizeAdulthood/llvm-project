@@ -9,12 +9,15 @@
 
 #include "MCTargetDesc/TMS340MCTargetDesc.h"
 #include "TargetInfo/TMS340TargetInfo.h"
+#include "llvm/ADT/DenseMap.h"
 #include "llvm/ADT/StringSwitch.h"
 #include "llvm/ADT/Twine.h"
+#include "llvm/MC/MCAssembler.h"
 #include "llvm/MC/MCContext.h"
 #include "llvm/MC/MCExpr.h"
 #include "llvm/MC/MCInst.h"
 #include "llvm/MC/MCInstrInfo.h"
+#include "llvm/MC/MCObjectFileInfo.h"
 #include "llvm/MC/MCParser/AsmLexer.h"
 #include "llvm/MC/MCParser/MCAsmParser.h"
 #include "llvm/MC/MCParser/MCParsedAsmOperand.h"
@@ -58,6 +61,9 @@ public:
 
 private:
   unsigned DefaultCoprocessorID = 0;
+  // The MC layout stores bytes. These are the unused bits in the trailing
+  // byte of a TI uninitialized section.
+  DenseMap<const MCSection *, unsigned> ReservedTailBits;
 
   MCRegister lookupRegister(StringRef Name);
   bool parseRegister(MCRegister &Reg, SMLoc &Start, SMLoc &End) override;
@@ -149,6 +155,9 @@ private:
                               OperandVector &Operands);
   void appendCoprocessorImmediates(OperandVector &Operands,
                                    ArrayRef<CoprocessorOperand> Fields);
+  bool parseBSS();
+  bool reserveStorage(MCSection &Section, StringRef Name, SMLoc Loc,
+                      uint64_t Bits, bool AlignWord);
   ParseStatus parseDirective(AsmToken DirectiveID) override;
   bool parseImmediateWidth(StringRef Name, SMLoc ImmLoc, int64_t &Imm,
                            unsigned LongOpcode, unsigned &Opcode,
@@ -1401,7 +1410,68 @@ void TMS340AsmParser::appendCoprocessorImmediates(
         MCOperand::createImm(Field.Value), Field.Range.Start, Field.Range.End));
 }
 
+bool TMS340AsmParser::reserveStorage(MCSection &Section, StringRef Name,
+                                     SMLoc Loc, uint64_t Bits, bool AlignWord) {
+  MCStreamer &Out = getParser().getStreamer();
+  MCSymbol *Sym = Out.getContext().getOrCreateSymbol(Name);
+  if (!Sym->isUndefined() || Sym->isCommon())
+    return Error(Loc, Twine("symbol '") + Name + "' is already defined");
+
+  unsigned &Tail = ReservedTailBits[&Section];
+  Out.pushSection();
+  Out.switchSection(&Section);
+  if (AlignWord) {
+    Out.emitValueToAlignment(Align(2));
+    Tail = 0;
+  }
+  Out.emitLabel(Sym, Loc);
+  if (Tail && Out.getAssemblerPtr())
+    setTMS340COFFSymbolBitOffset(Out.getAssemblerPtr()->getWriter(), *Sym,
+                                 -static_cast<int8_t>(Tail));
+  if (Bits > Tail)
+    Out.emitZeros(divideCeil(Bits - Tail, 8));
+  Tail = (Tail - Bits) & 7;
+  Out.popSection();
+  return false;
+}
+
+bool TMS340AsmParser::parseBSS() {
+  MCAsmParser &Parser = getParser();
+  const SMLoc Loc = Parser.getTok().getLoc();
+  StringRef Name;
+  int64_t Bits, WordAlignment = 0;
+  if (Parser.parseIdentifier(Name))
+    return Error(Loc, "expected a symbol name");
+  if (Parser.parseComma() || Parser.parseAbsoluteExpression(Bits))
+    return true;
+  if (Bits < 0 || Bits > UINT32_MAX - 15)
+    return Error(Loc, "invalid TI BSS size in bits");
+  if (parseOptionalToken(AsmToken::Comma) &&
+      Parser.parseAbsoluteExpression(WordAlignment))
+    return true;
+  if (Parser.parseEOL())
+    return true;
+
+  MCStreamer &Out = Parser.getStreamer();
+  if (Out.hasRawTextSupport()) {
+    Out.emitRawText(Twine("\t.bss ") + Name + ", " + Twine(Bits) + ", " +
+                    Twine(WordAlignment));
+    return false;
+  }
+  return reserveStorage(*Out.getContext().getObjectFileInfo()->getBSSSection(),
+                        Name, Loc, Bits, WordAlignment != 0);
+}
+
 ParseStatus TMS340AsmParser::parseDirective(AsmToken DirectiveID) {
+  if (getSTI().hasFeature(TMS340::FeatureTICOFF) &&
+      DirectiveID.getIdentifier().equals_insensitive(".bss")) {
+    if (getParser().getTok().is(AsmToken::EndOfStatement)) {
+      ReservedTailBits.erase(
+          getParser().getContext().getObjectFileInfo()->getBSSSection());
+      return ParseStatus::NoMatch;
+    }
+    return parseBSS();
+  }
   if (!DirectiveID.getIdentifier().equals_insensitive(".coproc"))
     return ParseStatus::NoMatch;
   if (!getSTI().hasFeature(TMS340::FeatureTMS34020))
