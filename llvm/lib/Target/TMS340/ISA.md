@@ -1600,6 +1600,27 @@ CPU gating. See TMS34020 p. 13-146. [TI manuals][guides]
 
 [draw-line-init]: ../../../test/MC/TMS340/draw-line-init.s
 
+### Pattern and trapezoidal fills
+
+TMS34020 `PFILL XY` expands B13 (PATTERN) using B8 and B9 for
+the two colors. B14 supplies the pattern offset. `TFILL XY`
+fills one horizontal span and advances the fixed-point X
+endpoints and the Y position. The assembler also accepts bare
+`TFILL`, as in TI's example on p. 13-252.
+
+| Form | Word | TMS34020 page |
+| --- | --- | --- |
+| [`PFILL XY`][td] | `0x0a37` | 13-184 |
+| [`TFILL XY`][td] | `0x0efa` | 13-249 |
+
+[Round trips and CPU gating][block-special-fill] and
+[operand diagnostics][block-special-fill-invalid] cover both forms.
+[TI manuals][guides]
+
+[block-special-fill]: ../../../test/MC/TMS340/block-special-fill.s
+[block-special-fill-invalid]:
+  ../../../test/MC/TMS340/block-special-fill-invalid.s
+
 [guides]: https://bitsavers.org/components/ti/TMS340xx/
 [td]: TMS340.td
 [round-trip]: ../../../test/MC/TMS340/movk.s

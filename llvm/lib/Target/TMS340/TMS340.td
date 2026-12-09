@@ -562,6 +562,15 @@ def LINIT : FixedSystemInst<0x0c57, "LINIT"> {
   let Defs = [B0, B7, B10, B11, B12];
 }
 
+let Predicates = [HasTMS34020] in {
+  def PFILLXY : PixelBlockWrite<0x0a37, "PFILL\tXY",
+                                [B2, B3, B4, B5, B6, B7, B8, B9, B13, B14],
+                                [B2, B7]>;
+  def TFILLXY : PixelBlockWrite<0x0efa, "TFILL\tXY",
+                                [B0, B1, B3, B4, B5, B6, B7, B9, B10, B11],
+                                [B0, B2, B7, B11]>;
+}
+
 class InterruptReturn<bits<16> Word, string Mnemonic>
     : FixedSystemInst<Word, Mnemonic> {
   let Uses = [SP];

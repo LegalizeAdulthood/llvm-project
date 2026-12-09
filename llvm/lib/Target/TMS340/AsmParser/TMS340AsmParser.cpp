@@ -120,6 +120,7 @@ private:
   bool parsePixelBlockTransfer(StringRef Name, SMLoc NameLoc,
                                OperandVector &Operands);
   bool parseDrawLine(StringRef Name, SMLoc NameLoc, OperandVector &Operands);
+  bool parseXYFill(StringRef Name, SMLoc NameLoc, OperandVector &Operands);
   bool parseImmediateWidth(StringRef Name, SMLoc ImmLoc, int64_t &Imm,
                            unsigned LongOpcode, unsigned &Opcode);
   bool parseInstruction(ParseInstructionInfo &Info, StringRef Name,
@@ -984,6 +985,29 @@ bool TMS340AsmParser::parseDrawLine(StringRef Name, SMLoc NameLoc,
   return false;
 }
 
+bool TMS340AsmParser::parseXYFill(StringRef Name, SMLoc NameLoc,
+                                  OperandVector &Operands) {
+  if (!getSTI().hasFeature(TMS340::FeatureTMS34020))
+    return Error(NameLoc, "instruction requires: TMS34020");
+
+  MCAsmParser &Parser = getParser();
+  const bool Trapezoid = Name.equals_insensitive("TFILL");
+  if (!Trapezoid || Parser.getTok().isNot(AsmToken::EndOfStatement)) {
+    const SMLoc ModeLoc = Parser.getTok().getLoc();
+    StringRef Mode;
+    if (parseGraphicsMode(Mode))
+      return true;
+    if (!Mode.equals_insensitive("XY"))
+      return Error(ModeLoc, "expected XY as the fill mode");
+  }
+  if (Parser.parseEOL())
+    return true;
+
+  const unsigned Opcode = Trapezoid ? TMS340::TFILLXY : TMS340::PFILLXY;
+  Operands.push_back(std::make_unique<TMS340Operand>(Name, NameLoc, Opcode));
+  return false;
+}
+
 bool TMS340AsmParser::parseImmediateWidth(StringRef Name, SMLoc ImmLoc,
                                           int64_t &Imm, unsigned LongOpcode,
                                           unsigned &Opcode) {
@@ -1025,6 +1049,8 @@ bool TMS340AsmParser::parseInstruction(ParseInstructionInfo &, StringRef Name,
     return parsePixelTransfer(Name, NameLoc, Operands);
   if (Name.equals_insensitive("FILL"))
     return parseFill(Name, NameLoc, Operands);
+  if (Name.equals_insensitive("PFILL") || Name.equals_insensitive("TFILL"))
+    return parseXYFill(Name, NameLoc, Operands);
   if (Name.equals_insensitive("PIXBLT"))
     return parsePixelBlockTransfer(Name, NameLoc, Operands);
   if (Name.equals_insensitive("LINE") || Name.equals_insensitive("FLINE"))
