@@ -1767,6 +1767,21 @@ See TMS34020 p. 13-66. [TI manuals][guides]
 [coprocessor-status-invalid]:
   ../../../test/MC/TMS340/coprocessor-status-invalid.s
 
+### Single-register writes to the coprocessor
+
+[`CMOVGC Rs, command [, ID]`][td] sends the 32-bit contents of
+Rs. The first word is `0x0620` with Rs in bits 4-0. The second
+word carries command bits 7-0 in the high byte. Its low byte
+is zero. The last word carries ID and command bits 20-8.
+
+[Round trips and CPU gating][coprocessor-write-one] and
+[operand diagnostics][coprocessor-write-one-invalid] cover this form.
+See TMS34020 p. 13-67. [TI manuals][guides]
+
+[coprocessor-write-one]: ../../../test/MC/TMS340/coprocessor-write-one.s
+[coprocessor-write-one-invalid]:
+  ../../../test/MC/TMS340/coprocessor-write-one-invalid.s
+
 [guides]: https://bitsavers.org/components/ti/TMS340xx/
 [td]: TMS340.td
 [round-trip]: ../../../test/MC/TMS340/movk.s

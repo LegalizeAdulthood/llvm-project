@@ -139,6 +139,8 @@ private:
                             OperandVector &Operands);
   bool parseCoprocessorStatus(StringRef Name, SMLoc NameLoc,
                               OperandVector &Operands);
+  bool parseCoprocessorWrite(StringRef Name, SMLoc NameLoc,
+                             OperandVector &Operands);
   void appendCoprocessorImmediates(OperandVector &Operands,
                                    ArrayRef<CoprocessorOperand> Fields);
   ParseStatus parseDirective(AsmToken DirectiveID) override;
@@ -1224,6 +1226,27 @@ bool TMS340AsmParser::parseCoprocessorStatus(StringRef Name, SMLoc NameLoc,
   return false;
 }
 
+bool TMS340AsmParser::parseCoprocessorWrite(StringRef Name, SMLoc NameLoc,
+                                            OperandVector &Operands) {
+  if (!getSTI().hasFeature(TMS340::FeatureTMS34020))
+    return Error(NameLoc, "instruction requires: TMS34020");
+
+  MCAsmParser &Parser = getParser();
+  MCRegister Src;
+  SMRange SrcRange;
+  CoprocessorOperand Command, ID;
+  if (parseRegister(Src, SrcRange.Start, SrcRange.End) || Parser.parseComma() ||
+      parseCoprocessorCommand(Command, ID) || Parser.parseEOL())
+    return true;
+
+  Operands.push_back(
+      std::make_unique<TMS340Operand>(Name, NameLoc, TMS340::CMOVGC1));
+  Operands.push_back(std::make_unique<TMS340Operand>(
+      MCOperand::createReg(Src), SrcRange.Start, SrcRange.End));
+  appendCoprocessorImmediates(Operands, {Command, ID});
+  return false;
+}
+
 void TMS340AsmParser::appendCoprocessorImmediates(
     OperandVector &Operands, ArrayRef<CoprocessorOperand> Fields) {
   for (const CoprocessorOperand &Field : Fields)
@@ -1288,6 +1311,8 @@ bool TMS340AsmParser::parseInstruction(ParseInstructionInfo &, StringRef Name,
     return parseCoprocessorExec(Name, NameLoc, Operands);
   if (Name.equals_insensitive("CMOVCS"))
     return parseCoprocessorStatus(Name, NameLoc, Operands);
+  if (Name.equals_insensitive("CMOVGC"))
+    return parseCoprocessorWrite(Name, NameLoc, Operands);
   if (Name.equals_insensitive("PIXT"))
     return parsePixelTransfer(Name, NameLoc, Operands);
   if (Name.equals_insensitive("FILL"))
