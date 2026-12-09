@@ -563,20 +563,28 @@ bool TMS340AsmParser::parseRegisterTransfer(StringRef Name, SMLoc NameLoc,
 
 bool TMS340AsmParser::parseTrap(StringRef Name, SMLoc NameLoc,
                                 OperandVector &Operands) {
+  const bool IsLong = Name.equals_insensitive("TRAPL");
+  if (IsLong && !getSTI().hasFeature(TMS340::FeatureTMS34020))
+    return Error(NameLoc, "instruction requires: TMS34020");
+
   MCAsmParser &Parser = getParser();
   SMLoc Start = Parser.getTok().getLoc();
   int64_t Level;
   if (Parser.parseAbsoluteExpression(Level))
     return true;
-  if (!isUInt<5>(Level))
+  if (IsLong && !isInt<16>(Level))
+    return Error(Start, "long trap selector must be between -32768 and 32767");
+  if (!IsLong && !isUInt<5>(Level))
     return Error(Start, "trap selector must be between 0 and 31");
   SMLoc End = Parser.getTok().getLoc();
   if (Parser.parseEOL())
     return true;
 
-  const unsigned Opcode = Level ? TMS340::TRAP : TMS340::TRAP0;
+  unsigned Opcode = TMS340::TRAPL;
+  if (!IsLong)
+    Opcode = Level ? TMS340::TRAP : TMS340::TRAP0;
   Operands.push_back(std::make_unique<TMS340Operand>(Name, NameLoc, Opcode));
-  if (Level)
+  if (Opcode != TMS340::TRAP0)
     Operands.push_back(std::make_unique<TMS340Operand>(
         MCOperand::createImm(Level), Start, End));
   return false;
@@ -853,7 +861,7 @@ bool TMS340AsmParser::parseInstruction(ParseInstructionInfo &, StringRef Name,
     return parseRelativeCall(Name, NameLoc, Operands);
   if (Name.equals_insensitive("RETS"))
     return parseSubroutineReturn(Name, NameLoc, Operands);
-  if (Name.equals_insensitive("TRAP"))
+  if (Name.equals_insensitive("TRAP") || Name.equals_insensitive("TRAPL"))
     return parseTrap(Name, NameLoc, Operands);
   if (Name.equals_insensitive("EMU"))
     return parseEmulation(Name, NameLoc, Operands);

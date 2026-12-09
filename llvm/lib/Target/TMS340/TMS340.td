@@ -347,9 +347,13 @@ def POPST : StatusStack<0x01c0, "POPST"> {
   let mayStore = 0;
 }
 
-class SoftwareTrap<dag Ins, string Assembly> : Instruction {
+def WordImm : Operand<i32> {
+  let DecoderMethod = "decodeSignedImmediate<16>";
+}
+
+class SoftwareTrap<int Bytes, dag Ins, string Assembly> : Instruction {
   let Namespace = "TMS340";
-  let Size = 2;
+  let Size = Bytes;
   let OutOperandList = (outs);
   let InOperandList = Ins;
   let AsmString = Assembly;
@@ -358,7 +362,7 @@ class SoftwareTrap<dag Ins, string Assembly> : Instruction {
   let hasSideEffects = 1;
 }
 
-def TRAP : SoftwareTrap<(ins i32imm:$level), "TRAP\t$level"> {
+def TRAP : SoftwareTrap<2, (ins i32imm:$level), "TRAP\t$level"> {
   bits<16> Inst;
   bits<5> level;
   let Uses = [SP];
@@ -368,11 +372,22 @@ def TRAP : SoftwareTrap<(ins i32imm:$level), "TRAP\t$level"> {
   let Inst{4-0} = level;
 }
 
-def TRAP0 : SoftwareTrap<(ins), "TRAP\t0"> {
+def TRAP0 : SoftwareTrap<2, (ins), "TRAP\t0"> {
   bits<16> Inst = 0x0900;
   let isTerminator = 1;
   let isBarrier = 1;
   let mayStore = 0;
+}
+
+def TRAPL : SoftwareTrap<4, (ins WordImm:$level), "TRAPL\t$level"> {
+  bits<32> Inst;
+  bits<16> level;
+  let Uses = [SP];
+  let Defs = [SP];
+  let mayStore = 1;
+  let Predicates = [HasTMS34020];
+  let Inst{31-16} = level;
+  let Inst{15-0} = 0x080f;
 }
 
 class FixedSystemInst<bits<16> Word, string Mnemonic> : Instruction {
@@ -598,10 +613,6 @@ def MOVBmm : SameFileRR<0b1001110, "MOVB", (outs), (ins GR32:$dst, GR32:$src)> {
   let mayLoad = 1;
   let mayStore = 1;
   let hasSideEffects = 0;
-}
-
-def WordImm : Operand<i32> {
-  let DecoderMethod = "decodeSignedImmediate<16>";
 }
 
 class SameFileRROffset<bits<7> Opcode, string Mnemonic, dag Outs, dag Ins>

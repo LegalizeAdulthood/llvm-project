@@ -1026,21 +1026,40 @@ cover both CPUs.
 
 ### `TRAP N`
 
-The instruction word is `00001001000 NNNNN`. All 32 selector
-values are defined. A nonzero trap saves the return PC and status
-on the stack, updates status, and loads the selected vector.
+The instruction word is `00001001000 NNNNN`. The operand accepts
+0 through 31, including reserved vector numbers. A nonzero trap
+saves the return PC and status on the stack, updates status, and
+loads the selected vector.
 Trap zero loads the reset vector without saving PC or status.
 LLVM uses a separate record for level zero to model its stack
 effects. Both records print `TRAP N`.
 
-See TMS34010 pp. 12-253 and 12-254 and the TMS34020 Software
-Interrupt entry. [TI manuals][guides]
+See TMS34010 pp. 12-253 to 12-254 and TMS34020 pp. 13-253 to
+13-255. [TI manuals][guides]
 
 [All selectors and MC operands][software-trap] and
 [diagnostics][software-trap-invalid] cover both CPUs.
 
 [software-trap]: ../../../test/MC/TMS340/software-trap.s
 [software-trap-invalid]: ../../../test/MC/TMS340/software-trap-invalid.s
+
+### `TRAPL N`
+
+TMS34020 encodes the long trap with opcode word `0x080f`
+followed by a signed 16-bit selector. All selectors, including
+zero, save the return PC and status on the stack before loading
+the vector. A few vector numbers are reserved by TI.
+
+[Round trips and CPU gating][software-trap-long],
+[selector diagnostics][software-trap-long-invalid], and
+[truncation checks][software-trap-long-truncated] cover this form.
+See TMS34020 pp. 13-256 to 13-257. [TI manuals][guides]
+
+[software-trap-long]: ../../../test/MC/TMS340/software-trap-long.s
+[software-trap-long-invalid]:
+  ../../../test/MC/TMS340/software-trap-long-invalid.s
+[software-trap-long-truncated]:
+  ../../../test/MC/TMS340/software-trap-long-truncated.txt
 
 ### Interrupt-enable and carry controls
 

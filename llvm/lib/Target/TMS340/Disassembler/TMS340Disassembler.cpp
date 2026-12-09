@@ -188,7 +188,9 @@ static DecodeStatus decodeShortLoopTarget(MCInst &Inst, uint64_t Encoding,
 
 #include "TMS340GenDisassemblerTables.inc"
 
-static unsigned getInstructionSize(uint16_t Word) {
+static unsigned getInstructionSize(uint16_t Word, const MCSubtargetInfo &STI) {
+  if (Word == 0x080f && STI.hasFeature(TMS340::FeatureTMS34020)) // TRAPL
+    return 4;
   if (Word == 0x0340 || (Word & 0xfdff) == 0x05c0) // MOVBaa, MOVEaa
     return 10;
   if ((Word & 0xf0ff) == 0xc080 || Word == 0x0d5f) // JAcc, CALLA
@@ -250,7 +252,7 @@ DecodeStatus TMS340Disassembler::getInstruction(MCInst &Inst, uint64_t &Size,
     return Fail;
 
   const uint16_t Word = support::endian::read16le(Bytes.data());
-  const unsigned InstructionSize = getInstructionSize(Word);
+  const unsigned InstructionSize = getInstructionSize(Word, STI);
   Size = std::min<size_t>(Bytes.size(), InstructionSize);
   if (Size < InstructionSize)
     return Fail;

@@ -1,0 +1,6 @@
+; RUN: echo 0f 08 | llvm-mc -triple=tms340 -mcpu=tms34020 -disassemble --hex 2>&1 | FileCheck %s
+; RUN: echo 0f 08 ff | llvm-mc -triple=tms340 -mcpu=tms34020 -disassemble --hex 2>&1 | FileCheck %s
+
+; CHECK-NOT: TRAPL
+; CHECK: warning: invalid instruction encoding
+; CHECK-NOT: {{TRAPL|invalid instruction encoding}}
