@@ -1296,6 +1296,29 @@ TMS34020 and CPU gating. [TI manuals][guides]
 [coordinate-convert-destination-invalid]:
   ../../../test/MC/TMS340/coordinate-convert-destination-invalid.s
 
+### Source and mask coordinate conversions
+
+TMS34020 `CVSXYL Rs, Rd` converts the coordinate in Rd in place
+using source pitch (SPTCH in B1 and CONVSP) and pixel size. Rs
+supplies the linear offset and shares the destination register
+file. `CVMXYL Rd` uses the mask pitch (MPTCH in B11 and CONVMP).
+It uses a one-bit pixel size and omits the offset. Both tie Rd
+to its input and preserve the status flags.
+
+| Form | Base word | TMS34020 page |
+| --- | --- | --- |
+| [`CVSXYL Rs, Rd`][td] | `0xea00` | 13-91 |
+| [`CVMXYL Rd`][td] | `0x0a60` | 13-89 |
+
+[Round trips and CPU gating][coordinate-convert-source-mask] and
+[operand diagnostics][coordinate-convert-source-mask-invalid]
+cover both forms. [TI manuals][guides]
+
+[coordinate-convert-source-mask]:
+  ../../../test/MC/TMS340/coordinate-convert-source-mask.s
+[coordinate-convert-source-mask-invalid]:
+  ../../../test/MC/TMS340/coordinate-convert-source-mask-invalid.s
+
 [guides]: https://bitsavers.org/components/ti/TMS340xx/
 [td]: TMS340.td
 [round-trip]: ../../../test/MC/TMS340/movk.s

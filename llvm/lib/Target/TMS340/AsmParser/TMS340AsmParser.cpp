@@ -888,9 +888,11 @@ bool TMS340AsmParser::parseInstruction(ParseInstructionInfo &, StringRef Name,
                                             .CaseLower("EXGPC", TMS340::EXGPC)
                                             .CaseLower("REV", TMS340::REV)
                                             .CaseLower("CVDXYL", TMS340::CVDXYL)
+                                            .CaseLower("CVMXYL", TMS340::CVMXYL)
                                             .Default(0);
   if (SystemRegisterOpcode) {
-    if (SystemRegisterOpcode == TMS340::CVDXYL &&
+    if ((SystemRegisterOpcode == TMS340::CVDXYL ||
+         SystemRegisterOpcode == TMS340::CVMXYL) &&
         !getSTI().hasFeature(TMS340::FeatureTMS34020))
       return Error(NameLoc, "instruction requires: TMS34020");
     return parseControlRegister(Name, NameLoc, SystemRegisterOpcode, Operands);
@@ -1006,6 +1008,7 @@ bool TMS340AsmParser::parseInstruction(ParseInstructionInfo &, StringRef Name,
           .CaseLower("CMPXY", {TMS340::CMPXYrr})
           .CaseLower("CPW", {TMS340::CPWrr})
           .CaseLower("CVXYL", {TMS340::CVXYLrr})
+          .CaseLower("CVSXYL", {TMS340::CVSXYLrr})
           .CaseLower("MOVK", {TMS340::MOVK, SourceKind::CompactImm})
           .CaseLower("MOVI",
                      {TMS340::MOVIW, SourceKind::ExtendedImm, TMS340::MOVIL})
@@ -1013,7 +1016,8 @@ bool TMS340AsmParser::parseInstruction(ParseInstructionInfo &, StringRef Name,
   unsigned Opcode = DefaultOpcode;
   if (!Opcode)
     return Error(NameLoc, "unrecognized instruction mnemonic");
-  if ((Opcode == TMS340::RMOrr || Opcode == TMS340::ADDXYI) &&
+  if ((Opcode == TMS340::RMOrr || Opcode == TMS340::ADDXYI ||
+       Opcode == TMS340::CVSXYLrr) &&
       !getSTI().hasFeature(TMS340::FeatureTMS34020))
     return Error(NameLoc, "instruction requires: TMS34020");
   const bool HasExplicitSource = Source != SourceKind::None &&

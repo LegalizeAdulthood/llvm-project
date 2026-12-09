@@ -251,6 +251,12 @@ def CVXYLrr : SameFileRR<0b1110100, "CVXYL", (outs GR32:$dst),
   let hasSideEffects = 1; // Reads the pitch conversion and pixel size.
 }
 
+def CVSXYLrr : ArithRR<0b1110101, "CVSXYL"> {
+  let Predicates = [HasTMS34020];
+  let Uses = [B1];
+  let hasSideEffects = 1; // Reads the pitch conversion and pixel size.
+}
+
 def RMOrr : SameFileRR<0b0111101, "RMO", (outs GR32:$dst), (ins GR32:$src)> {
   let Predicates = [HasTMS34020];
 }
@@ -515,6 +521,13 @@ def CVDXYL : SystemRegisterInst<0x054, "CVDXYL", (outs GR32:$reg),
   let Constraints = "$oldReg = $reg";
   // The offset comes from register 4 in the file selected by Rd.
   let Uses = [A4, B3, B4];
+}
+
+def CVMXYL : SystemRegisterInst<0x053, "CVMXYL", (outs GR32:$reg),
+                                (ins GR32:$oldReg)> {
+  let Predicates = [HasTMS34020];
+  let Constraints = "$oldReg = $reg";
+  let Uses = [B11];
 }
 
 def SETF : Instruction {
