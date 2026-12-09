@@ -1542,6 +1542,26 @@ destination addresses during the transfer.
 [pixel-block-xy]: ../../../test/MC/TMS340/pixel-block-xy.s
 [pixel-block-xy-invalid]: ../../../test/MC/TMS340/pixel-block-xy-invalid.s
 
+### Binary-source pixel block transfers
+
+`PIXBLT B, L` and `PIXBLT B, XY` expand a one-bit source array
+at the linear address in B0. B8 (COLOR0) and B9 (COLOR1) provide
+the colors for zero and one bits. The output array is addressed
+linearly or by XY coordinates according to the second keyword.
+
+| Form | Word | TMS34010 page | TMS34020 page |
+| --- | --- | --- | --- |
+| [`PIXBLT B, L`][td] | `0x0f80` | 12-174 | 13-192 |
+| [`PIXBLT B, XY`][td] | `0x0fa0` | 12-179 | 13-193 |
+
+[Round trips][pixel-block-binary] and
+[operand diagnostics][pixel-block-binary-invalid] cover both CPUs.
+[TI manuals][guides]
+
+[pixel-block-binary]: ../../../test/MC/TMS340/pixel-block-binary.s
+[pixel-block-binary-invalid]:
+  ../../../test/MC/TMS340/pixel-block-binary-invalid.s
+
 [guides]: https://bitsavers.org/components/ti/TMS340xx/
 [td]: TMS340.td
 [round-trip]: ../../../test/MC/TMS340/movk.s

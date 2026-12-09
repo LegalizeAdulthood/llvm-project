@@ -520,6 +520,13 @@ def PIXBLTXYXY : PixelBlockWrite<0x0f60, "PIXBLT\tXY, XY",
                                  [B0, B1, B2, B3, B4, B5, B6, B7],
                                  [B0, B2, B7, B10, B11, B12, B13, B14]>;
 
+def PIXBLTBL : PixelBlockWrite<0x0f80, "PIXBLT\tB, L",
+                               [B0, B1, B2, B3, B7, B8, B9],
+                               [B0, B2, B10, B11, B12, B13, B14]>;
+def PIXBLTBXY : PixelBlockWrite<0x0fa0, "PIXBLT\tB, XY",
+                                [B0, B1, B2, B3, B4, B5, B6, B7, B8, B9],
+                                [B0, B2, B7, B10, B11, B12, B13, B14]>;
+
 class InterruptReturn<bits<16> Word, string Mnemonic>
     : FixedSystemInst<Word, Mnemonic> {
   let Uses = [SP];

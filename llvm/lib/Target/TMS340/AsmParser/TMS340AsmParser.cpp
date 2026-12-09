@@ -935,6 +935,7 @@ bool TMS340AsmParser::parsePixelBlockTransfer(StringRef Name, SMLoc NameLoc,
   const auto Opcodes =
       StringSwitch<DestinationOpcodes>(Src)
           .CaseLower("L", {TMS340::PIXBLTLL, TMS340::PIXBLTLXY})
+          .CaseLower("B", {TMS340::PIXBLTBL, TMS340::PIXBLTBXY})
           .CaseLower("XY", {TMS340::PIXBLTXYL, TMS340::PIXBLTXYXY})
           .Default({0, 0});
   if (!Opcodes.Linear)
