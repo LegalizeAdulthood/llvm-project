@@ -229,6 +229,11 @@ def LMOrr : SameFileRR<0b0110101, "LMO", (outs GR32:$dst), (ins GR32:$src)>;
 def MODSrr : ArithRR<0b0110110, "MODS">;
 def MODUrr : ArithRR<0b0110111, "MODU">;
 
+let hasSideEffects = 0 in {
+  def MOVXrr : ArithRR<0b1110110, "MOVX">;
+  def MOVYrr : ArithRR<0b1110111, "MOVY">;
+}
+
 def RMOrr : SameFileRR<0b0111101, "RMO", (outs GR32:$dst), (ins GR32:$src)> {
   let Predicates = [HasTMS34020];
 }

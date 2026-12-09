@@ -990,6 +990,8 @@ bool TMS340AsmParser::parseInstruction(ParseInstructionInfo &, StringRef Name,
           .CaseLower("MODS", {TMS340::MODSrr})
           .CaseLower("MODU", {TMS340::MODUrr})
           .CaseLower("RMO", {TMS340::RMOrr})
+          .CaseLower("MOVX", {TMS340::MOVXrr})
+          .CaseLower("MOVY", {TMS340::MOVYrr})
           .CaseLower("MOVK", {TMS340::MOVK, SourceKind::CompactImm})
           .CaseLower("MOVI",
                      {TMS340::MOVIW, SourceKind::ExtendedImm, TMS340::MOVIL})

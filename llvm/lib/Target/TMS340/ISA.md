@@ -1169,6 +1169,28 @@ prints `EMU 0` on that CPU. TMS34020 also defines operandless
 [emulation-34010]: ../../../test/MC/TMS340/emulation-34010.s
 [emulation-34020]: ../../../test/MC/TMS340/emulation-34020.s
 
+## Coordinate and graphics-address instructions
+
+### Register half transfers
+
+`MOVX Rs, Rd` replaces bits 15-0 of Rd and `MOVY Rs, Rd` replaces
+bits 31-16. Each preserves the other half and the status flags. The
+destination register is tied to its input. Both operands share the
+register file bit.
+
+| Form | Base word | TMS34010 page | TMS34020 page |
+| --- | --- | --- | --- |
+| [`MOVX Rs, Rd`][td] | `0xec00` | 12-162 | 13-170 |
+| [`MOVY Rs, Rd`][td] | `0xee00` | 12-163 | 13-171 |
+
+[Round trips and MC operands][coordinate-half] and
+[operand diagnostics][coordinate-half-invalid] cover both CPUs.
+[TI manuals][guides]
+
+[coordinate-half]: ../../../test/MC/TMS340/coordinate-half.s
+[coordinate-half-invalid]:
+  ../../../test/MC/TMS340/coordinate-half-invalid.s
+
 [guides]: https://bitsavers.org/components/ti/TMS340xx/
 [td]: TMS340.td
 [round-trip]: ../../../test/MC/TMS340/movk.s
