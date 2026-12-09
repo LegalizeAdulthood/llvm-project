@@ -742,6 +742,21 @@ def CMOVCMPost64 : CoprocessorToMemory<0x035, "*$ptr+", 1>;
 def CMOVCMPre32 : CoprocessorToMemory<0x036, "-*$ptr", 0>;
 def CMOVCMPre64 : CoprocessorToMemory<0x036, "-*$ptr", 1>;
 
+class MemoryToCoprocessor<bits<11> Opcode, string Pointer, bit Wide>
+    : CoprocessorMemoryCountInst<
+          "CMOVMC\t"#Pointer#", $count, "#!if(Wide, "1", "0")#", $command, $id",
+          Wide> {
+  let Inst{15-5} = Opcode;
+  let Inst{4-0} = transfers;
+  let Inst{20-16} = ptr;
+  let mayLoad = 1;
+}
+
+def CMOVMCPost32 : MemoryToCoprocessor<0x034, "*$ptr+", 0>;
+def CMOVMCPost64 : MemoryToCoprocessor<0x034, "*$ptr+", 1>;
+def CMOVMCPre32 : MemoryToCoprocessor<0x041, "-*$ptr", 0>;
+def CMOVMCPre64 : MemoryToCoprocessor<0x041, "-*$ptr", 1>;
+
 class InterruptReturn<bits<16> Word, string Mnemonic>
     : FixedSystemInst<Word, Mnemonic> {
   let Uses = [SP];

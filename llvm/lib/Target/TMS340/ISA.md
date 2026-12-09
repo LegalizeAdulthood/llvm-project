@@ -1839,6 +1839,23 @@ both forms. See TMS34020 pp. 13-61 and 13-63. [TI manuals][guides]
 [coprocessor-to-memory-invalid]:
   ../../../test/MC/TMS340/coprocessor-to-memory-invalid.s
 
+### Constant-count memory-to-coprocessor transfers
+
+[`CMOVMC *Rs+, count, size, command [, ID]`][td] reads
+from memory with postincrement. `CMOVMC -*Rs, count, size,
+command [, ID]` uses predecrement. Both update Rs and use the
+same count ranges and scaling as CMOVCM. The first word is
+`0x0680` or `0x0820` with the encoded count in bits 4-0.
+In the second word, bit 7 is size and bits 4-0 hold Rs.
+
+[Round trips and CPU gating][memory-to-coprocessor] and
+[operand diagnostics][memory-to-coprocessor-invalid] cover
+both forms. See TMS34020 pp. 13-71 and 13-74. [TI manuals][guides]
+
+[memory-to-coprocessor]: ../../../test/MC/TMS340/memory-to-coprocessor.s
+[memory-to-coprocessor-invalid]:
+  ../../../test/MC/TMS340/memory-to-coprocessor-invalid.s
+
 [guides]: https://bitsavers.org/components/ti/TMS340xx/
 [td]: TMS340.td
 [round-trip]: ../../../test/MC/TMS340/movk.s

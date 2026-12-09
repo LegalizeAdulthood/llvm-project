@@ -1363,11 +1363,14 @@ bool TMS340AsmParser::parseCoprocessorMemory(StringRef Name, SMLoc NameLoc,
     return true;
 
   const bool Pre = Pointer.Update == AddressUpdate::PreDecrement;
-  constexpr unsigned Opcodes[2][2] = {
-      {TMS340::CMOVCMPost32, TMS340::CMOVCMPost64},
-      {TMS340::CMOVCMPre32, TMS340::CMOVCMPre64}};
+  const bool Load = Name.equals_insensitive("CMOVMC");
+  constexpr unsigned Opcodes[2][2][2] = {
+      {{TMS340::CMOVCMPost32, TMS340::CMOVCMPost64},
+       {TMS340::CMOVCMPre32, TMS340::CMOVCMPre64}},
+      {{TMS340::CMOVMCPost32, TMS340::CMOVMCPost64},
+       {TMS340::CMOVMCPre32, TMS340::CMOVMCPre64}}};
   Operands.push_back(
-      std::make_unique<TMS340Operand>(Name, NameLoc, Opcodes[Pre][Wide]));
+      std::make_unique<TMS340Operand>(Name, NameLoc, Opcodes[Load][Pre][Wide]));
   appendCoprocessorImmediates(Operands, {Count, Command, ID});
   Operands.push_back(std::make_unique<TMS340Operand>(
       Pointer.Value, Pointer.Range.Start, Pointer.Range.End));
@@ -1442,7 +1445,7 @@ bool TMS340AsmParser::parseInstruction(ParseInstructionInfo &, StringRef Name,
     return parseCoprocessorWrite(Name, NameLoc, Operands);
   if (Name.equals_insensitive("CMOVCG"))
     return parseCoprocessorRead(Name, NameLoc, Operands);
-  if (Name.equals_insensitive("CMOVCM"))
+  if (Name.equals_insensitive("CMOVCM") || Name.equals_insensitive("CMOVMC"))
     return parseCoprocessorMemory(Name, NameLoc, Operands);
   if (Name.equals_insensitive("PIXT"))
     return parsePixelTransfer(Name, NameLoc, Operands);
