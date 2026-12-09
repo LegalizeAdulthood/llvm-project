@@ -245,6 +245,12 @@ def CPWrr : SameFileRR<0b1110011, "CPW", (outs GR32:$dst),
   let Uses = [B5, B6];
 }
 
+def CVXYLrr : SameFileRR<0b1110100, "CVXYL", (outs GR32:$dst),
+                         (ins GR32:$src)> {
+  let Uses = [B3, B4];
+  let hasSideEffects = 1; // Reads the pitch conversion and pixel size.
+}
+
 def RMOrr : SameFileRR<0b0111101, "RMO", (outs GR32:$dst), (ins GR32:$src)> {
   let Predicates = [HasTMS34020];
 }
@@ -501,6 +507,14 @@ def EXGPC : SystemRegisterInst<0x009, "EXGPC", (outs GR32:$reg),
 
 def REV : SystemRegisterInst<0x001, "REV", (outs GR32:$reg), (ins)> {
   let hasSideEffects = 0;
+}
+
+def CVDXYL : SystemRegisterInst<0x054, "CVDXYL", (outs GR32:$reg),
+                                (ins GR32:$oldReg)> {
+  let Predicates = [HasTMS34020];
+  let Constraints = "$oldReg = $reg";
+  // The offset comes from register 4 in the file selected by Rd.
+  let Uses = [A4, B3, B4];
 }
 
 def SETF : Instruction {

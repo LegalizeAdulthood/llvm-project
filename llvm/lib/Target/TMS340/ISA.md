@@ -1265,6 +1265,37 @@ form and TMS34010 rejection. See TMS34020 p. 13-55.
 
 [coordinate-clip]: ../../../test/MC/TMS340/coordinate-clip.s
 
+### Destination coordinate conversions
+
+`CVXYL Rs, Rd` converts the packed coordinate in Rs to a linear bit
+address in Rd using the destination pitch and the origin in B4.
+The two explicit registers share a file. TMS34020 `CVDXYL Rd`
+converts Rd in place and takes the origin from A4 or B4, matching
+the file of Rd. CVDXYL ties its destination to its input and
+conservatively records both possible offset registers as uses.
+
+Both forms read CONVDP and PSIZE. The instruction metadata also
+records the destination pitch register B3.
+
+| Form | Base word | TMS34010 page | TMS34020 page |
+| --- | --- | --- | --- |
+| [`CVXYL Rs, Rd`][td] | `0xe800` | 12-59 | 13-92 |
+| [`CVDXYL Rd`][td] | `0x0a80` | - | 13-87 |
+
+[CVXYL round trips][coordinate-convert] and
+[operand diagnostics][coordinate-convert-invalid] cover both CPUs.
+[CVDXYL round trips][coordinate-convert-destination] and
+[operand diagnostics][coordinate-convert-destination-invalid] cover
+TMS34020 and CPU gating. [TI manuals][guides]
+
+[coordinate-convert]: ../../../test/MC/TMS340/coordinate-convert.s
+[coordinate-convert-invalid]:
+  ../../../test/MC/TMS340/coordinate-convert-invalid.s
+[coordinate-convert-destination]:
+  ../../../test/MC/TMS340/coordinate-convert-destination.s
+[coordinate-convert-destination-invalid]:
+  ../../../test/MC/TMS340/coordinate-convert-destination-invalid.s
+
 [guides]: https://bitsavers.org/components/ti/TMS340xx/
 [td]: TMS340.td
 [round-trip]: ../../../test/MC/TMS340/movk.s
