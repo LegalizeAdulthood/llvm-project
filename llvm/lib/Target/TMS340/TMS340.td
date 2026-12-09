@@ -490,6 +490,22 @@ class PixelSearch<bits<16> Word, string Mnemonic>
 def FPIXEQ : PixelSearch<0x0abb, "FPIXEQ">;
 def FPIXNE : PixelSearch<0x0adb, "FPIXNE">;
 
+class PixelBlockWrite<bits<16> Word, string Assembly, list<Register> Inputs,
+                      list<Register> Changed>
+    : FixedSystemInst<Word, Assembly> {
+  let Uses = Inputs;
+  let Defs = Changed;
+  let mayLoad = 1;
+  let mayStore = 1;
+}
+
+// Common records include the scratch registers changed on TMS34010.
+def FILLL : PixelBlockWrite<0x0fc0, "FILL\tL", [B2, B3, B7, B9],
+                            [B2, B10, B11, B12, B13, B14]>;
+def FILLXY : PixelBlockWrite<0x0fe0, "FILL\tXY",
+                             [B2, B3, B4, B5, B6, B7, B9],
+                             [B2, B7, B10, B11, B12, B13, B14]>;
+
 class InterruptReturn<bits<16> Word, string Mnemonic>
     : FixedSystemInst<Word, Mnemonic> {
   let Uses = [SP];

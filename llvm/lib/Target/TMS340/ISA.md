@@ -1480,6 +1480,26 @@ B3/B4 supply the pitch and origin, and B5/B6 supply the window.
 [draw-advance]: ../../../test/MC/TMS340/draw-advance.s
 [draw-advance-invalid]: ../../../test/MC/TMS340/draw-advance-invalid.s
 
+### Array fills
+
+`FILL L` and `FILL XY` fill the array described by B2 (DADDR),
+B3 (DPTCH), and B7 (DYDX) using B9 (COLOR1). The mode is a
+literal keyword. XY addressing adds the origin and window
+registers B4-B6. The XY form can update B7 during window
+checking. Both records include the scratch registers clobbered
+on TMS34010.
+
+| Form | Word | TMS34010 page | TMS34020 page |
+| --- | --- | --- | --- |
+| [`FILL L`][td] | `0x0fc0` | 12-80 | 13-114 |
+| [`FILL XY`][td] | `0x0fe0` | 12-84 | 13-117 |
+
+[Round trips][block-fill] and [operand diagnostics][block-fill-invalid]
+cover both CPUs. [TI manuals][guides]
+
+[block-fill]: ../../../test/MC/TMS340/block-fill.s
+[block-fill-invalid]: ../../../test/MC/TMS340/block-fill-invalid.s
+
 [guides]: https://bitsavers.org/components/ti/TMS340xx/
 [td]: TMS340.td
 [round-trip]: ../../../test/MC/TMS340/movk.s

@@ -115,6 +115,8 @@ private:
   bool parseMove(StringRef Name, SMLoc NameLoc, OperandVector &Operands);
   bool parsePixelTransfer(StringRef Name, SMLoc NameLoc,
                           OperandVector &Operands);
+  bool parseGraphicsMode(StringRef &Mode);
+  bool parseFill(StringRef Name, SMLoc NameLoc, OperandVector &Operands);
   bool parseImmediateWidth(StringRef Name, SMLoc ImmLoc, int64_t &Imm,
                            unsigned LongOpcode, unsigned &Opcode);
   bool parseInstruction(ParseInstructionInfo &Info, StringRef Name,
@@ -887,6 +889,36 @@ bool TMS340AsmParser::parsePixelTransfer(StringRef Name, SMLoc NameLoc,
   return false;
 }
 
+bool TMS340AsmParser::parseGraphicsMode(StringRef &Mode) {
+  MCAsmParser &Parser = getParser();
+  const AsmToken &Token = Parser.getTok();
+  if (Token.isNot(AsmToken::Identifier))
+    return Error(Token.getLoc(), "expected a graphics address mode");
+  Mode = Token.getIdentifier();
+  Parser.Lex();
+  return false;
+}
+
+bool TMS340AsmParser::parseFill(StringRef Name, SMLoc NameLoc,
+                                OperandVector &Operands) {
+  MCAsmParser &Parser = getParser();
+  const SMLoc ModeLoc = Parser.getTok().getLoc();
+  StringRef Mode;
+  if (parseGraphicsMode(Mode))
+    return true;
+  const unsigned Opcode = StringSwitch<unsigned>(Mode)
+                              .CaseLower("L", TMS340::FILLL)
+                              .CaseLower("XY", TMS340::FILLXY)
+                              .Default(0);
+  if (!Opcode)
+    return Error(ModeLoc, "FILL mode must be L or XY");
+  if (Parser.parseEOL())
+    return true;
+
+  Operands.push_back(std::make_unique<TMS340Operand>(Name, NameLoc, Opcode));
+  return false;
+}
+
 bool TMS340AsmParser::parseImmediateWidth(StringRef Name, SMLoc ImmLoc,
                                           int64_t &Imm, unsigned LongOpcode,
                                           unsigned &Opcode) {
@@ -926,6 +958,8 @@ bool TMS340AsmParser::parseInstruction(ParseInstructionInfo &, StringRef Name,
     return parseMove(Name, NameLoc, Operands);
   if (Name.equals_insensitive("PIXT"))
     return parsePixelTransfer(Name, NameLoc, Operands);
+  if (Name.equals_insensitive("FILL"))
+    return parseFill(Name, NameLoc, Operands);
   if (Name.equals_insensitive("JUMP"))
     return parseControlRegister(Name, NameLoc, TMS340::JUMP, Operands);
   if (Name.equals_insensitive("CALL"))
