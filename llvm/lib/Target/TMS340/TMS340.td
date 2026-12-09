@@ -388,6 +388,25 @@ def DINT : FixedSystemInst<0x0360, "DINT">;
 def EINT : FixedSystemInst<0x0d60, "EINT">;
 def SETC : FixedSystemInst<0x0de0, "SETC">;
 
+class SystemRegisterInst<bits<11> Opcode, string Mnemonic, dag Outs, dag Ins>
+    : Instruction {
+  bits<16> Inst;
+  bits<5> reg;
+  let Namespace = "TMS340";
+  let Size = 2;
+  let OutOperandList = Outs;
+  let InOperandList = Ins;
+  let AsmString = Mnemonic#"\t$reg";
+  let mayLoad = 0;
+  let mayStore = 0;
+  let hasSideEffects = 1;
+  let Inst{15-5} = Opcode;
+  let Inst{4-0} = reg;
+}
+
+def GETST : SystemRegisterInst<0x00c, "GETST", (outs GR32:$reg), (ins)>;
+def PUTST : SystemRegisterInst<0x00d, "PUTST", (outs), (ins GR32:$reg)>;
+
 def SETF : Instruction {
   bits<16> Inst;
   bits<5> fieldSize;

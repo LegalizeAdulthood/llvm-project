@@ -846,6 +846,13 @@ bool TMS340AsmParser::parseInstruction(ParseInstructionInfo &, StringRef Name,
                                   .Default(0);
   if (LoopOpcode)
     return parseLoopJump(Name, NameLoc, LoopOpcode, Operands);
+  const unsigned SystemRegisterOpcode = StringSwitch<unsigned>(Name)
+                                            .CaseLower("GETST", TMS340::GETST)
+                                            .CaseLower("PUTST", TMS340::PUTST)
+                                            .Default(0);
+  if (SystemRegisterOpcode)
+    return parseControlRegister(Name, NameLoc, SystemRegisterOpcode, Operands);
+
   const unsigned NoOperandOpcode = StringSwitch<unsigned>(Name)
                                        .CaseLower("NOP", TMS340::NOP)
                                        .CaseLower("PUSHST", TMS340::PUSHST)

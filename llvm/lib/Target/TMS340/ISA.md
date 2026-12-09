@@ -1068,6 +1068,27 @@ and [reserved encodings][status-bit-control-reserved] cover both CPUs.
 [status-bit-control-reserved]:
   ../../../test/MC/TMS340/status-bit-control-reserved.txt
 
+### Status register transfers
+
+`GETST Rd` copies status into the destination register. `PUTST Rs`
+copies the source register into status. Both forms accept a general
+register in either file. The low five bits encode that register,
+including its file selector.
+
+| Form | Base word | TMS34010 page | TMS34020 page |
+| --- | --- | --- | --- |
+| [`GETST Rd`][td] | `0x0180` | 12-90 | 13-132 |
+| [`PUTST Rs`][td] | `0x01a0` | 12-229 | 13-216 |
+
+[Round trips and MC operands][status-register-transfer] and
+[diagnostics][status-register-transfer-invalid] cover both CPUs.
+[TI manuals][guides]
+
+[status-register-transfer]:
+  ../../../test/MC/TMS340/status-register-transfer.s
+[status-register-transfer-invalid]:
+  ../../../test/MC/TMS340/status-register-transfer-invalid.s
+
 [guides]: https://bitsavers.org/components/ti/TMS340xx/
 [td]: TMS340.td
 [round-trip]: ../../../test/MC/TMS340/movk.s
