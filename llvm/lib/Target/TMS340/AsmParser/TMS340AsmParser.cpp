@@ -849,6 +849,9 @@ bool TMS340AsmParser::parseInstruction(ParseInstructionInfo &, StringRef Name,
   const unsigned SystemRegisterOpcode = StringSwitch<unsigned>(Name)
                                             .CaseLower("GETST", TMS340::GETST)
                                             .CaseLower("PUTST", TMS340::PUTST)
+                                            .CaseLower("GETPC", TMS340::GETPC)
+                                            .CaseLower("EXGPC", TMS340::EXGPC)
+                                            .CaseLower("REV", TMS340::REV)
                                             .Default(0);
   if (SystemRegisterOpcode)
     return parseControlRegister(Name, NameLoc, SystemRegisterOpcode, Operands);

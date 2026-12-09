@@ -1089,6 +1089,28 @@ including its file selector.
 [status-register-transfer-invalid]:
   ../../../test/MC/TMS340/status-register-transfer-invalid.s
 
+### Program counter and revision register forms
+
+`GETPC Rd` reads the bit address of the next instruction. `EXGPC Rd`
+exchanges that address with the value in Rd and jumps to the
+word-aligned target. LLVM ties its register input to its definition.
+`REV Rd` writes the processor revision information into Rd. Each
+form uses the low five bits for the register and file.
+
+| Form | Base word | TMS34010 page | TMS34020 page |
+| --- | --- | --- | --- |
+| [`GETPC Rd`][td] | `0x0140` | 12-89 | 13-131 |
+| [`EXGPC Rd`][td] | `0x0120` | 12-79 | 13-112 |
+| [`REV Rd`][td] | `0x0020` | 12-233 | 13-221 |
+
+[Round trips and MC operands][processor-register] and
+[diagnostics][processor-register-invalid] cover both CPUs.
+[TI manuals][guides]
+
+[processor-register]: ../../../test/MC/TMS340/processor-register.s
+[processor-register-invalid]:
+  ../../../test/MC/TMS340/processor-register-invalid.s
+
 [guides]: https://bitsavers.org/components/ti/TMS340xx/
 [td]: TMS340.td
 [round-trip]: ../../../test/MC/TMS340/movk.s

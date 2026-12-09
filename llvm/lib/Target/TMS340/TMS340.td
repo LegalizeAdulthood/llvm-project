@@ -407,6 +407,21 @@ class SystemRegisterInst<bits<11> Opcode, string Mnemonic, dag Outs, dag Ins>
 def GETST : SystemRegisterInst<0x00c, "GETST", (outs GR32:$reg), (ins)>;
 def PUTST : SystemRegisterInst<0x00d, "PUTST", (outs), (ins GR32:$reg)>;
 
+def GETPC : SystemRegisterInst<0x00a, "GETPC", (outs GR32:$reg), (ins)>;
+
+def EXGPC : SystemRegisterInst<0x009, "EXGPC", (outs GR32:$reg),
+                               (ins GR32:$oldReg)> {
+  let Constraints = "$oldReg = $reg";
+  let isBranch = 1;
+  let isIndirectBranch = 1;
+  let isTerminator = 1;
+  let isBarrier = 1;
+}
+
+def REV : SystemRegisterInst<0x001, "REV", (outs GR32:$reg), (ins)> {
+  let hasSideEffects = 0;
+}
+
 def SETF : Instruction {
   bits<16> Inst;
   bits<5> fieldSize;
