@@ -9,6 +9,8 @@
 
 #include "MCTargetDesc/TMS340MCTargetDesc.h"
 #include "TargetInfo/TMS340TargetInfo.h"
+#include "llvm/ADT/APFloat.h"
+#include "llvm/ADT/APSInt.h"
 #include "llvm/ADT/DenseMap.h"
 #include "llvm/ADT/StringSwitch.h"
 #include "llvm/ADT/Twine.h"
@@ -168,6 +170,7 @@ private:
   void onEndOfFile() override;
   bool parseEquate(StringRef Name);
   bool parseTIIntegerData(unsigned Size, StringRef Label = {}, SMLoc Loc = {});
+  bool parseTIFloat(unsigned Size, StringRef Label = {}, SMLoc Loc = {});
   bool parseTIString(StringRef Label = {}, SMLoc Loc = {});
   MCSymbol *getNewTILabel(StringRef Name, SMLoc Loc);
   bool parseBSS();
@@ -1479,6 +1482,72 @@ bool TMS340AsmParser::parseTIIntegerData(unsigned Size, StringRef Label,
   });
 }
 
+static unsigned getTIFloatSize(StringRef Name) {
+  return StringSwitch<unsigned>(Name)
+      .Case(".float", 4)
+      .Case(".double", 8)
+      .Default(0);
+}
+
+bool TMS340AsmParser::parseTIFloat(unsigned Size, StringRef Label, SMLoc Loc) {
+  MCAsmParser &Parser = getParser();
+  MCStreamer &Out = Parser.getStreamer();
+  if (Parser.checkForValidSection())
+    return true;
+  if (!Label.empty()) {
+    MCSymbol *Sym = getNewTILabel(Label, Loc);
+    if (!Sym)
+      return true;
+    Out.emitLabel(Sym, Loc);
+  }
+
+  return Parser.parseMany([&]() {
+    const SMLoc OperandLoc = Parser.getTok().getLoc();
+    const bool Negative = parseOptionalToken(AsmToken::Minus);
+    if (!Negative)
+      parseOptionalToken(AsmToken::Plus);
+    if (Parser.getTok().isNot(AsmToken::Real) &&
+        Parser.getTok().isNot(AsmToken::Integer))
+      return Error(OperandLoc, "expected a TI floating-point literal");
+
+    APFloat Value(APFloat::IEEEquad());
+    const auto Rounding = APFloat::rmNearestTiesToEven;
+    auto Status =
+        Value.convertFromString(Parser.getTok().getString(), Rounding);
+    if (errorToBool(Status.takeError()))
+      return Error(OperandLoc, "invalid TI floating-point literal");
+    Parser.Lex();
+
+    if (Value.isZero() && !(*Status & APFloat::opUnderflow)) {
+      Out.emitIntValue(0, Size);
+      return false;
+    }
+
+    // TI represents the mantissa as an explicit binary fraction in [0.5, 1).
+    const unsigned FractionBits = Size == 4 ? 23 : 52;
+    const int Bias = Size == 4 ? 127 : 1023;
+    if (!Value.isFinite() || Value.isZero())
+      return Error(OperandLoc, "TI floating-point value is out of range");
+    int Exponent;
+    APFloat Fraction = frexp(Value, Exponent, Rounding);
+    APSInt EncodedFraction(FractionBits + 1, true);
+    bool Exact;
+    scalbn(Fraction, FractionBits, Rounding)
+        .convertToInteger(EncodedFraction, Rounding, &Exact);
+    uint64_t Mantissa = EncodedFraction.getZExtValue();
+    if (Mantissa == (uint64_t(1) << FractionBits)) {
+      Mantissa >>= 1;
+      ++Exponent;
+    }
+    if (Exponent + Bias <= 0 || Exponent + Bias > 2 * Bias)
+      return Error(OperandLoc, "TI floating-point value is out of range");
+    uint64_t Bits = (uint64_t(Negative) << (Size * 8 - 1)) |
+                    (uint64_t(Exponent + Bias) << FractionBits) | Mantissa;
+    Out.emitIntValue(Bits, Size);
+    return false;
+  });
+}
+
 bool TMS340AsmParser::parseTIString(StringRef Label, SMLoc Loc) {
   MCAsmParser &Parser = getParser();
   MCStreamer &Out = Parser.getStreamer();
@@ -1642,7 +1711,9 @@ ParseStatus TMS340AsmParser::parseLabeledDirective(StringRef Label, SMLoc Loc) {
   const bool IsUsect = Name.equals_insensitive(".usect");
   const unsigned IntegerSize = getTIIntegerSize(Name.lower());
   const bool IsString = Name.equals_insensitive(".string");
-  if (!IsUsect && !IntegerSize && !IsString && !Name.equals_insensitive(".set"))
+  const unsigned FloatSize = getTIFloatSize(Name.lower());
+  if (!IsUsect && !IntegerSize && !IsString && !FloatSize &&
+      !Name.equals_insensitive(".set"))
     return ParseStatus::NoMatch;
   if (HasColon)
     Parser.Lex();
@@ -1651,6 +1722,8 @@ ParseStatus TMS340AsmParser::parseLabeledDirective(StringRef Label, SMLoc Loc) {
     return parseTIIntegerData(IntegerSize, Label, Loc);
   if (IsString)
     return parseTIString(Label, Loc);
+  if (FloatSize)
+    return parseTIFloat(FloatSize, Label, Loc);
   return IsUsect ? parseUsect(Label, Loc) : parseEquate(Label);
 }
 
@@ -1703,6 +1776,8 @@ ParseStatus TMS340AsmParser::parseDirective(AsmToken DirectiveID) {
       return parseTIIntegerData(Size);
     if (Name.equals_insensitive(".string"))
       return parseTIString();
+    if (unsigned Size = getTIFloatSize(Name.lower()))
+      return parseTIFloat(Size);
   }
   if (getSTI().hasFeature(TMS340::FeatureTICOFF) &&
       DirectiveID.getIdentifier().equals_insensitive(".sect"))
