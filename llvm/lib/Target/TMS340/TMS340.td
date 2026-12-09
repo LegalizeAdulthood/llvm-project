@@ -393,11 +393,18 @@ class SubroutineCall<int Bytes, dag Ins, string Assembly> : Instruction {
   let hasSideEffects = 1;
 }
 
-def CALL : SubroutineCall<2, (ins GR32:$src), "CALL\t$src"> {
+class ABICall<int Bytes, dag Ins, string Assembly>
+    : SubroutineCall<Bytes, Ins, Assembly> {
+  let Uses = [SP, A14, Field1];
+  let Defs = [SP, A14, A8, ST, Field0];
+}
+
+def CALL : ABICall<2, (ins GR32:$src), "CALL\t$src"> {
   bits<16> Inst;
   bits<5> src;
   let Inst{15-5} = 0x049;
   let Inst{4-0} = src;
+  let Pattern = [(TMS340Call GR32:$src)];
 }
 
 def RETS : Instruction {
@@ -1277,13 +1284,11 @@ def BitAddress : Operand<i32> {
   let EncoderMethod = "encodeBitAddress";
 }
 
-def CALLA : SubroutineCall<6, (ins BitAddress:$target), "CALLA\t$target"> {
+def CALLA : ABICall<6, (ins BitAddress:$target), "CALLA\t$target"> {
   bits<48> Inst;
   bits<32> target;
   let Inst{15-0} = 0x0d5f;
   let Inst{47-16} = target;
-  let Uses = [SP, A14, Field1];
-  let Defs = [SP, A14, A8, ST, Field0];
   let Pattern = [(TMS340Call tglobaladdr:$target)];
 }
 

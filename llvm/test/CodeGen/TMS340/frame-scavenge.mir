@@ -1,0 +1,52 @@
+# RUN: llc -mtriple=tms340 -run-pass=prolog-epilog -verify-machineinstrs %s -o - | FileCheck %s
+
+# All allocatable registers are live at the wide frame store. Spill a
+# scratch register near A13 and restore it before the next use.
+# CHECK-LABEL: name: pressure
+# CHECK:      MOVErmo $a13, killed [[SCRATCH:\$a[0-9]+]], 0, 1
+# CHECK-NEXT: [[SCRATCH]] = MOVErr $a13
+# CHECK-NEXT: [[SCRATCH]] = ADDIL [[SCRATCH]], -40000
+# CHECK-NEXT: MOVErmo killed [[SCRATCH]], $a0, 0, 1
+# CHECK-NEXT: [[SCRATCH]] = MOVEmor $a13, 0, 1
+# CHECK:      bb.1:
+# CHECK:      $a14 = frame-destroy MOVEmor $sp, 64, 1
+# CHECK-NEXT: $a13, $sp = frame-destroy MOVEmpr $sp, 1
+# CHECK-NEXT: RETS 2
+# CHECK:      bb.2:
+# CHECK:      $a14 = frame-destroy MOVEmor $sp, 64, 1
+# CHECK-NEXT: $a13, $sp = frame-destroy MOVEmpr $sp, 1
+# CHECK-NEXT: RETS 2
+--- |
+  define void @pressure(i32 %arg) { ret void }
+...
+---
+name: pressure
+tracksRegLiveness: true
+fixedStack:
+  - { id: 0, offset: -5000, size: 4, alignment: 4 }
+body: |
+  bb.0:
+    successors: %bb.1, %bb.2
+    liveins: $a0, $a1, $a2, $a3, $a4, $a5, $a6, $a7, $a8, $a9, $a10, $a11, $a12
+    MOVErmo %fixed-stack.0, $a0, 0, 1, implicit-def $st, implicit $field1
+    MOVErmo $a14, $a0, 0, 1, implicit-def $st, implicit $field1
+    MOVErmo $a14, $a1, 0, 1, implicit-def $st, implicit $field1
+    MOVErmo $a14, $a2, 0, 1, implicit-def $st, implicit $field1
+    MOVErmo $a14, $a3, 0, 1, implicit-def $st, implicit $field1
+    MOVErmo $a14, $a4, 0, 1, implicit-def $st, implicit $field1
+    MOVErmo $a14, $a5, 0, 1, implicit-def $st, implicit $field1
+    MOVErmo $a14, $a6, 0, 1, implicit-def $st, implicit $field1
+    MOVErmo $a14, $a7, 0, 1, implicit-def $st, implicit $field1
+    MOVErmo $a14, $a8, 0, 1, implicit-def $st, implicit $field1
+    MOVErmo $a14, $a9, 0, 1, implicit-def $st, implicit $field1
+    MOVErmo $a14, $a10, 0, 1, implicit-def $st, implicit $field1
+    MOVErmo $a14, $a11, 0, 1, implicit-def $st, implicit $field1
+    MOVErmo $a14, $a12, 0, 1, implicit-def $st, implicit $field1
+    CmpWordBranch %bb.2, 10, $a0, 0, implicit-def $st
+
+  bb.1:
+    RETS 2, implicit-def $sp, implicit $sp
+
+  bb.2:
+    RETS 2, implicit-def $sp, implicit $sp
+...

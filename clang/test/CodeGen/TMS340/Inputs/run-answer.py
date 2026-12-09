@@ -58,7 +58,7 @@ def read_gspsim_state(dosbox, work, simulator, image, registers, addresses):
 
 
 def main(cpu, mc, answer, global_result=None, callee=None, narrow=False,
-         probe=None):
+         probe=None, layout_file=None):
     inputs = Path(__file__).resolve().parent
     tools = Path(os.environ["TMS340_TI_TOOLS"]).resolve()
     dosbox = Path(os.environ["TMS340_DOSBOX"]).resolve()
@@ -86,7 +86,8 @@ def main(cpu, mc, answer, global_result=None, callee=None, narrow=False,
                 check=True,
             )
         shutil.copyfile(tools / "gsplnk.exe", work / "gsplnk.exe")
-        shutil.copyfile(inputs / f"{layout}-layout.cmd", work / "layout.cmd")
+        shutil.copyfile(layout_file or inputs / f"{layout}-layout.cmd",
+                        work / "layout.cmd")
         objects = " ".join(f"{name}.obj" for _, name in sources)
         command = f"gsplnk {link_options} -o answer.out {objects} layout.cmd > link.log"
         (work / "run.bat").write_bytes(f"@echo off\r\n{command}\r\n".encode("ascii"))
@@ -147,4 +148,5 @@ if __name__ == "__main__":
     parser.add_argument("--callee", type=lambda name: Path(name).resolve())
     parser.add_argument("--narrow", action="store_true")
     parser.add_argument("--probe", type=lambda name: Path(name).resolve())
+    parser.add_argument("--layout-file", type=lambda name: Path(name).resolve())
     main(**vars(parser.parse_args()))

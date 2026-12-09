@@ -194,6 +194,14 @@ clarifies the shared family field-state convention.
   integers are sign- or zero-extended to a 32-bit slot and pointers
   occupy a 32-bit slot. A callee that needs FP saves the old FP and
   makes the incoming STK its FP. Locals use nonnegative bit offsets.
+- Direct calls use `CALLA`. Indirect calls use register `CALL` after
+  converting the IR pointer to a native bit address. Both forms use
+  the same argument slots, preserved registers, and return rules.
+- For static frames, A14 advances by the frame size in bits. Frame
+  accesses beyond a signed 16-bit displacement use a register for the
+  full native address. Large frames reserve a spill slot within reach
+  of A13 for temporary register scavenging. Dynamic program-stack
+  allocation is currently unsupported.
 - Integer and pointer results use A8. Ordinary calls preserve
   A0-A7 and A9-A13. If a call saved STK, the callee reloads it from
   the system stack before restoring registers and executes `RETS 2`.

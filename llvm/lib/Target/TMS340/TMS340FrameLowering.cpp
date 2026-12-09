@@ -13,10 +13,12 @@
 #include "llvm/ADT/STLExtras.h"
 #include "llvm/CodeGen/MachineFrameInfo.h"
 #include "llvm/CodeGen/MachineInstrBuilder.h"
+#include "llvm/CodeGen/RegisterScavenging.h"
 #include "llvm/CodeGen/TargetInstrInfo.h"
 #include "llvm/CodeGen/TargetSubtargetInfo.h"
 #include "llvm/IR/Function.h"
 #include "llvm/Support/ErrorHandling.h"
+#include "llvm/Support/MathExtras.h"
 #include <iterator>
 
 using namespace llvm;
@@ -96,11 +98,22 @@ bool TMS340FrameLowering::restoreCalleeSavedRegisters(
   return true;
 }
 
+void TMS340FrameLowering::processFunctionBeforeFrameFinalized(
+    MachineFunction &MF, RegScavenger *RS) const {
+  MachineFrameInfo &MFI = MF.getFrameInfo();
+  // Estimate includes incoming slots and register spills. Keep the emergency
+  // slot at the start of the local frame, within reach of A13.
+  if (MFI.estimateStackSize(MF) >= 4096)
+    RS->addScavengingFrameIndex(MFI.CreateSpillStackObject(4, Align(4)));
+}
+
 void TMS340FrameLowering::emitPrologue(MachineFunction &MF,
                                        MachineBasicBlock &MBB) const {
   const MachineFrameInfo &MFI = MF.getFrameInfo();
-  if (MFI.hasVarSizedObjects() || MFI.getMaxAlign() > Align(4) ||
-      MFI.getStackSize() > 4095)
+  if (MFI.hasVarSizedObjects())
+    reportFatalUsageError(
+        "TMS340 does not support dynamic program-stack allocation");
+  if (MFI.getMaxAlign() > Align(4) || MFI.getStackSize() > UINT32_MAX / 8)
     reportFatalUsageError("unsupported TMS340 program-stack layout");
   if (!hasFP(MF))
     return;
@@ -112,10 +125,13 @@ void TMS340FrameLowering::emitPrologue(MachineFunction &MF,
   BuildMI(MBB, Where, DebugLoc(), TII.get(TMS340::MOVErr), TMS340::A13)
       .addReg(TMS340::A14)
       .setMIFlag(MachineInstr::FrameSetup);
-  if (MFI.getStackSize())
-    BuildMI(MBB, Where, DebugLoc(), TII.get(TMS340::ADDIW), TMS340::A14)
+  uint64_t Bits = MFI.getStackSize() * 8;
+  if (Bits)
+    BuildMI(MBB, Where, DebugLoc(),
+            TII.get(Bits <= INT16_MAX ? TMS340::ADDIW : TMS340::ADDIL),
+            TMS340::A14)
         .addReg(TMS340::A14)
-        .addImm(MFI.getStackSize() * 8)
+        .addImm(static_cast<int32_t>(Bits))
         .setMIFlag(MachineInstr::FrameSetup);
 }
 

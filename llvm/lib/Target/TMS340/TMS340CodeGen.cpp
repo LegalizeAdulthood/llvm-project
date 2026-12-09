@@ -13,6 +13,7 @@
 #include "llvm/CodeGen/CodeGenTargetMachineImpl.h"
 #include "llvm/CodeGen/MachineFrameInfo.h"
 #include "llvm/CodeGen/MachineInstrBuilder.h"
+#include "llvm/CodeGen/RegisterScavenging.h"
 #include "llvm/CodeGen/SelectionDAGISel.h"
 #include "llvm/CodeGen/SelectionDAGNodes.h"
 #include "llvm/CodeGen/SelectionDAGTargetInfo.h"
@@ -67,6 +68,9 @@ public:
   const uint32_t *getCallPreservedMask(const MachineFunction &,
                                        CallingConv::ID) const override;
   BitVector getReservedRegs(const MachineFunction &) const override;
+  bool requiresRegisterScavenging(const MachineFunction &) const override {
+    return true;
+  }
   bool eliminateFrameIndex(MachineBasicBlock::iterator, int, unsigned,
                            RegScavenger *) const override;
   Register getFrameRegister(const MachineFunction &) const override {
@@ -248,27 +252,31 @@ BitVector TMS340RegisterInfo::getReservedRegs(const MachineFunction &) const {
   return Reserved;
 }
 
+static void materializeFrameAddress(MachineInstr &MI, Register Dst,
+                                    int64_t BitOffset) {
+  if (!isInt<32>(BitOffset) && !isUInt<32>(BitOffset))
+    reportFatalUsageError("TMS340 frame address exceeds 32 bits");
+  MachineBasicBlock &MBB = *MI.getParent();
+  const auto &TII = *MI.getMF()->getSubtarget().getInstrInfo();
+  BuildMI(MBB, MI, MI.getDebugLoc(), TII.get(TMS340::MOVErr), Dst)
+      .addReg(TMS340::A13);
+  if (BitOffset)
+    BuildMI(MBB, MI, MI.getDebugLoc(),
+            TII.get(isInt<16>(BitOffset) ? TMS340::ADDIW : TMS340::ADDIL), Dst)
+        .addReg(Dst)
+        .addImm(static_cast<int32_t>(BitOffset));
+}
+
 bool TMS340RegisterInfo::eliminateFrameIndex(MachineBasicBlock::iterator Where,
                                              int SPAdj, unsigned FIOperand,
-                                             RegScavenger *) const {
+                                             RegScavenger *RS) const {
   MachineInstr &MI = *Where;
   const MachineFrameInfo &MFI = MI.getMF()->getFrameInfo();
   if (SPAdj)
     reportFatalUsageError("unsupported TMS340 stack adjustment at frame index");
   if (MI.getOpcode() == TMS340::NativeFrameAddress) {
-    MachineBasicBlock &MBB = *MI.getParent();
-    Register Dst = MI.getOperand(0).getReg();
-    const auto &TII = *MI.getMF()->getSubtarget().getInstrInfo();
     int64_t Bits = MFI.getObjectOffset(MI.getOperand(FIOperand).getIndex()) * 8;
-    if (!isInt<32>(Bits))
-      reportFatalUsageError("TMS340 frame address exceeds 32 bits");
-    BuildMI(MBB, Where, MI.getDebugLoc(), TII.get(TMS340::MOVErr), Dst)
-        .addReg(TMS340::A13);
-    if (Bits)
-      BuildMI(MBB, Where, MI.getDebugLoc(),
-              TII.get(isInt<16>(Bits) ? TMS340::ADDIW : TMS340::ADDIL), Dst)
-          .addReg(Dst)
-          .addImm(Bits);
+    materializeFrameAddress(MI, MI.getOperand(0).getReg(), Bits);
     MI.eraseFromParent();
     return true;
   }
@@ -288,10 +296,19 @@ bool TMS340RegisterInfo::eliminateFrameIndex(MachineBasicBlock::iterator Where,
   MachineOperand &Base = MI.getOperand(FIOperand);
   MachineOperand &Disp = MI.getOperand(2);
   int64_t Offset = MFI.getObjectOffset(Base.getIndex()) * 8 + Disp.getImm();
-  if (!isInt<16>(Offset))
-    reportFatalUsageError("TMS340 program-stack displacement exceeds 16 bits");
-  Base.ChangeToRegister(TMS340::A13, false);
-  Disp.setImm(Offset);
+  if (isInt<16>(Offset)) {
+    Base.ChangeToRegister(TMS340::A13, false);
+    Disp.setImm(Offset);
+    return false;
+  }
+
+  assert(RS && "frame index elimination requires the TMS340 scavenger");
+  Register Addr =
+      RS->scavengeRegisterBackwards(TMS340::GR32RegClass, Where, false, SPAdj);
+  RS->setRegUsed(Addr);
+  materializeFrameAddress(MI, Addr, Offset);
+  Base.ChangeToRegister(Addr, false, false, true);
+  Disp.setImm(0);
   return false;
 }
 
@@ -498,6 +515,8 @@ TMS340TargetLowering::TMS340TargetLowering(const TargetMachine &TM,
   setOperationAction(ISD::BRCOND, MVT::Other, Expand);
   setOperationAction(ISD::BR_CC, MVT::i32, Custom);
   setOperationAction(ISD::ADDRSPACECAST, MVT::i32, Custom);
+  setOperationAction(ISD::DYNAMIC_STACKALLOC, MVT::i32, Custom);
+  setOperationAction({ISD::STACKSAVE, ISD::STACKRESTORE}, MVT::Other, Custom);
   setOperationAction(ISD::ROTL, MVT::i32, Legal);
   setOperationAction(ISD::ROTR, MVT::i32, Expand);
   setOperationAction(ISD::SELECT, MVT::i32, Expand);
@@ -576,6 +595,10 @@ static unsigned getJumpCondition(ISD::CondCode CC) {
 SDValue TMS340TargetLowering::LowerOperation(SDValue Op,
                                              SelectionDAG &DAG) const {
   SDLoc DL(Op);
+  if (Op.getOpcode() == ISD::DYNAMIC_STACKALLOC ||
+      Op.getOpcode() == ISD::STACKSAVE || Op.getOpcode() == ISD::STACKRESTORE)
+    reportFatalUsageError(
+        "TMS340 does not support dynamic program-stack allocation");
   if (Op.getOpcode() == ISD::ADDRSPACECAST) {
     const auto *Cast = cast<AddrSpaceCastSDNode>(Op.getNode());
     unsigned Src = Cast->getSrcAddressSpace();
@@ -725,10 +748,6 @@ TMS340TargetLowering::LowerCall(CallLoweringInfo &CLI,
     reportFatalUsageError("TMS340 code generation does not support musttail");
   CLI.IsTailCall = false;
 
-  const auto *Global = dyn_cast<GlobalAddressSDNode>(CLI.Callee);
-  if (!Global || Global->getOffset() || Global->getAddressSpace() ||
-      !isa<Function>(Global->getGlobal()))
-    reportFatalUsageError("TMS340 code generation supports only direct calls");
   if (CLI.Outs.size() != CLI.Args.size() ||
       !llvm::all_of(CLI.Args, [](const ArgListEntry &Arg) {
         return isStackScalar(Arg.Ty);
@@ -756,8 +775,13 @@ TMS340TargetLowering::LowerCall(CallLoweringInfo &CLI,
   }
 
   MF.getFrameInfo().setHasCalls(true);
-  SDValue Target =
-      DAG.getTargetGlobalAddress(Global->getGlobal(), DL, MVT::i32);
+  SDValue Target;
+  if (const auto *Global = dyn_cast<GlobalAddressSDNode>(CLI.Callee);
+      Global && !Global->getOffset() && !Global->getAddressSpace() &&
+      isa<Function>(Global->getGlobal()))
+    Target = DAG.getTargetGlobalAddress(Global->getGlobal(), DL, MVT::i32);
+  else
+    Target = rotatePointer(DAG, DL, CLI.Callee, 3);
   const auto *TRI = MF.getSubtarget().getRegisterInfo();
   SDValue Mask =
       DAG.getRegisterMask(TRI->getCallPreservedMask(MF, CLI.CallConv));
