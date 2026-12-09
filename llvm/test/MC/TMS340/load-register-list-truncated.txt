@@ -1,0 +1,8 @@
+; RUN: echo a0 09 | llvm-mc -triple=tms340 -mcpu=tms34010 -disassemble --hex 2>&1 | FileCheck %s
+; RUN: echo bf 09 78 | llvm-mc -triple=tms340 -mcpu=tms34010 -disassemble --hex 2>&1 | FileCheck %s
+; RUN: echo a0 09 | llvm-mc -triple=tms340 -mcpu=tms34020 -disassemble --hex 2>&1 | FileCheck %s
+; RUN: echo bf 09 78 | llvm-mc -triple=tms340 -mcpu=tms34020 -disassemble --hex 2>&1 | FileCheck %s
+
+; CHECK-NOT: MMFM
+; CHECK: warning: invalid instruction encoding
+; CHECK-NOT: {{MMFM|invalid instruction encoding}}

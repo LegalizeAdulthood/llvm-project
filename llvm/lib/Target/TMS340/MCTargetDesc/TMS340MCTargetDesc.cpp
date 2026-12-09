@@ -195,7 +195,8 @@ void TMS340InstPrinter::printRegisterList(const MCInst *MI, unsigned OpNo,
     return;
 
   const unsigned Pointer = MRI.getEncodingValue(MI->getOperand(0).getReg());
-  const uint16_t Registers = reverseBits(Mask);
+  const uint16_t Registers =
+      MI->getOpcode() == TMS340::MMTM ? reverseBits(Mask) : Mask;
   if (!Mask || (Registers & (1u << (Pointer & 0xf)))) {
     OS << ", " << Mask;
     return;

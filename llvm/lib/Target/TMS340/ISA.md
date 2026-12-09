@@ -983,6 +983,29 @@ and the TI Assembly Language Tools User's Guide p. 6-12.
 [store-register-list-truncated]:
   ../../../test/MC/TMS340/store-register-list-truncated.txt
 
+### `MMFM Rp, register list`
+
+The first word is `0x09a0 | Rp`, where bit 4 selects the register file.
+In the second word, bit `n` selects register `n`. The instruction loads
+the highest listed register first and increments Rp by 32 bits after
+each load. LLVM ties the input pointer to its updated definition.
+
+The syntax, bank selection, and raw-mask spelling match `MMTM`. The
+two instructions use opposite mask bit orders for the same named list.
+
+See TMS34010 pp. 12-109 and 12-110 and TMS34020 pp. 13-148 and 13-149.
+[TI manuals][guides]
+
+[Round trips and MC operands][load-register-list],
+[diagnostics][load-register-list-invalid], and
+[truncation checks][load-register-list-truncated] cover both CPUs.
+
+[load-register-list]: ../../../test/MC/TMS340/load-register-list.s
+[load-register-list-invalid]:
+  ../../../test/MC/TMS340/load-register-list-invalid.s
+[load-register-list-truncated]:
+  ../../../test/MC/TMS340/load-register-list-truncated.txt
+
 [guides]: https://bitsavers.org/components/ti/TMS340xx/
 [td]: TMS340.td
 [round-trip]: ../../../test/MC/TMS340/movk.s

@@ -217,6 +217,7 @@ static unsigned getInstructionSize(uint16_t Word) {
 
   switch (Word & 0xffe0) {
   case 0x0980: // MMTM
+  case 0x09a0: // MMFM
   case 0x09c0: // MOVIW
   case 0x0b00: // ADDIW
   case 0x0b40: // CMPIW

@@ -316,6 +316,11 @@ def MMTM : MultipleRegisters<0x04c, "MMTM"> {
   let mayStore = 1;
 }
 
+def MMFM : MultipleRegisters<0x04d, "MMFM"> {
+  let mayLoad = 1;
+  let mayStore = 0;
+}
+
 def SETF : Instruction {
   bits<16> Inst;
   bits<5> fieldSize;

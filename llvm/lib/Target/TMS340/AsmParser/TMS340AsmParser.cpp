@@ -543,7 +543,8 @@ bool TMS340AsmParser::parseRegisterTransfer(StringRef Name, SMLoc NameLoc,
     } else {
       if (parseRegisterList(Pointer, PointerRange, Mask))
         return true;
-      Mask = reverseBits(Mask);
+      if (Opcode == TMS340::MMTM)
+        Mask = reverseBits(Mask);
     }
   }
   SMLoc MaskEnd = Parser.getTok().getLoc();
@@ -807,6 +808,8 @@ bool TMS340AsmParser::parseInstruction(ParseInstructionInfo &, StringRef Name,
     return parseSubroutineReturn(Name, NameLoc, Operands);
   if (Name.equals_insensitive("MMTM"))
     return parseRegisterTransfer(Name, NameLoc, TMS340::MMTM, Operands);
+  if (Name.equals_insensitive("MMFM"))
+    return parseRegisterTransfer(Name, NameLoc, TMS340::MMFM, Operands);
   if (Name.starts_with_insensitive("JA"))
     return parseAbsoluteJump(Name, NameLoc, Operands);
   if (Name.starts_with_insensitive("JR"))
