@@ -112,6 +112,7 @@ private:
   bool parseSetField(StringRef Name, SMLoc NameLoc, OperandVector &Operands);
   bool parseFieldRegister(StringRef Name, SMLoc NameLoc, unsigned Opcode,
                           OperandVector &Operands);
+  bool parseSwapField(StringRef Name, SMLoc NameLoc, OperandVector &Operands);
   bool parseMove(StringRef Name, SMLoc NameLoc, OperandVector &Operands);
   bool parsePixelTransfer(StringRef Name, SMLoc NameLoc,
                           OperandVector &Operands);
@@ -729,6 +730,42 @@ bool TMS340AsmParser::parseFieldRegister(StringRef Name, SMLoc NameLoc,
   return false;
 }
 
+bool TMS340AsmParser::parseSwapField(StringRef Name, SMLoc NameLoc,
+                                     OperandVector &Operands) {
+  if (!getSTI().hasFeature(TMS340::FeatureTMS34020))
+    return Error(NameLoc, "instruction requires: TMS34020");
+
+  MCAsmParser &Parser = getParser();
+  if (!parseOptionalToken(AsmToken::Star))
+    return Error(Parser.getTok().getLoc(), "expected '*' before SWAPF source");
+
+  MCRegister Src, Dst;
+  SMRange SrcRange, DstRange;
+  if (parseRegister(Src, SrcRange.Start, SrcRange.End) || Parser.parseComma() ||
+      parseRegister(Dst, DstRange.Start, DstRange.End) ||
+      matchRegisterFiles(Src, SrcRange, Dst, DstRange))
+    return true;
+
+  if (parseOptionalToken(AsmToken::Comma)) {
+    const SMLoc FieldLoc = Parser.getTok().getLoc();
+    int64_t Field;
+    if (Parser.parseAbsoluteExpression(Field))
+      return true;
+    if (Field != 0)
+      return Error(FieldLoc, "SWAPF requires field selector 0");
+  }
+  if (Parser.parseEOL())
+    return true;
+
+  Operands.push_back(
+      std::make_unique<TMS340Operand>(Name, NameLoc, TMS340::SWAPF));
+  Operands.push_back(std::make_unique<TMS340Operand>(
+      MCOperand::createReg(Src), SrcRange.Start, SrcRange.End));
+  Operands.push_back(std::make_unique<TMS340Operand>(
+      MCOperand::createReg(Dst), DstRange.Start, DstRange.End));
+  return false;
+}
+
 bool TMS340AsmParser::parseMove(StringRef Name, SMLoc NameLoc,
                                 OperandVector &Operands) {
   MCAsmParser &Parser = getParser();
@@ -1128,6 +1165,8 @@ bool TMS340AsmParser::parseInstruction(ParseInstructionInfo &, StringRef Name,
                                        SMLoc NameLoc, OperandVector &Operands) {
   if (Name.equals_insensitive("MOVB") || Name.equals_insensitive("MOVE"))
     return parseMove(Name, NameLoc, Operands);
+  if (Name.equals_insensitive("SWAPF"))
+    return parseSwapField(Name, NameLoc, Operands);
   if (Name.equals_insensitive("PIXT"))
     return parsePixelTransfer(Name, NameLoc, Operands);
   if (Name.equals_insensitive("FILL"))

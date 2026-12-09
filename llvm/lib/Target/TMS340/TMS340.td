@@ -875,6 +875,13 @@ def DRAVrr : ArithRR<0b1111011, "DRAV"> {
   let mayStore = 1;
 }
 
+def SWAPF : ArithRR<0b0111111, "SWAPF"> {
+  let AsmString = "SWAPF\t*$src, $dst, 0";
+  let Predicates = [HasTMS34020];
+  let mayLoad = 1;
+  let mayStore = 1;
+}
+
 class SameFileRROffset<bits<7> Opcode, string Mnemonic, dag Outs, dag Ins>
     : SameFileRRBase<Opcode, Mnemonic, Outs, Ins, 4> {
   bits<32> Inst;

@@ -1705,6 +1705,25 @@ TMS34010 rejection. See TMS34020 p. 13-177. [TI manuals][guides]
 
 [memory-wait]: ../../../test/MC/TMS340/memory-wait.s
 
+### Atomic field exchange
+
+[`SWAPF *Rs, Rd, 0`][td] atomically exchanges Rd with the memory
+field at the bit address in Rs. It uses the size and extension of
+field 0. The operands share a register file, and Rd is tied to
+its input. The assembler accepts an omitted selector as shown in
+TI's examples. The printer emits the fixed selector explicitly.
+
+The opcode base is `0x7e00`. Hardware requires the field to fit
+within a 32-bit word. In 16-bit memory only bits in the first word
+are exchanged.
+
+[Round trips and CPU gating][swap-field] and
+[operand diagnostics][swap-field-invalid] cover this form.
+See TMS34020 pp. 13-247 to 13-248. [TI manuals][guides]
+
+[swap-field]: ../../../test/MC/TMS340/swap-field.s
+[swap-field-invalid]: ../../../test/MC/TMS340/swap-field-invalid.s
+
 [guides]: https://bitsavers.org/components/ti/TMS340xx/
 [td]: TMS340.td
 [round-trip]: ../../../test/MC/TMS340/movk.s
