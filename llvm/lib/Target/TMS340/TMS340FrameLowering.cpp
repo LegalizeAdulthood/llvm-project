@@ -150,7 +150,9 @@ void TMS340FrameLowering::emitEpilogue(MachineFunction &MF,
          std::prev(Where)->getFlag(MachineInstr::FrameDestroy))
     --Where;
   const Function &F = MF.getFunction();
-  if (F.isVarArg() || !F.arg_empty()) {
+  Type *RetTy = F.getReturnType();
+  unsigned ResultWords = RetTy->isDoubleTy() ? 2 : RetTy->isFloatTy();
+  if (ResultWords || F.isVarArg() || !F.arg_empty()) {
     // Before the CSR restores, SP points below the saves, return PC, and
     // saved incoming program-stack pointer, in that order.
     unsigned SavedSTKOffset = 32 * (MFI.getCalleeSavedInfo().size() + 1);
@@ -159,6 +161,14 @@ void TMS340FrameLowering::emitEpilogue(MachineFunction &MF,
         .addImm(SavedSTKOffset)
         .addImm(1)
         .setMIFlag(MachineInstr::FrameDestroy);
+    // Store the result below the restored STK, before restoring the CSRs.
+    for (unsigned I = 0; I != ResultWords; ++I)
+      BuildMI(MBB, Where, DebugLoc(), TII.get(TMS340::MOVErmo))
+          .addReg(TMS340::A14)
+          .addReg(I == 0 ? TMS340::A8 : TMS340::A9)
+          .addImm(-32 * static_cast<int>(ResultWords - I))
+          .addImm(1)
+          .setMIFlag(MachineInstr::FrameDestroy);
   } else if (MFI.getStackSize()) {
     BuildMI(MBB, Where, DebugLoc(), TII.get(TMS340::MOVErr), TMS340::A14)
         .addReg(TMS340::A13)

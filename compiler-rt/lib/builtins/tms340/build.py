@@ -2,7 +2,7 @@
 # See https://llvm.org/LICENSE.txt for license information.
 # SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
-"""Build and install the TMS340 integer builtins in a TI COFF archive."""
+"""Build and install the TMS340 builtins in a TI COFF archive."""
 
 import argparse
 import os
@@ -23,6 +23,14 @@ def build(clang, mc, tools, dosbox, sysroot):
         "ashldi3",
         "ashrdi3",
         "lshrdi3",
+        "addsf3", "subsf3", "mulsf3", "divsf3",
+        "adddf3", "subdf3", "muldf3", "divdf3",
+        "comparesf2", "comparedf2", "fp_mode",
+        "extendsfdf2", "truncdfsf2",
+        "fixsfsi", "fixdfsi", "fixunssfsi", "fixunsdfsi",
+        "fixsfdi", "fixdfdi", "fixunssfdi", "fixunsdfdi",
+        "floatsisf", "floatsidf", "floatunsisf", "floatunsidf",
+        "floatdisf", "floatdidf", "floatundisf", "floatundidf",
     )
     sysroot.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="tms340-builtins-", dir=sysroot) as tmp:
@@ -48,11 +56,14 @@ def build(clang, mc, tools, dosbox, sysroot):
             objects.append(obj)
 
         shutil.copyfile(tools / "gspar.exe", work / "gspar.exe")
-        command = f"gspar -r builtins.lib {' '.join(objects)} > ar.log"
+        commands = ["@echo off"]
+        for start in range(0, len(objects), 8):
+            batch = " ".join(objects[start:start + 8])
+            commands.extend((f"gspar -r builtins.lib {batch} >> ar.log",
+                             "if errorlevel 1 goto end"))
+        commands.extend(("echo ok > ar.ok", ":end"))
         (work / "run.bat").write_bytes(
-            (f"@echo off\r\n{command}\r\n"
-             "if errorlevel 1 goto end\r\necho ok > ar.ok\r\n:end\r\n")
-            .encode("ascii")
+            ("\r\n".join(commands) + "\r\n").encode("ascii")
         )
         config = work / "dosbox.conf"
         config.touch()

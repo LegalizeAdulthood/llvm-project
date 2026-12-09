@@ -55,6 +55,7 @@ unsigned TMS340TargetInfo::getMinGlobalAlign(uint64_t Size, bool) const {
 void TMS340TargetInfo::getTargetDefines(const LangOptions &,
                                         MacroBuilder &Builder) const {
   Builder.defineMacro("__TMS340__");
+  Builder.defineMacro("__SOFTFP__");
   Builder.defineMacro(IsTMS34020 ? "__TMS34020__" : "__TMS34010__");
 }
 

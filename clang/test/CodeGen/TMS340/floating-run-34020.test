@@ -1,0 +1,15 @@
+# REQUIRES: tms340-registered-target, tms340-mame
+
+# RUN: %python %S/../../../../compiler-rt/lib/builtins/tms340/build.py --clang %clang --llvm-mc llvm-mc --sysroot %t.sysroot
+
+# RUN: %clang --target=tms340-unknown-none -mcpu=tms34020 -ffreestanding -mllvm -verify-machineinstrs -O0 -S %S/floating.c -o %t.use.s
+# RUN: %clang --target=tms340-unknown-none -mcpu=tms34020 -ffreestanding -mllvm -verify-machineinstrs -O0 -S %S/Inputs/floating-callee.c -o %t.def.s
+# RUN: %python %S/Inputs/run-answer.py tms34020 llvm-mc %t.use.s 42 --callee %t.def.s --probe %S/Inputs/floating-probe.s --layout-file %S/Inputs/floating-layout.cmd --library %t.sysroot/lib/builtins.lib
+
+# RUN: %clang --target=tms340-unknown-none -mcpu=tms34020 -ffreestanding -mllvm -verify-machineinstrs -O2 -S %S/floating.c -o %t.use.s
+# RUN: %clang --target=tms340-unknown-none -mcpu=tms34020 -ffreestanding -mllvm -verify-machineinstrs -O2 -S %S/Inputs/floating-callee.c -o %t.def.s
+# RUN: %python %S/Inputs/run-answer.py tms34020 llvm-mc %t.use.s 42 --callee %t.def.s --probe %S/Inputs/floating-probe.s --layout-file %S/Inputs/floating-layout.cmd --library %t.sysroot/lib/builtins.lib
+
+# RUN: %clang --target=tms340-unknown-none -mcpu=tms34020 -ffreestanding -mllvm -verify-machineinstrs -Oz -S %S/floating.c -o %t.use.s
+# RUN: %clang --target=tms340-unknown-none -mcpu=tms34020 -ffreestanding -mllvm -verify-machineinstrs -Oz -S %S/Inputs/floating-callee.c -o %t.def.s
+# RUN: %python %S/Inputs/run-answer.py tms34020 llvm-mc %t.use.s 42 --callee %t.def.s --probe %S/Inputs/floating-probe.s --layout-file %S/Inputs/floating-layout.cmd --library %t.sysroot/lib/builtins.lib

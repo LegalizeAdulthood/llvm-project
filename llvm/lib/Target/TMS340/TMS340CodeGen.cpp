@@ -54,6 +54,8 @@ enum NodeType : unsigned {
   CALL_WIDE,
   SAVE_PROGRAM_SP,
   PUSH_ARGUMENT,
+  RESERVE_RESULT,
+  POP_RESULT,
   BR_CC,
   SELECT_CC,
 };
@@ -402,6 +404,19 @@ bool TMS340InstrInfo::expandPostRAPseudo(MachineInstr &MI) const {
         .addReg(TMS340::SP)
         .addImm(1);
     break;
+  case TMS340::ReserveResult:
+    BuildMI(MBB, Where, MI.getDebugLoc(), get(TMS340::ADDIW), TMS340::A14)
+        .addReg(TMS340::A14)
+        .add(MI.getOperand(0));
+    break;
+  case TMS340::PopResult:
+    for (int64_t I = MI.getOperand(0).getImm(); I != 0; --I)
+      BuildMI(MBB, Where, MI.getDebugLoc(), get(TMS340::MOVEmdr),
+              I == 1 ? TMS340::A8 : TMS340::A9)
+          .addReg(TMS340::A14, RegState::Define)
+          .addReg(TMS340::A14)
+          .addImm(1);
+    break;
   case TMS340::PushArgument:
     BuildMI(MBB, Where, MI.getDebugLoc(), get(TMS340::MOVErmp), TMS340::A14)
         .add(MI.getOperand(0))
@@ -710,9 +725,9 @@ MachineBasicBlock *TMS340TargetLowering::EmitInstrWithCustomInserter(
 }
 
 static unsigned stackArgWords(Type *Ty) {
-  if (Ty->isIntegerTy(64))
+  if (Ty->isIntegerTy(64) || Ty->isDoubleTy())
     return 2;
-  if (Ty->isPointerTy() ||
+  if (Ty->isPointerTy() || Ty->isFloatTy() ||
       (Ty->isIntegerTy() && Ty->getIntegerBitWidth() <= 32))
     return 1;
   return 0;
@@ -831,11 +846,13 @@ TMS340TargetLowering::LowerReturn(SDValue Chain, CallingConv::ID, bool,
                                   const SmallVectorImpl<SDValue> &OutVals,
                                   const SDLoc &DL, SelectionDAG &DAG) const {
   const Function &F = DAG.getMachineFunction().getFunction();
-  unsigned CleanupWords = F.arg_empty() && !F.isVarArg() ? 0 : 2;
+  Type *RetTy = F.getReturnType();
+  bool SavesSTK = F.isVarArg() || !F.arg_empty() || RetTy->isFloatTy() ||
+                  RetTy->isDoubleTy();
+  unsigned CleanupWords = SavesSTK ? 2 : 0;
   SDValue Cleanup = DAG.getTargetConstant(CleanupWords, DL, MVT::i32);
   if (Outs.empty())
     return DAG.getNode(TMS340ISD::RET, DL, MVT::Other, Chain, Cleanup);
-  Type *RetTy = F.getReturnType();
   if (Outs.size() != stackArgWords(RetTy) ||
       !llvm::all_of(
           Outs, [](const ISD::OutputArg &Arg) { return Arg.VT == MVT::i32; }))
@@ -918,14 +935,27 @@ TMS340TargetLowering::LowerCall(CallLoweringInfo &CLI,
     reportFatalUsageError(
         "TMS340 code generation requires scalar or void returns");
 
+  const auto *External = dyn_cast<ExternalSymbolSDNode>(CLI.Callee);
+  // Wide-multiply expansion can pass the two i64 operands as four
+  // already legalized i32 halves. Keep each little-endian pair together.
+  bool PreSplitMul = CLI.IsPostTypeLegalization && External &&
+                     CLI.Args.size() == 4 &&
+                     StringRef(External->getSymbol()) == "__muldi3";
+  unsigned ArgStride = PreSplitMul ? 2 : 1;
+  Type *OriginalRet = CLI.OrigRetTy;
+  unsigned ResultWords =
+      OriginalRet->isDoubleTy() ? 2 : OriginalRet->isFloatTy();
   SDValue Chain = DAG.getCALLSEQ_START(CLI.Chain, 0, 0, DL);
-  if (CLI.IsVarArg || !CLI.OutVals.empty()) {
+  if (ResultWords)
+    Chain = DAG.getNode(TMS340ISD::RESERVE_RESULT, DL, MVT::Other, Chain,
+                        DAG.getTargetConstant(32 * ResultWords, DL, MVT::i32));
+  if (ResultWords || CLI.IsVarArg || !CLI.OutVals.empty()) {
     Chain = DAG.getNode(TMS340ISD::SAVE_PROGRAM_SP, DL, MVT::Other, Chain);
     SDValue ResultDest;
     unsigned FirstWord = NumWords;
-    for (unsigned I = CLI.Args.size(); I != 0; --I) {
+    for (unsigned I = CLI.Args.size(); I != 0; I -= ArgStride) {
       Type *Ty = CLI.Args[I - 1].Ty;
-      unsigned Words = stackArgWords(Ty);
+      unsigned Words = PreSplitMul ? 2 : stackArgWords(Ty);
       FirstWord -= Words;
       const ISD::ArgFlagsTy &Flags = CLI.Outs[FirstWord].Flags;
       SDValue Arg = CLI.OutVals[FirstWord];
@@ -934,9 +964,9 @@ TMS340TargetLowering::LowerCall(CallLoweringInfo &CLI,
         continue;
       }
       if (CLI.IsVarArg && I > CLI.NumFixedArgs &&
-          (Words != 1 || Flags.isByVal()))
+          ((Words != 1 && !Ty->isDoubleTy()) || Flags.isByVal()))
         reportFatalUsageError(
-            "TMS340 variadic arguments require 32-bit scalars");
+            "TMS340 variadic arguments require 32-bit scalars or doubles");
       if (Flags.isByVal()) {
         Chain = pushByValArgument(DAG, DL, Chain, Arg, Flags);
         continue;
@@ -959,11 +989,11 @@ TMS340TargetLowering::LowerCall(CallLoweringInfo &CLI,
       Global && !Global->getOffset() && !Global->getAddressSpace() &&
       isa<Function>(Global->getGlobal()))
     Target = DAG.getTargetGlobalAddress(Global->getGlobal(), DL, MVT::i32);
-  else if (const auto *Symbol = dyn_cast<ExternalSymbolSDNode>(CLI.Callee))
-    Target = DAG.getTargetExternalSymbol(Symbol->getSymbol(), MVT::i32);
+  else if (External)
+    Target = DAG.getTargetExternalSymbol(External->getSymbol(), MVT::i32);
   else
     Target = rotatePointer(DAG, DL, CLI.Callee, 3);
-  bool Wide = CLI.RetTy->isIntegerTy(64);
+  bool Wide = OriginalRet->isIntegerTy(64);
   const auto *TRI = MF.getSubtarget().getRegisterInfo();
   SDValue Mask =
       DAG.getRegisterMask(Wide ? CSR_TMS340Wide_RegMask
@@ -971,6 +1001,10 @@ TMS340TargetLowering::LowerCall(CallLoweringInfo &CLI,
   Chain =
       DAG.getNode(Wide ? TMS340ISD::CALL_WIDE : TMS340ISD::CALL, DL,
                   DAG.getVTList(MVT::Other, MVT::Glue), Chain, Target, Mask);
+  if (ResultWords)
+    Chain = DAG.getNode(
+        TMS340ISD::POP_RESULT, DL, DAG.getVTList(MVT::Other, MVT::Glue), Chain,
+        DAG.getTargetConstant(ResultWords, DL, MVT::i32), Chain.getValue(1));
   Chain = DAG.getCALLSEQ_END(Chain, 0, 0, Chain.getValue(1), DL);
   SDValue Glue = Chain.getValue(1);
   for (auto [Index, In] : llvm::enumerate(CLI.Ins)) {
@@ -997,6 +1031,10 @@ const char *TMS340TargetLowering::getTargetNodeName(unsigned Opcode) const {
     return "TMS340ISD::SAVE_PROGRAM_SP";
   case TMS340ISD::PUSH_ARGUMENT:
     return "TMS340ISD::PUSH_ARGUMENT";
+  case TMS340ISD::RESERVE_RESULT:
+    return "TMS340ISD::RESERVE_RESULT";
+  case TMS340ISD::POP_RESULT:
+    return "TMS340ISD::POP_RESULT";
   case TMS340ISD::BR_CC:
     return "TMS340ISD::BR_CC";
   case TMS340ISD::SELECT_CC:

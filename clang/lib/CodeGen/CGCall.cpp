@@ -7056,16 +7056,18 @@ RValue CodeGenFunction::EmitVAArg(VAArgExpr *VE, Address &VAListAddr,
   if (VE->isZOSABI())
     return CGM.getABIInfo().EmitZOSVAArg(*this, VAListAddr, Ty, Slot);
   if (CGM.getTriple().getArch() == llvm::Triple::tms340) {
-    if ((!Ty->isIntegerType() && !Ty->isPointerType()) ||
-        getContext().getTypeSize(Ty) > 32) {
+    uint64_t Size = getContext().getTypeSize(Ty);
+    bool IsDouble = Ty->isRealFloatingType() && Size == 64;
+    if (!IsDouble &&
+        ((!Ty->isIntegerType() && !Ty->isPointerType()) || Size > 32)) {
       ErrorUnsupported(VE, "TMS340 va_arg type");
       return GetUndefRValue(Ty);
     }
-    // The list stores a native bit address. Retreat one 32-bit stack slot
+    // The list stores a native bit address. Retreat past the whole slot
     // before loading the next promoted scalar.
     Address Cursor = VAListAddr.withElementType(Int32Ty);
-    llvm::Value *Next =
-        Builder.CreateSub(Builder.CreateLoad(Cursor), Builder.getInt32(32));
+    llvm::Value *Next = Builder.CreateSub(Builder.CreateLoad(Cursor),
+                                          Builder.getInt32(IsDouble ? 64 : 32));
     Builder.CreateStore(Next, Cursor);
     llvm::Value *Ptr = emitTMS340BytePointer(Builder, Next, VoidPtrTy);
     Address Arg(Ptr, ConvertTypeForMem(Ty), CharUnits::fromQuantity(4));

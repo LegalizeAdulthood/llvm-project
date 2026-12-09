@@ -5550,7 +5550,16 @@ def isTMS340 : RuntimeLibcallAvailability<
 
 def TMS340CompilerRt : LibcallLibrary<"compiler-rt",
   (add __muldi3, __divdi3, __udivdi3, __moddi3, __umoddi3,
-       __ashldi3, __ashrdi3, __lshrdi3),
+       __ashldi3, __ashrdi3, __lshrdi3,
+       __addsf3, __subsf3, __mulsf3, __divsf3,
+       __adddf3, __subdf3, __muldf3, __divdf3,
+       __extendsfdf2, __truncdfsf2,
+       __fixsfsi, __fixdfsi, __fixunssfsi, __fixunsdfsi,
+       __fixsfdi, __fixdfdi, __fixunssfdi, __fixunsdfdi,
+       __floatsisf, __floatsidf, __floatunsisf, __floatunsidf,
+       __floatdisf, __floatdidf, __floatundisf, __floatundidf,
+       __eqsf2, __nesf2, __ltsf2, __lesf2, __gtsf2, __gesf2, __unordsf2,
+       __eqdf2, __nedf2, __ltdf2, __ledf2, __gtdf2, __gedf2, __unorddf2),
   isTMS340>;
 
 def TMS340SystemLibrary : SystemRuntimeLibrary<isTMS340, ["compiler-rt"]>;

@@ -100,6 +100,13 @@ def TMS340PushArgument : SDNode<"TMS340ISD::PUSH_ARGUMENT",
                                SDTypeProfile<0, 1, [SDTCisVT<0, i32>]>,
                                [SDNPHasChain, SDNPMayStore]>;
 
+def TMS340ReserveResult : SDNode<"TMS340ISD::RESERVE_RESULT",
+                                SDTypeProfile<0, 1, [SDTCisVT<0, i32>]>,
+                                [SDNPHasChain]>;
+def TMS340PopResult : SDNode<"TMS340ISD::POP_RESULT",
+                            SDTypeProfile<0, 1, [SDTCisVT<0, i32>]>,
+                            [SDNPHasChain, SDNPInGlue, SDNPOutGlue, SDNPMayLoad]>;
+
 let Namespace = "TMS340", isPseudo = 1, isCodeGenOnly = 1, Size = 2,
     OutOperandList = (outs), mayStore = 1, mayLoad = 0, hasSideEffects = 1 in {
   def SaveProgramSP : Instruction {
@@ -114,6 +121,27 @@ let Namespace = "TMS340", isPseudo = 1, isCodeGenOnly = 1, Size = 2,
     let Uses = [A14, Field1];
     let Defs = [A14];
     let Pattern = [(TMS340PushArgument GR32:$value)];
+  }
+}
+
+let Namespace = "TMS340", isPseudo = 1, isCodeGenOnly = 1,
+    Uses = [A14], Defs = [A14, ST], hasSideEffects = 1, mayStore = 0 in {
+  def ReserveResult : Instruction {
+    let Size = 4;
+    let OutOperandList = (outs);
+    let InOperandList = (ins i32imm:$bits);
+    let mayLoad = 0;
+    let Pattern = [(TMS340ReserveResult timm:$bits)];
+  }
+
+  def PopResult : Instruction {
+    let Size = 4;
+    let OutOperandList = (outs);
+    let InOperandList = (ins i32imm:$words);
+    let Uses = [A14, Field1];
+    let Defs = [A14, A8, A9, ST];
+    let mayLoad = 1;
+    let Pattern = [(TMS340PopResult timm:$words)];
   }
 }
 

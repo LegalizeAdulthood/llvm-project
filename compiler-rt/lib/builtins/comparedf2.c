@@ -67,9 +67,9 @@ COMPILER_RT_ALIAS(__unorddf2, __aeabi_dcmpun)
 #endif
 #endif
 
-#if (defined(_WIN32) && !defined(__MINGW32__)) || defined(__SPIRV__)
-// The alias mechanism doesn't work on Windows (except for MinGW) or SPIR-V, so
-// emit wrapper functions.
+#if (defined(_WIN32) && !defined(__MINGW32__)) || defined(__SPIRV__) ||        \
+    defined(__TMS340__)
+// Define comparison entry points on targets without function aliases.
 int __eqdf2(fp_t a, fp_t b) { return __ledf2(a, b); }
 int __ltdf2(fp_t a, fp_t b) { return __ledf2(a, b); }
 int __nedf2(fp_t a, fp_t b) { return __ledf2(a, b); }

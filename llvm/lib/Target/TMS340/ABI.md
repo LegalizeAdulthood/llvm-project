@@ -268,16 +268,21 @@ object. A zero pointer requests only the quotient.
   integers and pointers, `va_arg` retreats 32 bits before loading.
   `va_copy` copies the cursor, and `va_end` needs no cleanup.
   See SPVU005A section 6.1.6 and the 5.01 header.
-- The family convention uses 64 bits for a variadic double and
-  promotes floats to double. Variadic floating-point values and
+- Software arithmetic uses IEEE binary32 for `float` and binary64
+  for `double` and `long double`. The current runtime rounds to nearest
+  with ties to even. It represents signed zero, infinities, NaNs, and
+  subnormals. Floating-to-integer casts truncate toward zero for
+  representable values.
+- A named float uses one 32-bit slot. Double occupies two words with
+  the low word first. Default promotions pass a variadic float as a
+  double, which `va_arg` reads by stepping back 64 bits. Variadic
   records await their ABI lowering.
-- Reserve a caller-owned 32-bit slot for a float result and a
-  64-bit slot for a double result. The ordinary callee writes the
-  reserved slot and restores the post-reservation program stack
-  pointer. SPVU005A sections 5.3 and 5.7 describe the older
-  double-argument convention. The family compiler uses a 32-bit
-  slot for a named, prototyped float. Use default promotions for
-  variadic or unprototyped calls.
+- Before saving STK, reserve a caller-owned 32-bit slot for a float
+  result or a 64-bit slot for a double result. The callee stores the
+  result below the saved STK and returns with `RETS 2`, even with
+  zero declared arguments. The caller pops the result from the
+  program stack. TI GSPCL 5.01 in software IEEE mode (`-mf`) uses this
+  convention on both CPUs. See SPVU005A sections 5.3 and 5.7.
 
 ## Interrupts and runtime
 
@@ -301,14 +306,10 @@ object. A zero pointer requests only the quotient.
   table supplied by TI GSPLNK `-c`. Byte and halfword globals use
   16-bit alignment, and a nonzero initializer occupies one word in
   the table. For a byte the high eight bits of this word are padding.
-- Ordinary library routines use the public call convention. TI
-  floating expression helpers use their own stack protocol. They
-  consume operands and leave results on the program stack, with
-  comparisons returning in A8 and status. See SPVU005A sections
-  5.7.2-5.7.4. TI 5.01 ships multiple float formats and libraries.
-  Use the software IEEE variant (`-mf`) as the project's later
-  floating baseline. Prove each runtime helper interface before
-  selecting it and keep coprocessor-specific modes explicit.
+- The compiler-rt archive uses the public call convention for
+  software arithmetic, comparisons, and conversions. TI's expression
+  helpers use their own stack protocol with comparisons returning in
+  A8 and status, as described in SPVU005A sections 5.7.2-5.7.4.
 
 ## Reproducing the probes
 
