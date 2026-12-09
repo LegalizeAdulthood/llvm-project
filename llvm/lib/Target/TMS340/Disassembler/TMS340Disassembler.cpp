@@ -194,7 +194,7 @@ static unsigned getInstructionSize(uint16_t Word, const MCSubtargetInfo &STI) {
     // Long coprocessor commands and transfers
     if (Word == 0x0600 || (Word & 0xffe0) == 0x0620 ||
         (Word & 0xffc0) == 0x0640 || (Word & 0xffc0) == 0x0680 ||
-        (Word & 0xffe0) == 0x06c0 || (Word & 0xffe0) == 0x0820)
+        (Word & 0xffc0) == 0x06c0 || (Word & 0xffe0) == 0x0820)
       return 6;
     if ((Word & 0xff80) == 0xd800) // CEXECS
       return 4;

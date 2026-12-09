@@ -757,6 +757,21 @@ def CMOVMCPost64 : MemoryToCoprocessor<0x034, "*$ptr+", 1>;
 def CMOVMCPre32 : MemoryToCoprocessor<0x041, "-*$ptr", 0>;
 def CMOVMCPre64 : MemoryToCoprocessor<0x041, "-*$ptr", 1>;
 
+def CMOVMCReg : CoprocessorCommandInst<
+    "CMOVMC\t*$ptr+, $count, $size, $command, $id", (outs GR32:$ptr),
+    (ins GR32:$oldPtr, GR32:$count, i32imm:$size, i32imm:$command, i32imm:$id)> {
+  bits<5> ptr;
+  bits<5> count;
+  bit size;
+  let Constraints = "$oldPtr = $ptr";
+  let Inst{15-5} = 0x037;
+  let Inst{4-0} = count;
+  let Inst{23} = size;
+  let Inst{22-21} = 0;
+  let Inst{20-16} = ptr;
+  let mayLoad = 1;
+}
+
 class InterruptReturn<bits<16> Word, string Mnemonic>
     : FixedSystemInst<Word, Mnemonic> {
   let Uses = [SP];

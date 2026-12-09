@@ -1856,6 +1856,26 @@ both forms. See TMS34020 pp. 13-71 and 13-74. [TI manuals][guides]
 [memory-to-coprocessor-invalid]:
   ../../../test/MC/TMS340/memory-to-coprocessor-invalid.s
 
+### Register-count memory-to-coprocessor transfers
+
+[`CMOVMC *Rs+, Rd, size, command [, ID]`][td] reads the
+transfer count from Rd and updates Rs after each 32-bit
+word. A zero count represents 32 words. For size 1 the
+count register supplies twice the number of 64-bit values.
+
+The first word is `0x06e0` with Rd in bits 4-0. In the
+second word, bit 7 is size and bits 4-0 hold Rs. Their bank
+bits are independent.
+
+[Round trips and CPU gating][memory-to-coprocessor-reg] and
+[operand diagnostics][memory-to-coprocessor-reg-invalid]
+cover this form. See TMS34020 pp. 13-78--13-79. [TI manuals][guides]
+
+[memory-to-coprocessor-reg]:
+  ../../../test/MC/TMS340/memory-to-coprocessor-reg.s
+[memory-to-coprocessor-reg-invalid]:
+  ../../../test/MC/TMS340/memory-to-coprocessor-reg-invalid.s
+
 [guides]: https://bitsavers.org/components/ti/TMS340xx/
 [td]: TMS340.td
 [round-trip]: ../../../test/MC/TMS340/movk.s

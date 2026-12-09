@@ -1341,20 +1341,31 @@ bool TMS340AsmParser::parseCoprocessorMemory(StringRef Name, SMLoc NameLoc,
   if (Pointer.Update == AddressUpdate::None)
     return Error(PointerLoc, "expected postincrement or predecrement address");
 
+  const bool Load = Name.equals_insensitive("CMOVMC");
+  const bool Pre = Pointer.Update == AddressUpdate::PreDecrement;
   CoprocessorOperand Count, Size, Command, ID;
+  MCRegister CountReg;
+  SMRange CountRange;
   if (Parser.parseComma())
     return true;
   const SMLoc CountLoc = Parser.getTok().getLoc();
-  if (Parser.parseAbsoluteExpression(Count.Value))
-    return true;
-  Count.Range = {CountLoc, Parser.getTok().getLoc()};
+  const bool HasCountReg =
+      Load &&
+      tryParseRegister(CountReg, CountRange.Start, CountRange.End).isSuccess();
+  if (HasCountReg && Pre)
+    return Error(CountLoc, "register count requires postincrement addressing");
+  if (!HasCountReg) {
+    if (Parser.parseAbsoluteExpression(Count.Value))
+      return true;
+    Count.Range = {CountLoc, Parser.getTok().getLoc()};
+  }
   if (Parser.parseComma() ||
       parseCoprocessorImmediate("coprocessor size", 1, Size))
     return true;
 
   const bool Wide = Size.Value == 1;
   const unsigned Limit = Wide ? 16 : 32;
-  if (Count.Value < 1 || Count.Value > Limit)
+  if (!HasCountReg && (Count.Value < 1 || Count.Value > Limit))
     return Error(CountLoc,
                  Twine("coprocessor transfer count must be between 1 and ") +
                      Twine(Limit));
@@ -1362,16 +1373,21 @@ bool TMS340AsmParser::parseCoprocessorMemory(StringRef Name, SMLoc NameLoc,
       Parser.parseEOL())
     return true;
 
-  const bool Pre = Pointer.Update == AddressUpdate::PreDecrement;
-  const bool Load = Name.equals_insensitive("CMOVMC");
   constexpr unsigned Opcodes[2][2][2] = {
       {{TMS340::CMOVCMPost32, TMS340::CMOVCMPost64},
        {TMS340::CMOVCMPre32, TMS340::CMOVCMPre64}},
       {{TMS340::CMOVMCPost32, TMS340::CMOVMCPost64},
        {TMS340::CMOVMCPre32, TMS340::CMOVMCPre64}}};
-  Operands.push_back(
-      std::make_unique<TMS340Operand>(Name, NameLoc, Opcodes[Load][Pre][Wide]));
-  appendCoprocessorImmediates(Operands, {Count, Command, ID});
+  const unsigned Opcode =
+      HasCountReg ? TMS340::CMOVMCReg : Opcodes[Load][Pre][Wide];
+  Operands.push_back(std::make_unique<TMS340Operand>(Name, NameLoc, Opcode));
+  if (HasCountReg) {
+    Operands.push_back(std::make_unique<TMS340Operand>(
+        MCOperand::createReg(CountReg), CountRange.Start, CountRange.End));
+    appendCoprocessorImmediates(Operands, {Size, Command, ID});
+  } else {
+    appendCoprocessorImmediates(Operands, {Count, Command, ID});
+  }
   Operands.push_back(std::make_unique<TMS340Operand>(
       Pointer.Value, Pointer.Range.Start, Pointer.Range.End));
   return false;
