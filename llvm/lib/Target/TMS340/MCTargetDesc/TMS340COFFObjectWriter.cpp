@@ -37,6 +37,7 @@ constexpr uint32_t RelocationSize = 10;
 constexpr uint16_t RelWord = 0x0010;
 constexpr uint16_t RelLong = 0x0011;
 constexpr uint16_t OnesComplementLong = 0x0018;
+constexpr uint16_t RelativeWord = 0x0019;
 constexpr uint16_t InternalRelocation = 0xffff;
 constexpr uint8_t ExternalSymbol = 2;
 constexpr uint8_t StaticSymbol = 3;
@@ -111,6 +112,10 @@ void TMS340COFFObjectWriter::recordRelocation(const MCFragment &F,
   case TMS340::fixup_tms340_complement32:
     Type = OnesComplementLong;
     break;
+  case TMS340::fixup_tms340_rel16:
+  case TMS340::fixup_tms340_rel16_relax:
+    Type = RelativeWord;
+    break;
   default:
     Asm->reportError(Fixup.getLoc(), "TI COFF relocation is unsupported");
     return;
@@ -132,12 +137,30 @@ void TMS340COFFObjectWriter::recordRelocation(const MCFragment &F,
   FixedValue = Target.getConstant();
   if (Symbol->isInSection())
     FixedValue += Asm->getSymbolOffset(*Symbol) * 8;
-  const unsigned Width = Type == RelWord ? 16 : 32;
-  if (!isUIntN(Width, FixedValue) &&
-      !isIntN(Width, static_cast<int64_t>(FixedValue))) {
-    Asm->reportError(Fixup.getLoc(),
-                     "TI COFF relocation addend is out of range");
-    return;
+  if (Type == RelativeWord) {
+    // The linker adjusts this displacement by the relative movement of
+    // the sections. PC' points just past the relocated word.
+    FixedValue -= (Offset + 2) * 8;
+    const int64_t Bits = static_cast<int64_t>(FixedValue);
+    if (Bits % 16) {
+      Asm->reportError(Fixup.getLoc(),
+                       "branch target must be aligned to 16 bits");
+      return;
+    }
+    if (!isInt<16>(Bits / 16)) {
+      Asm->reportError(
+          Fixup.getLoc(),
+          "relative jump displacement does not fit signed 16 bits");
+      return;
+    }
+  } else {
+    const unsigned Width = Type == RelWord ? 16 : 32;
+    if (!isUIntN(Width, FixedValue) &&
+        !isIntN(Width, static_cast<int64_t>(FixedValue))) {
+      Asm->reportError(Fixup.getLoc(),
+                       "TI COFF relocation addend is out of range");
+      return;
+    }
   }
   Relocations[Section].push_back(
       {Symbol, Fixup.getLoc(), static_cast<uint32_t>(Offset * 8), Type, 0});

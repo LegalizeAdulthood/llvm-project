@@ -485,6 +485,13 @@ void TMS340AsmBackend::applyFixup(const MCFragment &F, const MCFixup &Fixup,
                                   const MCValue &Target, uint8_t *Data,
                                   uint64_t Value, bool IsResolved) {
   if (isRelativeBranchFixup(Fixup.getKind())) {
+    const auto Kind = Fixup.getKind();
+    if (UseTICOFF && !IsResolved &&
+        (Kind == fixup_tms340_rel16 || Kind == fixup_tms340_rel16_relax)) {
+      maybeAddReloc(F, Fixup, Target, Value, IsResolved);
+      support::endian::write16le(Data, static_cast<int64_t>(Value) / 16);
+      return;
+    }
     applyRelativeBranchFixup(Fixup, Target, Data, Value, IsResolved);
     return;
   }
@@ -549,7 +556,9 @@ bool TMS340AsmBackend::fixupNeedsRelaxationAdvanced(const MCFragment &,
                                                     uint64_t Value,
                                                     bool Resolved) const {
   const int64_t Bits = static_cast<int64_t>(Value);
-  if (!Resolved || Bits % 16)
+  if (!Resolved)
+    return UseTICOFF && Fixup.getKind() == fixup_tms340_rel8;
+  if (Bits % 16)
     return false;
   const int64_t Words = Bits / 16;
   if (Fixup.getKind() == fixup_tms340_rel8)
