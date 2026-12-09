@@ -121,6 +121,7 @@ private:
                                OperandVector &Operands);
   bool parseDrawLine(StringRef Name, SMLoc NameLoc, OperandVector &Operands);
   bool parseXYFill(StringRef Name, SMLoc NameLoc, OperandVector &Operands);
+  bool parseBlockMove(StringRef Name, SMLoc NameLoc, OperandVector &Operands);
   bool parseImmediateWidth(StringRef Name, SMLoc ImmLoc, int64_t &Imm,
                            unsigned LongOpcode, unsigned &Opcode);
   bool parseInstruction(ParseInstructionInfo &Info, StringRef Name,
@@ -1024,6 +1025,41 @@ bool TMS340AsmParser::parseXYFill(StringRef Name, SMLoc NameLoc,
   return false;
 }
 
+bool TMS340AsmParser::parseBlockMove(StringRef Name, SMLoc NameLoc,
+                                     OperandVector &Operands) {
+  if (!getSTI().hasFeature(TMS340::FeatureTMS34020))
+    return Error(NameLoc, "instruction requires: TMS34020");
+
+  MCAsmParser &Parser = getParser();
+  const SMLoc SrcLoc = Parser.getTok().getLoc();
+  int64_t Src;
+  if (Parser.parseAbsoluteExpression(Src))
+    return true;
+  if (!isUInt<1>(Src))
+    return Error(SrcLoc, "BLMOVE source flag must be 0 or 1");
+  const SMLoc SrcEnd = Parser.getTok().getLoc();
+  if (Parser.parseComma())
+    return true;
+
+  const SMLoc DstLoc = Parser.getTok().getLoc();
+  int64_t Dst;
+  if (Parser.parseAbsoluteExpression(Dst))
+    return true;
+  if (!isUInt<1>(Dst))
+    return Error(DstLoc, "BLMOVE destination flag must be 0 or 1");
+  const SMLoc DstEnd = Parser.getTok().getLoc();
+  if (Parser.parseEOL())
+    return true;
+
+  Operands.push_back(
+      std::make_unique<TMS340Operand>(Name, NameLoc, TMS340::BLMOVE));
+  Operands.push_back(std::make_unique<TMS340Operand>(MCOperand::createImm(Src),
+                                                     SrcLoc, SrcEnd));
+  Operands.push_back(std::make_unique<TMS340Operand>(MCOperand::createImm(Dst),
+                                                     DstLoc, DstEnd));
+  return false;
+}
+
 bool TMS340AsmParser::parseImmediateWidth(StringRef Name, SMLoc ImmLoc,
                                           int64_t &Imm, unsigned LongOpcode,
                                           unsigned &Opcode) {
@@ -1069,6 +1105,8 @@ bool TMS340AsmParser::parseInstruction(ParseInstructionInfo &, StringRef Name,
     return parseXYFill(Name, NameLoc, Operands);
   if (Name.equals_insensitive("PIXBLT"))
     return parsePixelBlockTransfer(Name, NameLoc, Operands);
+  if (Name.equals_insensitive("BLMOVE"))
+    return parseBlockMove(Name, NameLoc, Operands);
   if (Name.equals_insensitive("LINE") || Name.equals_insensitive("FLINE"))
     return parseDrawLine(Name, NameLoc, Operands);
   if (Name.equals_insensitive("JUMP"))

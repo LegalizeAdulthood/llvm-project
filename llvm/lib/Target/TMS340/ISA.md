@@ -1636,6 +1636,23 @@ See TMS34020 p. 13-204. [TI manuals][guides]
 [pixel-block-masked-invalid]:
   ../../../test/MC/TMS340/pixel-block-masked-invalid.s
 
+### Bit block moves
+
+[`BLMOVE S, D`][td] copies consecutive bits on TMS34020. B0 and
+B2 hold the source and destination addresses and B7 holds the
+bit count. The flags are independently zero or one. A zero
+requires 32-bit alignment for that address, and a one permits
+any bit alignment. The base word is `0x00f0`, with S in bit 1
+and D in bit 0. The instruction advances both addresses and
+decrements B7.
+
+[All flag combinations and CPU gating][block-move] and
+[operand diagnostics][block-move-invalid] cover this form.
+See TMS34020 pp. 13-44 to 13-45. [TI manuals][guides]
+
+[block-move]: ../../../test/MC/TMS340/block-move.s
+[block-move-invalid]: ../../../test/MC/TMS340/block-move-invalid.s
+
 [guides]: https://bitsavers.org/components/ti/TMS340xx/
 [td]: TMS340.td
 [round-trip]: ../../../test/MC/TMS340/movk.s

@@ -577,6 +577,26 @@ def PIXBLTLML : PixelBlockWrite<0x0e17, "PIXBLT\tL, M, L",
   let Predicates = [HasTMS34020];
 }
 
+def BLMOVE : Instruction {
+  bits<16> Inst;
+  bit src;
+  bit dst;
+  let Namespace = "TMS340";
+  let Size = 2;
+  let OutOperandList = (outs);
+  let InOperandList = (ins i32imm:$dst, i32imm:$src);
+  let AsmString = "BLMOVE\t$src, $dst";
+  let Predicates = [HasTMS34020];
+  let Uses = [B0, B2, B7];
+  let Defs = [B0, B2, B7];
+  let mayLoad = 1;
+  let mayStore = 1;
+  let hasSideEffects = 1;
+  let Inst{15-2} = 0x003c;
+  let Inst{1} = src;
+  let Inst{0} = dst;
+}
+
 class InterruptReturn<bits<16> Word, string Mnemonic>
     : FixedSystemInst<Word, Mnemonic> {
   let Uses = [SP];
