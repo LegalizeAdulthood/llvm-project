@@ -14,6 +14,8 @@
 namespace clang::targets {
 
 class LLVM_LIBRARY_VISIBILITY TMS340TargetInfo : public TargetInfo {
+  bool IsTMS34020 = false;
+
 public:
   TMS340TargetInfo(const llvm::Triple &Triple, const TargetOptions &);
 
@@ -21,11 +23,13 @@ public:
                         MacroBuilder &Builder) const override;
 
   bool isValidCPUName(StringRef Name) const override {
-    return Name == "tms34010";
+    return Name == "tms34010" || Name == "tms34020";
   }
-  bool setCPU(StringRef Name) override { return isValidCPUName(Name); }
+  bool setCPU(StringRef Name) override;
   void fillValidCPUList(SmallVectorImpl<StringRef> &Values) const override;
   bool hasFeature(StringRef Feature) const override;
+  bool handleTargetFeatures(std::vector<std::string> &Features,
+                            DiagnosticsEngine &Diags) override;
 
   llvm::SmallVector<Builtin::InfosShard> getTargetBuiltins() const override {
     return {};

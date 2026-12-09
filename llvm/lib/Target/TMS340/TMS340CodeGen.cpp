@@ -263,10 +263,26 @@ const char *TMS340TargetLowering::getTargetNodeName(unsigned Opcode) const {
 }
 
 static StringRef getSupportedCPU(StringRef CPU) {
-  if (CPU.empty() || CPU == "tms34010")
+  if (CPU.empty())
     return "tms34010";
+  if (CPU == "tms34010" || CPU == "tms34020")
+    return CPU;
   reportFatalUsageError(Twine("unsupported TMS340 code generation CPU '") +
                         CPU + "'");
+}
+
+static StringRef getSupportedFeatures(StringRef CPU, StringRef FS) {
+  SmallVector<StringRef, 4> Features;
+  FS.split(Features, ',', -1, false);
+  for (StringRef Feature : Features) {
+    if (Feature == "+ti-coff" ||
+        Feature == (CPU == "tms34020" ? "+tms34020" : "-tms34020"))
+      continue;
+    reportFatalUsageError(
+        Twine("unsupported TMS340 code generation feature '") + Feature +
+        "' for CPU '" + CPU + "'");
+  }
+  return FS;
 }
 
 TMS340TargetMachine::TMS340TargetMachine(const Target &T, const Triple &TT,
@@ -279,11 +295,10 @@ TMS340TargetMachine::TMS340TargetMachine(const Target &T, const Triple &TT,
                                RM.value_or(Reloc::Static),
                                getEffectiveCodeModel(CM, CodeModel::Small), OL),
       ObjectFile(std::make_unique<TargetLoweringObjectFileELF>()),
-      Subtarget(TT, getTargetCPU(), FS, *this) {
+      Subtarget(TT, getTargetCPU(), getSupportedFeatures(getTargetCPU(), FS),
+                *this) {
   if (getRelocationModel() != Reloc::Static)
     reportFatalUsageError("TMS340 code generation requires static relocation");
-  if (Subtarget.hasFeature(TMS340::FeatureTMS34020))
-    reportFatalUsageError("TMS34020 code generation is not yet supported");
   initAsmInfo();
 }
 
@@ -291,12 +306,13 @@ TMS340TargetMachine::~TMS340TargetMachine() = default;
 
 const TMS340Subtarget *
 TMS340TargetMachine::getSubtargetImpl(const Function &F) const {
-  getSupportedCPU(F.getFnAttribute("target-cpu").getValueAsString());
-  if (StringRef Features =
-          F.getFnAttribute("target-features").getValueAsString();
-      !Features.empty() && Features != getTargetFeatureString())
-    reportFatalUsageError(
-        "TMS340 per-function target features are not yet supported");
+  StringRef CPU = F.getFnAttribute("target-cpu").getValueAsString();
+  if (!CPU.empty() && getSupportedCPU(CPU) != getTargetCPU())
+    reportFatalUsageError(Twine("TMS340 function '") + F.getName() +
+                          "' uses CPU '" + CPU + "' but the output uses CPU '" +
+                          getTargetCPU() + "'");
+  getSupportedFeatures(getTargetCPU(),
+                       F.getFnAttribute("target-features").getValueAsString());
   return &Subtarget;
 }
 

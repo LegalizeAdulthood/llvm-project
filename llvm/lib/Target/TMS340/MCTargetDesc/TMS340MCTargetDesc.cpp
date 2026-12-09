@@ -35,6 +35,7 @@
 #include "llvm/Support/MathExtras.h"
 
 #define GET_INSTRINFO_MC_DESC
+#define ENABLE_INSTR_PREDICATE_VERIFIER
 #include "TMS340GenInstrInfo.inc"
 
 #define GET_REGINFO_MC_DESC

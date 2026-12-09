@@ -8,6 +8,7 @@
 //===----------------------------------------------------------------------===//
 
 #include "TMS340.h"
+#include "clang/Basic/Diagnostic.h"
 #include "clang/Basic/MacroBuilder.h"
 
 using namespace clang;
@@ -31,14 +32,36 @@ TMS340TargetInfo::TMS340TargetInfo(const llvm::Triple &Triple,
 void TMS340TargetInfo::getTargetDefines(const LangOptions &,
                                         MacroBuilder &Builder) const {
   Builder.defineMacro("__TMS340__");
-  Builder.defineMacro("__TMS34010__");
+  Builder.defineMacro(IsTMS34020 ? "__TMS34020__" : "__TMS34010__");
+}
+
+bool TMS340TargetInfo::setCPU(StringRef Name) {
+  if (!isValidCPUName(Name))
+    return false;
+  IsTMS34020 = Name == "tms34020";
+  return true;
 }
 
 void TMS340TargetInfo::fillValidCPUList(
     SmallVectorImpl<StringRef> &Values) const {
-  Values.push_back("tms34010");
+  Values.append({"tms34010", "tms34020"});
 }
 
 bool TMS340TargetInfo::hasFeature(StringRef Feature) const {
-  return Feature == "tms340" || Feature == "tms34010";
+  return Feature == "tms340" ||
+         Feature == (IsTMS34020 ? "tms34020" : "tms34010");
+}
+
+bool TMS340TargetInfo::handleTargetFeatures(std::vector<std::string> &Features,
+                                            DiagnosticsEngine &Diags) {
+  for (StringRef Feature : Features) {
+    if (Feature == "+ti-coff" ||
+        Feature == (IsTMS34020 ? "+tms34020" : "-tms34020"))
+      continue;
+    Diags.Report(diag::err_invalid_feature_combination)
+        << ("unsupported TMS340 code generation feature '" + Feature + "'")
+               .str();
+    return false;
+  }
+  return true;
 }

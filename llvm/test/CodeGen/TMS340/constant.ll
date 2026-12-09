@@ -1,4 +1,5 @@
 ; RUN: llc -mtriple=tms340 -verify-machineinstrs < %s | FileCheck %s
+; RUN: llc -mtriple=tms340 -mcpu=tms34020 -verify-machineinstrs < %s | FileCheck %s
 ; RUN: llc -mtriple=tms340 -verify-machineinstrs -stop-after=finalize-isel < %s | FileCheck %s --check-prefix=MIR
 
 ; CHECK:       .text
