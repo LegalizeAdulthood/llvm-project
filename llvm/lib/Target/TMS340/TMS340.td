@@ -695,6 +695,14 @@ def PIXTmm : SameFileRR<0b1111110, "PIXT", (outs), (ins GR32:$dst, GR32:$src)> {
   let mayStore = 1;
 }
 
+def PIXTrxy : SameFileRR<0b1111000, "PIXT", (outs),
+                         (ins GR32:$dst, GR32:$src)> {
+  let AsmString = "PIXT\t$src, *${dst}.XY";
+  let Uses = [B3, B4, B5, B6];
+  let mayLoad = 1; // Pixel processing may read the old destination pixel.
+  let mayStore = 1;
+}
+
 class SameFileRROffset<bits<7> Opcode, string Mnemonic, dag Outs, dag Ins>
     : SameFileRRBase<Opcode, Mnemonic, Outs, Ins, 4> {
   bits<32> Inst;

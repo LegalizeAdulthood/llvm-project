@@ -57,6 +57,7 @@ public:
                   const MCInstrInfo &MII);
 
 private:
+  MCRegister lookupRegister(StringRef Name);
   bool parseRegister(MCRegister &Reg, SMLoc &Start, SMLoc &End) override;
   ParseStatus tryParseRegister(MCRegister &Reg, SMLoc &Start,
                                SMLoc &End) override;
@@ -75,6 +76,14 @@ private:
 
   bool parseOptionalDisplacement(MCOperand &Offset, SMRange &Range);
   bool parseMoveOperand(MoveOperand &Operand);
+
+  enum class PixelAddress { Register, Linear, XY };
+  struct PixelOperand {
+    MCRegister Reg;
+    SMRange Range;
+    PixelAddress Address;
+  };
+  bool parsePixelOperand(PixelOperand &Operand);
   bool parseOptionalFieldSelector(MCOperand &Field, SMRange &Range);
   bool parseBitAddress(MCOperand &Operand, SMRange &Range,
                        bool KeepExpression = false);
@@ -152,21 +161,26 @@ ParseStatus TMS340AsmParser::tryParseRegister(MCRegister &Reg, SMLoc &Start,
   if (Token.isNot(AsmToken::Identifier))
     return ParseStatus::NoMatch;
 
-  StringRef Name = Token.getIdentifier();
+  const MCRegister Parsed = lookupRegister(Token.getIdentifier());
+  if (!Parsed)
+    return ParseStatus::NoMatch;
+
+  Reg = Parsed;
+  Start = Token.getLoc();
+  End = Token.getEndLoc();
+  Parser.Lex();
+  return ParseStatus::Success;
+}
+
+MCRegister TMS340AsmParser::lookupRegister(StringRef Name) {
   if (Name.equals_insensitive("A15"))
     Name = "SP";
 
-  const MCRegisterInfo &MRI = *Parser.getContext().getRegisterInfo();
-  for (MCRegister Candidate : MRI.getRegClass(TMS340::GR32RegClassID)) {
-    if (Name.equals_insensitive(MRI.getName(Candidate))) {
-      Reg = Candidate;
-      Start = Token.getLoc();
-      End = Token.getEndLoc();
-      Parser.Lex();
-      return ParseStatus::Success;
-    }
-  }
-  return ParseStatus::NoMatch;
+  const MCRegisterInfo &MRI = *getParser().getContext().getRegisterInfo();
+  for (MCRegister Candidate : MRI.getRegClass(TMS340::GR32RegClassID))
+    if (Name.equals_insensitive(MRI.getName(Candidate)))
+      return Candidate;
+  return MCRegister();
 }
 
 static bool isUnqualifiedSP(MCRegister Reg, SMRange Range) {
@@ -816,30 +830,60 @@ bool TMS340AsmParser::parseMove(StringRef Name, SMLoc NameLoc,
   return false;
 }
 
+bool TMS340AsmParser::parsePixelOperand(PixelOperand &Operand) {
+  const bool Indirect = parseOptionalToken(AsmToken::Star);
+  Operand.Address = Indirect ? PixelAddress::Linear : PixelAddress::Register;
+  MCAsmParser &Parser = getParser();
+  const AsmToken &Token = Parser.getTok();
+  if (Token.is(AsmToken::Identifier)) {
+    StringRef Name = Token.getIdentifier();
+    if (Name.consume_back_insensitive(".XY")) {
+      if (!Indirect)
+        return Error(Token.getLoc(), "'.XY' requires an indirect PIXT operand");
+      Operand.Reg = lookupRegister(Name);
+      if (!Operand.Reg)
+        return Error(Token.getLoc(), "expected TMS340 register");
+      // Keep the suffix out of the range used to identify a bare SP.
+      Operand.Range = {Token.getLoc(),
+                       SMLoc::getFromPointer(Name.data() + Name.size())};
+      Operand.Address = PixelAddress::XY;
+      Parser.Lex();
+      return false;
+    }
+  }
+  return parseRegister(Operand.Reg, Operand.Range.Start, Operand.Range.End);
+}
+
 bool TMS340AsmParser::parsePixelTransfer(StringRef Name, SMLoc NameLoc,
                                          OperandVector &Operands) {
   MCAsmParser &Parser = getParser();
-  MCRegister Src, Dst;
-  SMRange SrcRange, DstRange;
-  const bool SrcIndirect = parseOptionalToken(AsmToken::Star);
-  if (parseRegister(Src, SrcRange.Start, SrcRange.End) || Parser.parseComma())
-    return true;
-  const bool DstIndirect = parseOptionalToken(AsmToken::Star);
-  if (!SrcIndirect && !DstIndirect)
-    return Error(Parser.getTok().getLoc(),
-                 "PIXT requires at least one indirect operand");
-  if (parseRegister(Dst, DstRange.Start, DstRange.End) ||
-      matchRegisterFiles(Src, SrcRange, Dst, DstRange) || Parser.parseEOL())
+  PixelOperand Src, Dst;
+  if (parsePixelOperand(Src) || Parser.parseComma() || parsePixelOperand(Dst))
     return true;
 
-  unsigned Opcode = TMS340::PIXTrm;
-  if (SrcIndirect)
-    Opcode = DstIndirect ? TMS340::PIXTmm : TMS340::PIXTmr;
+  // Rows and columns follow PixelAddress order: register, linear, XY.
+  static constexpr unsigned Opcodes[3][3] = {
+      {0, TMS340::PIXTrm, TMS340::PIXTrxy},
+      {TMS340::PIXTmr, TMS340::PIXTmm, 0},
+      {0, 0, 0},
+  };
+  const unsigned Opcode = Opcodes[static_cast<unsigned>(Src.Address)]
+                                 [static_cast<unsigned>(Dst.Address)];
+  if (Src.Address == PixelAddress::Register &&
+      Dst.Address == PixelAddress::Register)
+    return Error(Dst.Range.Start,
+                 "PIXT requires at least one indirect operand");
+  if (!Opcode)
+    return Error(Dst.Range.Start, "unsupported PIXT addressing combination");
+  if (matchRegisterFiles(Src.Reg, Src.Range, Dst.Reg, Dst.Range) ||
+      Parser.parseEOL())
+    return true;
+
   Operands.push_back(std::make_unique<TMS340Operand>(Name, NameLoc, Opcode));
   Operands.push_back(std::make_unique<TMS340Operand>(
-      MCOperand::createReg(Src), SrcRange.Start, SrcRange.End));
+      MCOperand::createReg(Src.Reg), Src.Range.Start, Src.Range.End));
   Operands.push_back(std::make_unique<TMS340Operand>(
-      MCOperand::createReg(Dst), DstRange.Start, DstRange.End));
+      MCOperand::createReg(Dst.Reg), Dst.Range.Start, Dst.Range.End));
   return false;
 }
 

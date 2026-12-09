@@ -1380,6 +1380,25 @@ use PSIZE and require the explicit registers to share a file.
 [pixel-linear-load-copy-invalid]:
   ../../../test/MC/TMS340/pixel-linear-load-copy-invalid.s
 
+### XY pixel stores
+
+[`PIXT Rs, *Rd.XY`][td] takes the low PSIZE bits from Rs and writes
+the pixel at the coordinate in Rd. The conversion uses B3
+(DPTCH) and B4 (OFFSET). When window checking is enabled,
+B5 (WSTART) and B6 (WEND) provide the window corners. Both
+explicit registers share the file bit.
+
+| Form | Base word | TMS34010 page | TMS34020 page |
+| --- | --- | --- | --- |
+| `PIXT Rs, *Rd.XY` | `0xf000` | 12-215 | 13-208 |
+
+[Round trips and MC operands][pixel-xy-store] and
+[operand diagnostics][pixel-xy-store-invalid] cover both CPUs.
+[TI manuals][guides]
+
+[pixel-xy-store]: ../../../test/MC/TMS340/pixel-xy-store.s
+[pixel-xy-store-invalid]: ../../../test/MC/TMS340/pixel-xy-store-invalid.s
+
 [guides]: https://bitsavers.org/components/ti/TMS340xx/
 [td]: TMS340.td
 [round-trip]: ../../../test/MC/TMS340/movk.s
