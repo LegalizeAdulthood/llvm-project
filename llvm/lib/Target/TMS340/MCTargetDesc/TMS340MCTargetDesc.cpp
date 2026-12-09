@@ -401,6 +401,14 @@ MCFixupKindInfo TMS340AsmBackend::getFixupKindInfo(MCFixupKind Kind) const {
     return {"fixup_tms340_rel8", 0, 8, 0};
   if (Kind == fixup_tms340_rel16_relax)
     return {"fixup_tms340_rel16_relax", 0, 16, 0};
+  if (TMS340::isPackedFieldFixup(Kind)) {
+    const unsigned Shift = TMS340::getPackedFieldShift(Kind);
+    if (Kind >= TMS340::fixup_tms340_field32_cont)
+      return {"fixup_tms340_field32_cont", 0, static_cast<uint8_t>(24 + Shift),
+              0};
+    return {"fixup_tms340_field32_start", static_cast<uint8_t>(Shift),
+            static_cast<uint8_t>(8 - Shift), 0};
+  }
   return MCAsmBackend::getFixupKindInfo(Kind);
 }
 
@@ -504,6 +512,26 @@ void TMS340AsmBackend::applyFixup(const MCFragment &F, const MCFixup &Fixup,
       support::endian::write16le(Data, Value);
     else
       support::endian::write32le(Data, Value);
+    return;
+  }
+  if (UseTICOFF && TMS340::isPackedFieldFixup(Fixup.getKind())) {
+    if (IsResolved && !isUInt<32>(Value) &&
+        !isInt<32>(static_cast<int64_t>(Value))) {
+      getContext().reportError(Fixup.getLoc(),
+                               "TI field value does not fit in 32 bits");
+      return;
+    }
+    maybeAddReloc(F, Fixup, Target, Value, IsResolved);
+    const unsigned Shift = TMS340::getPackedFieldShift(Fixup.getKind());
+    if (Fixup.getKind() >= TMS340::fixup_tms340_field32_cont) {
+      uint32_t Mask = maskTrailingOnes<uint32_t>(24 + Shift);
+      uint32_t Existing = support::endian::read32le(Data);
+      support::endian::write32le(Data, (Existing & ~Mask) |
+                                           ((Value >> (8 - Shift)) & Mask));
+    } else {
+      uint8_t Mask = maskTrailingOnes<uint8_t>(Shift);
+      Data[0] = (Data[0] & Mask) | static_cast<uint8_t>(Value << Shift);
+    }
     return;
   }
   if (UseTICOFF && Fixup.getKind() == fixup_tms340_complement32) {

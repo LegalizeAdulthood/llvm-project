@@ -32,6 +32,8 @@
 #include "llvm/MC/MCSubtargetInfo.h"
 #include "llvm/MC/TargetRegistry.h"
 #include "llvm/Support/MathExtras.h"
+#include "llvm/Support/raw_ostream.h"
+#include <algorithm>
 #include <optional>
 
 using namespace llvm;
@@ -179,6 +181,9 @@ private:
   bool parseTIString(StringRef Label = {}, SMLoc Loc = {});
   MCSymbol *getNewTILabel(StringRef Name, SMLoc Loc);
   BitTail &getBitTail(MCStreamer &Out);
+  void emitAbsoluteField(MCStreamer &Out, uint32_t Value, unsigned Width);
+  void emitRelocatableField(MCStreamer &Out, const MCExpr *Value, SMLoc Loc);
+  bool parseField(StringRef Label = {}, SMLoc Loc = {});
   void reserveBits(MCStreamer &Out, uint64_t Bits);
   bool parseBitReservation(bool LabelAtEnd, StringRef Label = {},
                            SMLoc Loc = {});
@@ -1632,6 +1637,101 @@ void TMS340AsmParser::reserveBits(MCStreamer &Out, uint64_t Bits) {
   }
 }
 
+void TMS340AsmParser::emitAbsoluteField(MCStreamer &Out, uint32_t Value,
+                                        unsigned Width) {
+  BitTail &Tail = getBitTail(Out);
+  if (Tail.Available) {
+    const unsigned Used = std::min(Width, Tail.Available);
+    const unsigned LowBits = Value & maskTrailingOnes<uint32_t>(Used);
+    Tail.Fragment->getContents()[Tail.Byte] |=
+        static_cast<char>(LowBits << (8 - Tail.Available));
+    Tail.Available -= Used;
+    Value >>= Used;
+    Width -= Used;
+  }
+  if (!Width)
+    return;
+  Out.emitIntValue(Value, divideCeil(Width, 8));
+  const unsigned Available = (8 - Width) & 7;
+  Tail = {Out.getCurrentFragment(), Out.getCurFragSize() - 1, Available};
+}
+
+void TMS340AsmParser::emitRelocatableField(MCStreamer &Out, const MCExpr *Value,
+                                           SMLoc Loc) {
+  BitTail &Tail = getBitTail(Out);
+  if (!Tail.Available) {
+    Out.emitValue(Value, 4, Loc);
+    return;
+  }
+
+  // The field may begin in a fragment emitted before a section switch.
+  // Patch the first byte and the following four bytes independently.
+  Out.visitUsedExpr(*Value);
+  const unsigned Shift = 8 - Tail.Available;
+  Tail.Fragment->addFixup(MCFixup::create(
+      Tail.Byte, Value, TMS340::fixup_tms340_field32_start + Shift));
+  Out.getCurrentFragment()->addFixup(MCFixup::create(
+      Out.getCurFragSize(), Value, TMS340::fixup_tms340_field32_cont + Shift));
+  Out.emitInt32(0);
+  Tail = {Out.getCurrentFragment(), Out.getCurFragSize() - 1, Tail.Available};
+}
+
+bool TMS340AsmParser::parseField(StringRef Label, SMLoc Loc) {
+  MCAsmParser &Parser = getParser();
+  MCStreamer &Out = Parser.getStreamer();
+  const SMLoc ValueLoc = Parser.getTok().getLoc();
+  const MCExpr *Value;
+  int64_t Width = 32;
+  if (Parser.checkForValidSection() || parseDataExpr(Value))
+    return true;
+  if (parseOptionalToken(AsmToken::Comma)) {
+    const SMLoc WidthLoc = Parser.getTok().getLoc();
+    if (Parser.parseAbsoluteExpression(Width))
+      return true;
+    if (Width < 1 || Width > 32)
+      return Error(WidthLoc, "TI field size must be between 1 and 32 bits");
+  }
+  if (Parser.parseEOL())
+    return true;
+
+  if (!Label.empty()) {
+    MCSymbol *Sym = getNewTILabel(Label, Loc);
+    if (!Sym)
+      return true;
+    Out.emitLabel(Sym, Loc);
+    onLabelParsed(Sym);
+  }
+
+  MCAssembler *Asm = Out.getAssemblerPtr();
+  int64_t Int;
+  const bool Absolute = Value->evaluateAsAbsolute(Int, Asm);
+  if (!Absolute && Width != 32)
+    return Error(ValueLoc, "relocatable TI fields require a width of 32 bits");
+  if (Absolute && !isUIntN(Width, Int) && !isIntN(Width, Int))
+    return Error(ValueLoc,
+                 "TI field value does not fit in the specified width");
+
+  if (!Asm) {
+    if (Out.hasRawTextSupport()) {
+      std::string Text;
+      raw_string_ostream OS(Text);
+      OS << "\t.field ";
+      Out.getContext().getAsmInfo().printExpr(OS, *Value);
+      OS << ", " << Width;
+      Out.emitRawText(Text);
+    }
+    return false;
+  }
+
+  if (Absolute)
+    emitAbsoluteField(
+        Out, static_cast<uint32_t>(Int) & maskTrailingOnes<uint32_t>(Width),
+        Width);
+  else
+    emitRelocatableField(Out, Value, ValueLoc);
+  return false;
+}
+
 void TMS340AsmParser::onLabelParsed(MCSymbol *Sym) {
   if (!getSTI().hasFeature(TMS340::FeatureTICOFF))
     return;
@@ -1809,8 +1909,9 @@ ParseStatus TMS340AsmParser::parseLabeledDirective(StringRef Label, SMLoc Loc) {
   const unsigned FloatSize = getTIFloatSize(Name.lower());
   const bool IsBes = Name.equals_insensitive(".bes");
   const bool IsReservation = IsBes || Name.equals_insensitive(".space");
+  const bool IsField = Name.equals_insensitive(".field");
   if (!IsUsect && !IntegerSize && !IsString && !FloatSize && !IsReservation &&
-      !Name.equals_insensitive(".set"))
+      !IsField && !Name.equals_insensitive(".set"))
     return ParseStatus::NoMatch;
   if (HasColon)
     Parser.Lex();
@@ -1823,6 +1924,8 @@ ParseStatus TMS340AsmParser::parseLabeledDirective(StringRef Label, SMLoc Loc) {
     return parseTIFloat(FloatSize, Label, Loc);
   if (IsReservation)
     return parseBitReservation(IsBes, Label, Loc);
+  if (IsField)
+    return parseField(Label, Loc);
   return IsUsect ? parseUsect(Label, Loc) : parseEquate(Label);
 }
 
@@ -1879,6 +1982,8 @@ ParseStatus TMS340AsmParser::parseDirective(AsmToken DirectiveID) {
       return parseTIFloat(Size);
     if (Name.equals_insensitive(".space") || Name.equals_insensitive(".bes"))
       return parseBitReservation(Name.equals_insensitive(".bes"));
+    if (Name.equals_insensitive(".field"))
+      return parseField();
   }
   if (getSTI().hasFeature(TMS340::FeatureTICOFF) &&
       DirectiveID.getIdentifier().equals_insensitive(".sect"))

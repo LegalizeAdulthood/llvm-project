@@ -43,7 +43,18 @@ enum FixupKind : MCFixupKind {
   fixup_tms340_rel8,
   fixup_tms340_rel16_relax,
   fixup_tms340_complement32,
+  fixup_tms340_field32_start,
+  fixup_tms340_field32_cont = fixup_tms340_field32_start + 8,
+  fixup_tms340_field32_end = fixup_tms340_field32_cont + 8,
 };
+
+inline bool isPackedFieldFixup(MCFixupKind Kind) {
+  return Kind > fixup_tms340_field32_start && Kind < fixup_tms340_field32_end;
+}
+
+inline unsigned getPackedFieldShift(MCFixupKind Kind) {
+  return (Kind - fixup_tms340_field32_start) % 8;
+}
 
 inline constexpr unsigned AbsoluteJumpOpcodes[] = {
     JAUC, JAP,  JALS, JAHI, JALT, JAGE, JALE, JAGT,

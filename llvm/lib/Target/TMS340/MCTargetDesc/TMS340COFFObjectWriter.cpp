@@ -129,8 +129,12 @@ void TMS340COFFObjectWriter::recordRelocation(const MCFragment &F,
     Type = RelativeWord;
     break;
   default:
-    Asm->reportError(Fixup.getLoc(), "TI COFF relocation is unsupported");
-    return;
+    if (!TMS340::isPackedFieldFixup(Kind)) {
+      Asm->reportError(Fixup.getLoc(), "TI COFF relocation is unsupported");
+      return;
+    }
+    Type = RelLong;
+    break;
   }
   const MCSymbol *Symbol = Target.getAddSym();
   const MCSection *Section = F.getParent();
@@ -174,9 +178,15 @@ void TMS340COFFObjectWriter::recordRelocation(const MCFragment &F,
       return;
     }
   }
+  if (TMS340::isPackedFieldFixup(Kind) &&
+      Kind >= TMS340::fixup_tms340_field32_cont)
+    return; // The first fixup owns the relocation.
   OptionalImports.erase(Symbol);
-  Relocations[Section].push_back(
-      {Symbol, Fixup.getLoc(), static_cast<uint32_t>(Offset * 8), Type, 0});
+  const unsigned Shift =
+      TMS340::isPackedFieldFixup(Kind) ? TMS340::getPackedFieldShift(Kind) : 0;
+  Relocations[Section].push_back({Symbol, Fixup.getLoc(),
+                                  static_cast<uint32_t>(Offset * 8 + Shift),
+                                  Type, 0});
 }
 
 void TMS340COFFObjectWriter::reset() {
