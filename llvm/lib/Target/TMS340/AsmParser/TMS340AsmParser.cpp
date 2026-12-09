@@ -822,11 +822,16 @@ bool TMS340AsmParser::parseInstruction(ParseInstructionInfo &, StringRef Name,
                                   .Default(0);
   if (LoopOpcode)
     return parseLoopJump(Name, NameLoc, LoopOpcode, Operands);
-  if (Name.equals_insensitive("NOP")) {
+  const unsigned NoOperandOpcode = StringSwitch<unsigned>(Name)
+                                       .CaseLower("NOP", TMS340::NOP)
+                                       .CaseLower("PUSHST", TMS340::PUSHST)
+                                       .CaseLower("POPST", TMS340::POPST)
+                                       .Default(0);
+  if (NoOperandOpcode) {
     if (getParser().parseEOL())
       return true;
     Operands.push_back(
-        std::make_unique<TMS340Operand>(Name, NameLoc, TMS340::NOP));
+        std::make_unique<TMS340Operand>(Name, NameLoc, NoOperandOpcode));
     return false;
   }
   if (Name.equals_insensitive("SETF"))

@@ -321,6 +321,28 @@ def MMFM : MultipleRegisters<0x04d, "MMFM"> {
   let mayStore = 0;
 }
 
+class StatusStack<bits<16> Word, string Mnemonic> : Instruction {
+  bits<16> Inst = Word;
+  let Namespace = "TMS340";
+  let Size = 2;
+  let OutOperandList = (outs);
+  let InOperandList = (ins);
+  let AsmString = Mnemonic;
+  let Uses = [SP];
+  let Defs = [SP];
+  let hasSideEffects = 1;
+}
+
+def PUSHST : StatusStack<0x01e0, "PUSHST"> {
+  let mayLoad = 0;
+  let mayStore = 1;
+}
+
+def POPST : StatusStack<0x01c0, "POPST"> {
+  let mayLoad = 1;
+  let mayStore = 0;
+}
+
 def SETF : Instruction {
   bits<16> Inst;
   bits<5> fieldSize;

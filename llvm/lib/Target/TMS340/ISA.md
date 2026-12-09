@@ -1006,6 +1006,22 @@ See TMS34010 pp. 12-109 and 12-110 and TMS34020 pp. 13-148 and 13-149.
 [load-register-list-truncated]:
   ../../../test/MC/TMS340/load-register-list-truncated.txt
 
+### Status stack transfers
+
+`PUSHST` (`0x01e0`) stores the status register after decrementing SP by
+32 bits. `POPST` (`0x01c0`) restores the status register from the stack
+and increments SP by 32 bits. Both forms have implicit SP use and
+definition and have no textual operands.
+
+See TMS34010 pp. 12-227 and 12-228 and TMS34020 pp. 13-214 and 13-215.
+[TI manuals][guides]
+
+[Round trips][status-stack] and [diagnostics][status-stack-invalid]
+cover both CPUs.
+
+[status-stack]: ../../../test/MC/TMS340/status-stack.s
+[status-stack-invalid]: ../../../test/MC/TMS340/status-stack-invalid.s
+
 [guides]: https://bitsavers.org/components/ti/TMS340xx/
 [td]: TMS340.td
 [round-trip]: ../../../test/MC/TMS340/movk.s
