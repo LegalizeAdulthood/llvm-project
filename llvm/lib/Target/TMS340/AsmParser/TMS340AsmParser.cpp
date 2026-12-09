@@ -75,7 +75,9 @@ private:
   bool parseOptionalDisplacement(MCOperand &Offset, SMRange &Range);
   bool parseMoveOperand(MoveOperand &Operand);
   bool parseOptionalFieldSelector(MCOperand &Field, SMRange &Range);
-  bool parseBitAddress(MCOperand &Operand, SMRange &Range);
+  bool parseBitAddress(MCOperand &Operand, SMRange &Range,
+                       bool KeepExpression = false);
+  bool parseRelativeTarget(MCOperand &Target, SMRange &Range);
   bool parsePCOffset(int64_t &Words, SMLoc &Start);
   bool parseLoopJump(StringRef Name, SMLoc NameLoc, unsigned Opcode,
                      OperandVector &Operands);
@@ -194,7 +196,8 @@ bool TMS340AsmParser::parseOptionalDisplacement(MCOperand &Offset,
   return false;
 }
 
-bool TMS340AsmParser::parseBitAddress(MCOperand &Operand, SMRange &Range) {
+bool TMS340AsmParser::parseBitAddress(MCOperand &Operand, SMRange &Range,
+                                      bool KeepExpression) {
   MCAsmParser &Parser = getParser();
   SMLoc Start = Parser.getTok().getLoc();
   const MCExpr *Expr;
@@ -206,10 +209,12 @@ bool TMS340AsmParser::parseBitAddress(MCOperand &Operand, SMRange &Range) {
                                Parser.getStreamer().getAssemblerPtr())) {
     if (!isUInt<32>(Address))
       return Error(Start, "bit address does not fit in unsigned 32 bits");
-    Operand = MCOperand::createImm(Address);
-  } else {
-    Operand = MCOperand::createExpr(Expr);
+    if (!KeepExpression) {
+      Operand = MCOperand::createImm(Address);
+      return false;
+    }
   }
+  Operand = MCOperand::createExpr(Expr);
   return false;
 }
 
@@ -310,38 +315,53 @@ bool TMS340AsmParser::parsePCOffset(int64_t &Words, SMLoc &Start) {
   return false;
 }
 
+bool TMS340AsmParser::parseRelativeTarget(MCOperand &Target, SMRange &Range) {
+  if (!getParser().getTok().is(AsmToken::Dollar))
+    return parseBitAddress(Target, Range, /*KeepExpression=*/true);
+  int64_t Words;
+  SMLoc Start;
+  if (parsePCOffset(Words, Start))
+    return true;
+  Target = MCOperand::createImm(Words);
+  Range = {Start, getParser().getTok().getLoc()};
+  return false;
+}
+
 bool TMS340AsmParser::parseLoopJump(StringRef Name, SMLoc NameLoc,
                                     unsigned Opcode, OperandVector &Operands) {
   MCAsmParser &Parser = getParser();
   MCRegister Counter;
-  SMLoc RegStart, RegEnd, TargetStart;
-  int64_t Words;
+  SMLoc RegStart, RegEnd;
+  MCOperand Target;
+  SMRange TargetRange;
   if (parseRegister(Counter, RegStart, RegEnd) || Parser.parseComma() ||
-      parsePCOffset(Words, TargetStart))
+      parseRelativeTarget(Target, TargetRange))
     return true;
-  SMLoc TargetEnd = Parser.getTok().getLoc();
   const bool IsShort = Opcode == TMS340::DSJS;
-  int64_t Offset = Words - (IsShort ? 1 : 2);
   if (IsShort && parseOptionalToken(AsmToken::Comma)) {
-    if (Offset || !Parser.getTok().is(AsmToken::Identifier) ||
+    if (!Target.isImm() || Target.getImm() != 1 ||
+        !Parser.getTok().is(AsmToken::Identifier) ||
         !Parser.getTok().getIdentifier().equals_insensitive("B"))
       return Error(Parser.getTok().getLoc(),
                    "expected 'B' for the backward zero displacement");
     Parser.Lex();
-    Offset = TMS340::DSJSBackwardZero;
-  } else if (IsShort && (Offset < -31 || Offset > 31)) {
-    return Error(TargetStart,
-                 "DSJS displacement must be between -31 and 31 words");
-  } else if (!IsShort && !isInt<16>(Offset)) {
-    return Error(TargetStart,
-                 "relative jump displacement does not fit signed 16 bits");
+    Target = MCOperand::createImm(TMS340::DSJSBackwardZero);
+  } else if (Target.isImm()) {
+    const int64_t Offset = Target.getImm() - (IsShort ? 1 : 2);
+    if (IsShort && (Offset < -31 || Offset > 31))
+      return Error(TargetRange.Start,
+                   "DSJS displacement must be between -31 and 31 words");
+    if (!IsShort && !isInt<16>(Offset))
+      return Error(TargetRange.Start,
+                   "relative jump displacement does not fit signed 16 bits");
+    Target = MCOperand::createImm(Offset);
   }
   if (Parser.parseEOL())
     return true;
 
   Operands.push_back(std::make_unique<TMS340Operand>(Name, NameLoc, Opcode));
-  Operands.push_back(std::make_unique<TMS340Operand>(
-      MCOperand::createImm(Offset), TargetStart, TargetEnd));
+  Operands.push_back(std::make_unique<TMS340Operand>(Target, TargetRange.Start,
+                                                     TargetRange.End));
   Operands.push_back(std::make_unique<TMS340Operand>(
       MCOperand::createReg(Counter), RegStart, RegEnd));
   return false;
@@ -354,11 +374,10 @@ bool TMS340AsmParser::parseRelativeJump(StringRef Name, SMLoc NameLoc,
     return Error(NameLoc, "unknown jump condition");
 
   MCAsmParser &Parser = getParser();
-  int64_t Words;
-  SMLoc Start;
-  if (parsePCOffset(Words, Start))
+  MCOperand Target;
+  SMRange TargetRange;
+  if (parseRelativeTarget(Target, TargetRange))
     return true;
-  SMLoc End = Parser.getTok().getLoc();
   const bool ForceLong = parseOptionalToken(AsmToken::Comma);
   if (ForceLong) {
     if (!Parser.getTok().is(AsmToken::Identifier) ||
@@ -370,23 +389,27 @@ bool TMS340AsmParser::parseRelativeJump(StringRef Name, SMLoc NameLoc,
   if (Parser.parseEOL())
     return true;
 
-  if (Words == 1 && !ForceLong) {
-    Operands.push_back(
-        std::make_unique<TMS340Operand>(Name, NameLoc, TMS340::NOP));
-    return false;
+  unsigned Opcode = TMS340::LongJumpOpcodes[Condition];
+  if (Target.isImm()) {
+    const int64_t ShortOffset = Target.getImm() - 1;
+    if (!ForceLong && ShortOffset == 0) {
+      Operands.push_back(
+          std::make_unique<TMS340Operand>(Name, NameLoc, TMS340::NOP));
+      return false;
+    }
+    const bool UseShort =
+        !ForceLong && ShortOffset >= -127 && ShortOffset <= 127;
+    const int64_t Offset = UseShort ? ShortOffset : Target.getImm() - 2;
+    if (!isInt<16>(Offset))
+      return Error(TargetRange.Start,
+                   "relative jump displacement does not fit signed 16 bits");
+    if (UseShort)
+      Opcode = TMS340::ShortJumpOpcodes[Condition];
+    Target = MCOperand::createImm(Offset);
   }
-
-  const int64_t ShortOffset = Words - 1;
-  const bool UseShort = !ForceLong && ShortOffset >= -127 && ShortOffset <= 127;
-  const int64_t Offset = UseShort ? ShortOffset : Words - 2;
-  if (!isInt<16>(Offset))
-    return Error(Start,
-                 "relative jump displacement does not fit signed 16 bits");
-  const unsigned Opcode = UseShort ? TMS340::ShortJumpOpcodes[Condition]
-                                   : TMS340::LongJumpOpcodes[Condition];
   Operands.push_back(std::make_unique<TMS340Operand>(Name, NameLoc, Opcode));
-  Operands.push_back(std::make_unique<TMS340Operand>(
-      MCOperand::createImm(Offset), Start, End));
+  Operands.push_back(std::make_unique<TMS340Operand>(Target, TargetRange.Start,
+                                                     TargetRange.End));
   return false;
 }
 

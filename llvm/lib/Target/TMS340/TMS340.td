@@ -572,7 +572,9 @@ class RelativeJumpTarget<string Decoder> : Operand<i32> {
 }
 
 def ShortJumpTarget : RelativeJumpTarget<"decodeSignedImmediate<8>">;
-def LongJumpTarget : RelativeJumpTarget<"decodeSignedImmediate<16>">;
+def LongJumpTarget : RelativeJumpTarget<"decodeSignedImmediate<16>"> {
+  let EncoderMethod = "encodeLongRelativeTarget";
+}
 
 class ShortRelativeJump<bits<4> Condition, string Mnemonic>
     : DirectJump<Condition, 2, ShortJumpTarget, Mnemonic#"\t$target"> {

@@ -843,6 +843,22 @@ and [truncation checks][jump-loop-truncated] cover both CPUs.
 [jump-loop-invalid]: ../../../test/MC/TMS340/jump-loop-invalid.s
 [jump-loop-truncated]: ../../../test/MC/TMS340/jump-loop-truncated.txt
 
+### Local relative branch targets
+
+`JRcc` and `DSJ` forms also take a bit address or a same-section label
+plus an optional bit addend. For a label, the assembler multiplies its
+ELF byte offset by eight before applying the addend. The displacement
+is the difference from the end of the instruction divided by 16.
+Resolved branches leave no relocation in the object. Use `JAcc` for
+an external or cross-section target.
+
+[Local labels, addresses, and addends][jump-local] and
+[range and section diagnostics][jump-local-invalid] cover both CPUs.
+[TI manuals][guides]
+
+[jump-local]: ../../../test/MC/TMS340/jump-local.s
+[jump-local-invalid]: ../../../test/MC/TMS340/jump-local-invalid.s
+
 [guides]: https://bitsavers.org/components/ti/TMS340xx/
 [td]: TMS340.td
 [round-trip]: ../../../test/MC/TMS340/movk.s

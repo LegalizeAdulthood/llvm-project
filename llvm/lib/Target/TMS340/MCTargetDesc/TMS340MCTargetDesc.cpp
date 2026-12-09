@@ -13,6 +13,7 @@
 #include "llvm/BinaryFormat/ELF.h"
 #include "llvm/MC/MCAsmBackend.h"
 #include "llvm/MC/MCAsmInfo.h"
+#include "llvm/MC/MCAssembler.h"
 #include "llvm/MC/MCCodeEmitter.h"
 #include "llvm/MC/MCContext.h"
 #include "llvm/MC/MCELFObjectWriter.h"
@@ -23,6 +24,7 @@
 #include "llvm/MC/MCInstrInfo.h"
 #include "llvm/MC/MCRegisterInfo.h"
 #include "llvm/MC/MCSubtargetInfo.h"
+#include "llvm/MC/MCSymbol.h"
 #include "llvm/MC/MCValue.h"
 #include "llvm/MC/TargetRegistry.h"
 #include "llvm/Support/EndianStream.h"
@@ -42,7 +44,17 @@ using namespace llvm;
 
 namespace {
 constexpr MCFixupKind fixup_tms340_bitaddr32 = FirstTargetFixupKind;
+constexpr MCFixupKind fixup_tms340_rel16 = FirstTargetFixupKind + 1;
+constexpr MCFixupKind fixup_tms340_dsjs = FirstTargetFixupKind + 2;
 constexpr unsigned R_TMS340_BIT32 = 1;
+
+static bool isRelativeBranchFixup(MCFixupKind Kind) {
+  return Kind == fixup_tms340_rel16 || Kind == fixup_tms340_dsjs;
+}
+
+static unsigned encodeShortLoopOffset(int64_t Offset) {
+  return Offset < 0 ? 0x20 | (-Offset & 0x1f) : Offset;
+}
 
 class TMS340MCAsmInfo : public MCAsmInfo {
 public:
@@ -84,6 +96,9 @@ private:
                              const MCSubtargetInfo &STI) const;
   uint32_t getOperandBitOffset(const MCInst &MI, unsigned OpNo,
                                const MCSubtargetInfo &STI) const;
+  void encodeLongRelativeTarget(const MCInst &MI, unsigned OpNo, APInt &Value,
+                                SmallVectorImpl<MCFixup> &Fixups,
+                                const MCSubtargetInfo &STI) const;
   void encodeShortLoopTarget(const MCInst &MI, unsigned OpNo, APInt &Value,
                              SmallVectorImpl<MCFixup> &Fixups,
                              const MCSubtargetInfo &STI) const;
@@ -120,6 +135,10 @@ public:
   std::unique_ptr<MCObjectTargetWriter>
   createObjectTargetWriter() const override;
   MCFixupKindInfo getFixupKindInfo(MCFixupKind Kind) const override;
+  std::optional<bool> evaluateFixup(const MCFragment &F, MCFixup &Fixup,
+                                    MCValue &Target, uint64_t &Value) override;
+  void applyRelativeBranchFixup(const MCFixup &Fixup, const MCValue &Target,
+                                uint8_t *Data, uint64_t Value, bool IsResolved);
   void applyFixup(const MCFragment &, const MCFixup &Fixup, const MCValue &,
                   uint8_t *, uint64_t, bool) override;
   bool writeNopData(raw_ostream &, uint64_t Count,
@@ -158,7 +177,8 @@ void TMS340InstPrinter::printOperand(const MCInst *MI, unsigned OpNo,
 
 void TMS340InstPrinter::printShortLoopTarget(const MCInst *MI, unsigned OpNo,
                                              raw_ostream &OS) {
-  if (MI->getOperand(OpNo).getImm() == TMS340::DSJSBackwardZero)
+  const MCOperand &Op = MI->getOperand(OpNo);
+  if (Op.isImm() && Op.getImm() == TMS340::DSJSBackwardZero)
     OS << "$+16, B";
   else
     printRelativeTarget(MI, OpNo, OS);
@@ -166,8 +186,13 @@ void TMS340InstPrinter::printShortLoopTarget(const MCInst *MI, unsigned OpNo,
 
 void TMS340InstPrinter::printRelativeTarget(const MCInst *MI, unsigned OpNo,
                                             raw_ostream &OS) {
+  const MCOperand &Op = MI->getOperand(OpNo);
+  if (Op.isExpr()) {
+    MAI.printExpr(OS, *Op.getExpr());
+    return;
+  }
   const int64_t Size = MII.get(MI->getOpcode()).getSize();
-  const int64_t Bits = (MI->getOperand(OpNo).getImm() + Size / 2) * 16;
+  const int64_t Bits = (Op.getImm() + Size / 2) * 16;
   OS << '$';
   if (Bits > 0)
     OS << '+';
@@ -201,12 +226,30 @@ void TMS340MCCodeEmitter::encodeInstruction(const MCInst &MI,
         llvm::endianness::little);
 }
 
-void TMS340MCCodeEmitter::encodeShortLoopTarget(const MCInst &MI, unsigned OpNo,
-                                                APInt &Value,
-                                                SmallVectorImpl<MCFixup> &,
-                                                const MCSubtargetInfo &) const {
-  const int64_t Offset = MI.getOperand(OpNo).getImm();
-  Value = Offset < 0 ? 0x20 | (-Offset & 0x1f) : Offset;
+void TMS340MCCodeEmitter::encodeLongRelativeTarget(
+    const MCInst &MI, unsigned OpNo, APInt &Value,
+    SmallVectorImpl<MCFixup> &Fixups, const MCSubtargetInfo &) const {
+  const MCOperand &Op = MI.getOperand(OpNo);
+  if (Op.isImm()) {
+    Value = static_cast<uint64_t>(Op.getImm());
+    return;
+  }
+  Fixups.push_back(MCFixup::create(2, Op.getExpr(), fixup_tms340_rel16,
+                                   /*PCRel=*/true));
+  Value = 0;
+}
+
+void TMS340MCCodeEmitter::encodeShortLoopTarget(
+    const MCInst &MI, unsigned OpNo, APInt &Value,
+    SmallVectorImpl<MCFixup> &Fixups, const MCSubtargetInfo &) const {
+  const MCOperand &Op = MI.getOperand(OpNo);
+  if (Op.isImm()) {
+    Value = encodeShortLoopOffset(Op.getImm());
+    return;
+  }
+  Fixups.push_back(MCFixup::create(0, Op.getExpr(), fixup_tms340_dsjs,
+                                   /*PCRel=*/true));
+  Value = 0;
 }
 
 void TMS340MCCodeEmitter::encodeBitAddress(const MCInst &MI, unsigned OpNo,
@@ -282,12 +325,89 @@ TMS340AsmBackend::createObjectTargetWriter() const {
 MCFixupKindInfo TMS340AsmBackend::getFixupKindInfo(MCFixupKind Kind) const {
   if (Kind == fixup_tms340_bitaddr32)
     return {"fixup_tms340_bitaddr32", 0, 32, 0};
+  if (Kind == fixup_tms340_rel16)
+    return {"fixup_tms340_rel16", 0, 16, 0};
+  if (Kind == fixup_tms340_dsjs)
+    return {"fixup_tms340_dsjs", 5, 6, 0};
   return MCAsmBackend::getFixupKindInfo(Kind);
+}
+
+std::optional<bool> TMS340AsmBackend::evaluateFixup(const MCFragment &F,
+                                                    MCFixup &Fixup,
+                                                    MCValue &Target,
+                                                    uint64_t &Value) {
+  if (!isRelativeBranchFixup(Fixup.getKind()))
+    return std::nullopt;
+
+  Value = Target.getConstant();
+  if (const MCSymbol *Symbol = Target.getAddSym()) {
+    if (Target.getSubSym() || !Symbol->isInSection() ||
+        &Symbol->getSection() != F.getParent())
+      return false;
+    uint64_t SymbolOffset = Asm->getSymbolOffset(*Symbol);
+    if (Asm->getStretch() &&
+        Symbol->getFragment()->getLayoutOrder() > F.getLayoutOrder())
+      SymbolOffset += Asm->getStretch();
+    Value += SymbolOffset * 8;
+  } else if (!Target.isAbsolute()) {
+    return false;
+  }
+
+  // The fixup is on the last word. PC' points just past that word.
+  Value -= (Asm->getFragmentOffset(F) + Fixup.getOffset() + 2) * 8;
+  return true;
+}
+
+void TMS340AsmBackend::applyRelativeBranchFixup(const MCFixup &Fixup,
+                                                const MCValue &Target,
+                                                uint8_t *Data, uint64_t Value,
+                                                bool IsResolved) {
+  if (!IsResolved) {
+    getContext().reportError(
+        Fixup.getLoc(),
+        "relative jump target must be defined in the same section");
+    return;
+  }
+  if (Target.isAbsolute() && !isUInt<32>(Target.getConstant())) {
+    getContext().reportError(Fixup.getLoc(),
+                             "bit address does not fit in unsigned 32 bits");
+    return;
+  }
+  const int64_t Bits = static_cast<int64_t>(Value);
+  if (Bits % 16) {
+    getContext().reportError(Fixup.getLoc(),
+                             "branch target must be aligned to 16 bits");
+    return;
+  }
+
+  const int64_t Words = Bits / 16;
+  if (Fixup.getKind() == fixup_tms340_dsjs) {
+    if (Words < -31 || Words > 31) {
+      getContext().reportError(
+          Fixup.getLoc(), "DSJS displacement must be between -31 and 31 words");
+      return;
+    }
+    const uint16_t Word = support::endian::read16le(Data);
+    support::endian::write16le(Data,
+                               Word | (encodeShortLoopOffset(Words) << 5));
+    return;
+  }
+  if (!isInt<16>(Words)) {
+    getContext().reportError(
+        Fixup.getLoc(),
+        "relative jump displacement does not fit signed 16 bits");
+    return;
+  }
+  support::endian::write16le(Data, static_cast<uint16_t>(Words));
 }
 
 void TMS340AsmBackend::applyFixup(const MCFragment &F, const MCFixup &Fixup,
                                   const MCValue &Target, uint8_t *Data,
                                   uint64_t Value, bool IsResolved) {
+  if (isRelativeBranchFixup(Fixup.getKind())) {
+    applyRelativeBranchFixup(Fixup, Target, Data, Value, IsResolved);
+    return;
+  }
   if (Fixup.getKind() != fixup_tms340_bitaddr32) {
     getContext().reportError(Fixup.getLoc(), "TMS340 fixups are not supported");
     return;
