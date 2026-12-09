@@ -615,6 +615,11 @@ void tools::gnutools::Assembler::ConstructJob(Compilation &C,
                                               const ArgList &Args,
                                               const char *LinkingOutput) const {
   const auto &D = getToolChain().getDriver();
+  if (getToolChain().getArch() == llvm::Triple::tms340) {
+    D.Diag(diag::err_drv_unsupported_opt_for_target)
+        << "-fno-integrated-as" << getToolChain().getEffectiveTriple().str();
+    return;
+  }
 
   claimNoWarnArgs(Args);
 

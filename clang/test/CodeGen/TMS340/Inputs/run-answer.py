@@ -80,11 +80,15 @@ def main(cpu, mc, answer, global_result=None, callee=None, narrow=False,
     with tempfile.TemporaryDirectory(prefix="tms340-answer-", dir=answer.parent) as folder:
         work = Path(folder)
         for src, name in sources:
-            subprocess.run(
-                [mc, "-triple=tms340", f"-mcpu={cpu}", "-filetype=obj",
-                 str(src), "-o", str(work / f"{name}.obj")],
-                check=True,
-            )
+            obj = work / f"{name}.obj"
+            if src.suffix.lower() in (".o", ".obj"):
+                shutil.copyfile(src, obj)
+            else:
+                subprocess.run(
+                    [mc, "-triple=tms340", f"-mcpu={cpu}", "-filetype=obj",
+                     str(src), "-o", str(obj)],
+                    check=True,
+                )
         shutil.copyfile(tools / "gsplnk.exe", work / "gsplnk.exe")
         shutil.copyfile(layout_file or inputs / f"{layout}-layout.cmd",
                         work / "layout.cmd")

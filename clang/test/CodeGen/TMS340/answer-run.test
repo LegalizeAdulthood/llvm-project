@@ -1,3 +1,5 @@
 # REQUIRES: tms340-registered-target, tms340-gspsim
 # RUN: %clang --target=tms340-unknown-none -mcpu=tms34010 -ffreestanding -S %S/answer.c -o %t.s
 # RUN: %python %S/Inputs/run-answer.py tms34010 llvm-mc %t.s
+# RUN: %clang --target=tms340-unknown-none -mcpu=tms34010 -ffreestanding -mllvm -verify-machineinstrs -c %S/answer.c -o %t.obj
+# RUN: %python %S/Inputs/run-answer.py tms34010 llvm-mc %t.obj

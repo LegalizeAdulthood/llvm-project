@@ -1,0 +1,28 @@
+# REQUIRES: tms340-registered-target
+
+# RUN: %clang --target=tms340-unknown-none -mcpu=tms34010 -ffreestanding -mllvm -verify-machineinstrs -c %S/answer.c -o %t.10.obj
+# RUN: %clang --target=tms340-unknown-none -mcpu=tms34010 -ffreestanding -fno-integrated-as -S %S/answer.c -o %t.10.s
+# RUN: llvm-mc -triple=tms340 -mcpu=tms34010 -filetype=obj %t.10.s -o %t.10.mc.obj
+# RUN: %python -c "from pathlib import Path; import sys; a,b=map(Path,sys.argv[1:]); assert a.read_bytes() == b.read_bytes(), (a,b)" %t.10.obj %t.10.mc.obj
+# RUN: %python %S/../../../../llvm/test/MC/TMS340/Inputs/print-ti-coff.py %t.10.obj | FileCheck %s -DCPU=10
+
+# RUN: %clang --target=tms340-unknown-none -mcpu=tms34020 -ffreestanding -mllvm -verify-machineinstrs -O2 -c %S/answer.c -o %t.20.obj
+# RUN: %clang --target=tms340-unknown-none -mcpu=tms34020 -ffreestanding -O2 -S %S/answer.c -o %t.20.s
+# RUN: llvm-mc -triple=tms340 -mcpu=tms34020 -filetype=obj %t.20.s -o %t.20.mc.obj
+# RUN: %python -c "from pathlib import Path; import sys; a,b=map(Path,sys.argv[1:]); assert a.read_bytes() == b.read_bytes(), (a,b)" %t.20.obj %t.20.mc.obj
+# RUN: %python %S/../../../../llvm/test/MC/TMS340/Inputs/print-ti-coff.py %t.20.obj | FileCheck %s -DCPU=20
+
+# CHECK: magic=0090 sections=1 {{.*}} optional=0 flags=01[[CPU]]
+# CHECK-NEXT: .text paddr=0 vaddr=0 bits=48 {{.*}} reloc=0/0 line=0/0 flags=0420 reserved=0 page=0
+# CHECK-NEXT: data c8092a006009
+# CHECK: symbol {{[0-9]+}} _answer value=0 section=1 type=0 storage=2 aux=0
+
+# RUN: not %clang --target=tms340-unknown-none -fno-integrated-as -c %S/answer.c -o %t.obj 2>&1 | FileCheck %s --check-prefix=EXTERNAL
+# RUN: not %clang --target=tms340-unknown-none -fPIC -c %S/answer.c -o %t.obj 2>&1 | FileCheck %s --check-prefix=PIC
+# RUN: not %clang --target=tms340-unknown-none -g -c %S/answer.c -o %t.obj 2>&1 | FileCheck %s --check-prefix=DEBUG
+# RUN: not %clang --target=tms340-unknown-none-coff -c %S/answer.c -o %t.obj 2>&1 | FileCheck %s --check-prefix=FORMAT
+
+# EXTERNAL: error: unsupported option '-fno-integrated-as' for target 'tms340-unknown-none'
+# PIC: error: TMS340 native code emission requires static relocation
+# DEBUG: error: TMS340 native code emission does not support C/C++ debug information
+# FORMAT: error: TMS340 native code emission requires the bare-metal TI COFF streamer

@@ -556,6 +556,24 @@ void EmitAssemblyHelper::CreateTargetMachine(bool MustCreateTM) {
   // Create the TargetMachine for generating code.
   std::string Error;
   const llvm::Triple &Triple = TheModule->getTargetTriple();
+  if (Triple.getArch() == llvm::Triple::tms340) {
+    StringRef Unsupported;
+    if (!Triple.isOSBinFormatELF())
+      Unsupported = "TMS340 native code emission requires the bare-metal TI "
+                    "COFF streamer";
+    else if (CodeGenOpts.RelocationModel != llvm::Reloc::Static)
+      Unsupported = "TMS340 native code emission requires static relocation";
+    else if (MustCreateTM &&
+             CodeGenOpts.getDebugInfo() != codegenoptions::NoDebugInfo)
+      Unsupported = "TMS340 native code emission does not support C/C++ debug "
+                    "information";
+
+    if (!Unsupported.empty()) {
+      if (MustCreateTM)
+        Diags.Report(diag::err_fe_backend_unsupported) << Unsupported;
+      return;
+    }
+  }
   const llvm::Target *TheTarget = TargetRegistry::lookupTarget(Triple, Error);
   if (!TheTarget) {
     if (MustCreateTM)
