@@ -523,22 +523,25 @@ def BitAddress : Operand<i32> {
   let EncoderMethod = "encodeBitAddress";
 }
 
-class AbsoluteJump<bits<4> Condition, string Mnemonic>
+class DirectJump<bits<4> Condition, int Bytes, Operand Target, string Assembly>
     : Instruction {
-  bits<48> Inst;
-  bits<32> target;
-
   let Namespace = "TMS340";
-  let Size = 6;
+  let Size = Bytes;
   let OutOperandList = (outs);
-  let InOperandList = (ins BitAddress:$target);
-  let AsmString = Mnemonic#"\t$target";
+  let InOperandList = (ins Target:$target);
+  let AsmString = Assembly;
   let isBranch = 1;
   let isTerminator = 1;
   let isBarrier = !eq(Condition, 0);
   let mayLoad = 0;
   let mayStore = 0;
   let hasSideEffects = 0;
+}
+
+class AbsoluteJump<bits<4> Condition, string Mnemonic>
+    : DirectJump<Condition, 6, BitAddress, Mnemonic#"\t$target"> {
+  bits<48> Inst;
+  bits<32> target;
 
   let Inst{15-12} = 0b1100;
   let Inst{11-8} = Condition;
@@ -562,6 +565,78 @@ def JAV : AbsoluteJump<12, "JAV">;
 def JANV : AbsoluteJump<13, "JANV">;
 def JAN : AbsoluteJump<14, "JAN">;
 def JANN : AbsoluteJump<15, "JANN">;
+
+class RelativeJumpTarget<string Decoder> : Operand<i32> {
+  let PrintMethod = "printRelativeTarget";
+  let DecoderMethod = Decoder;
+}
+
+def ShortJumpTarget : RelativeJumpTarget<"decodeSignedImmediate<8>">;
+def LongJumpTarget : RelativeJumpTarget<"decodeSignedImmediate<16>">;
+
+class ShortRelativeJump<bits<4> Condition, string Mnemonic>
+    : DirectJump<Condition, 2, ShortJumpTarget, Mnemonic#"\t$target"> {
+  bits<16> Inst;
+  bits<8> target;
+  let Inst{15-12} = 0b1100;
+  let Inst{11-8} = Condition;
+  let Inst{7-0} = target;
+}
+
+class LongRelativeJump<bits<4> Condition, string Mnemonic>
+    : DirectJump<Condition, 4, LongJumpTarget, Mnemonic#"\t$target, L"> {
+  bits<32> Inst;
+  bits<16> target;
+  let Inst{15-12} = 0b1100;
+  let Inst{11-8} = Condition;
+  let Inst{7-0} = 0;
+  let Inst{31-16} = target;
+}
+
+def JRUC : ShortRelativeJump<0, "JRUC">;
+def JRUCL : LongRelativeJump<0, "JRUC">;
+def JRP : ShortRelativeJump<1, "JRP">;
+def JRPL : LongRelativeJump<1, "JRP">;
+def JRLS : ShortRelativeJump<2, "JRLS">;
+def JRLSL : LongRelativeJump<2, "JRLS">;
+def JRHI : ShortRelativeJump<3, "JRHI">;
+def JRHIL : LongRelativeJump<3, "JRHI">;
+def JRLT : ShortRelativeJump<4, "JRLT">;
+def JRLTL : LongRelativeJump<4, "JRLT">;
+def JRGE : ShortRelativeJump<5, "JRGE">;
+def JRGEL : LongRelativeJump<5, "JRGE">;
+def JRLE : ShortRelativeJump<6, "JRLE">;
+def JRLEL : LongRelativeJump<6, "JRLE">;
+def JRGT : ShortRelativeJump<7, "JRGT">;
+def JRGTL : LongRelativeJump<7, "JRGT">;
+def JRLO : ShortRelativeJump<8, "JRLO">;
+def JRLOL : LongRelativeJump<8, "JRLO">;
+def JRHS : ShortRelativeJump<9, "JRHS">;
+def JRHSL : LongRelativeJump<9, "JRHS">;
+def JREQ : ShortRelativeJump<10, "JREQ">;
+def JREQL : LongRelativeJump<10, "JREQ">;
+def JRNE : ShortRelativeJump<11, "JRNE">;
+def JRNEL : LongRelativeJump<11, "JRNE">;
+def JRV : ShortRelativeJump<12, "JRV">;
+def JRVL : LongRelativeJump<12, "JRV">;
+def JRNV : ShortRelativeJump<13, "JRNV">;
+def JRNVL : LongRelativeJump<13, "JRNV">;
+def JRN : ShortRelativeJump<14, "JRN">;
+def JRNL : LongRelativeJump<14, "JRN">;
+def JRNN : ShortRelativeJump<15, "JRNN">;
+def JRNNL : LongRelativeJump<15, "JRNN">;
+
+def NOP : Instruction {
+  bits<16> Inst = 0x0300;
+  let Namespace = "TMS340";
+  let Size = 2;
+  let OutOperandList = (outs);
+  let InOperandList = (ins);
+  let AsmString = "NOP";
+  let mayLoad = 0;
+  let mayStore = 0;
+  let hasSideEffects = 0;
+}
 
 class FieldMoveAbsolute<bits<11> Opcode, dag Outs, dag Ins>
     : LongImmInst<Opcode, "MOVE", Outs, Ins> {

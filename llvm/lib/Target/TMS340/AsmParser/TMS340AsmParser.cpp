@@ -76,6 +76,9 @@ private:
   bool parseMoveOperand(MoveOperand &Operand);
   bool parseOptionalFieldSelector(MCOperand &Field, SMRange &Range);
   bool parseBitAddress(MCOperand &Operand, SMRange &Range);
+  bool parsePCOffset(int64_t &Words, SMLoc &Start);
+  bool parseRelativeJump(StringRef Name, SMLoc NameLoc,
+                         OperandVector &Operands);
   bool parseAbsoluteJump(StringRef Name, SMLoc NameLoc,
                          OperandVector &Operands);
   bool parseJumpRegister(StringRef Name, SMLoc NameLoc,
@@ -287,6 +290,65 @@ static unsigned getJumpCondition(StringRef Suffix) {
       .CaseLower("XZ", 14)
       .CaseLower("XNZ", 15)
       .Default(16);
+}
+
+bool TMS340AsmParser::parsePCOffset(int64_t &Words, SMLoc &Start) {
+  MCAsmParser &Parser = getParser();
+  Start = Parser.getTok().getLoc();
+  if (!parseOptionalToken(AsmToken::Dollar))
+    return Error(Start, "expected a PC-relative target starting with '$'");
+  int64_t Bits = 0;
+  if ((Parser.getTok().is(AsmToken::Plus) ||
+       Parser.getTok().is(AsmToken::Minus)) &&
+      Parser.parseAbsoluteExpression(Bits))
+    return true;
+  if (Bits % 16)
+    return Error(Start, "branch target must be aligned to 16 bits");
+  Words = Bits / 16;
+  return false;
+}
+
+bool TMS340AsmParser::parseRelativeJump(StringRef Name, SMLoc NameLoc,
+                                        OperandVector &Operands) {
+  const unsigned Condition = getJumpCondition(Name.drop_front(2));
+  if (Condition == 16)
+    return Error(NameLoc, "unknown jump condition");
+
+  MCAsmParser &Parser = getParser();
+  int64_t Words;
+  SMLoc Start;
+  if (parsePCOffset(Words, Start))
+    return true;
+  SMLoc End = Parser.getTok().getLoc();
+  const bool ForceLong = parseOptionalToken(AsmToken::Comma);
+  if (ForceLong) {
+    if (!Parser.getTok().is(AsmToken::Identifier) ||
+        !Parser.getTok().getIdentifier().equals_insensitive("L"))
+      return Error(Parser.getTok().getLoc(),
+                   "expected 'L' to select the long jump");
+    Parser.Lex();
+  }
+  if (Parser.parseEOL())
+    return true;
+
+  if (Words == 1 && !ForceLong) {
+    Operands.push_back(
+        std::make_unique<TMS340Operand>(Name, NameLoc, TMS340::NOP));
+    return false;
+  }
+
+  const int64_t ShortOffset = Words - 1;
+  const bool UseShort = !ForceLong && ShortOffset >= -127 && ShortOffset <= 127;
+  const int64_t Offset = UseShort ? ShortOffset : Words - 2;
+  if (!isInt<16>(Offset))
+    return Error(Start,
+                 "relative jump displacement does not fit signed 16 bits");
+  const unsigned Opcode = UseShort ? TMS340::ShortJumpOpcodes[Condition]
+                                   : TMS340::LongJumpOpcodes[Condition];
+  Operands.push_back(std::make_unique<TMS340Operand>(Name, NameLoc, Opcode));
+  Operands.push_back(std::make_unique<TMS340Operand>(
+      MCOperand::createImm(Offset), Start, End));
+  return false;
 }
 
 bool TMS340AsmParser::parseAbsoluteJump(StringRef Name, SMLoc NameLoc,
@@ -524,6 +586,15 @@ bool TMS340AsmParser::parseInstruction(ParseInstructionInfo &, StringRef Name,
     return parseJumpRegister(Name, NameLoc, Operands);
   if (Name.starts_with_insensitive("JA"))
     return parseAbsoluteJump(Name, NameLoc, Operands);
+  if (Name.starts_with_insensitive("JR"))
+    return parseRelativeJump(Name, NameLoc, Operands);
+  if (Name.equals_insensitive("NOP")) {
+    if (getParser().parseEOL())
+      return true;
+    Operands.push_back(
+        std::make_unique<TMS340Operand>(Name, NameLoc, TMS340::NOP));
+    return false;
+  }
   if (Name.equals_insensitive("SETF"))
     return parseSetField(Name, NameLoc, Operands);
   const unsigned FieldOpcode = StringSwitch<unsigned>(Name)
@@ -709,9 +780,9 @@ bool TMS340AsmParser::matchAndEmitInstruction(SMLoc IDLoc, unsigned &Opcode,
   Opcode = Mnemonic.getOpcode();
   Inst.setOpcode(Opcode);
   Inst.setLoc(IDLoc);
-  const MCOperand Dst =
-      static_cast<const TMS340Operand &>(*Operands.back()).getValue();
-  Inst.addOperand(Dst);
+  if (Operands.size() > 1)
+    Inst.addOperand(
+        static_cast<const TMS340Operand &>(*Operands.back()).getValue());
   for (size_t I = 1; I + 1 < Operands.size(); ++I)
     Inst.addOperand(
         static_cast<const TMS340Operand &>(*Operands[I]).getValue());

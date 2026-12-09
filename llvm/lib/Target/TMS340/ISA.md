@@ -793,6 +793,31 @@ Assembly Language Tools User's Guide p. 6-31. [TI manuals][guides]
   ../../../test/MC/TMS340/jump-absolute-truncated.txt
 [jump-absolute-symbolic]: ../../../test/MC/TMS340/jump-absolute-symbolic.s
 
+### `JRcc Address`
+
+The condition suffixes match `JAcc`. Instructions with an 8-bit
+displacement replace the low byte of `1100 CCCC 00000000`. The usable
+short range is -127 through +127 words, excluding zero. Low bytes
+`0x00` and `0x80` select the long relative and absolute formats.
+
+The long form has a signed 16-bit displacement in its second word.
+Both displacements count 16-bit words from the end of the
+instruction. In printed assembly, `$` is the start of the current
+instruction and the addend is in bits. The `, L` suffix preserves a
+long encoding when the same target fits the short form. An automatic
+jump to the next word uses the TI `NOP` substitution.
+
+See TMS34010 pp. 12-94 through 12-97 and TMS34020 pp. 13-137 through
+13-140. [TI manuals][guides]
+
+[Round trips][jump-relative], [diagnostics][jump-relative-invalid],
+and [truncation checks][jump-relative-truncated] cover both CPUs.
+
+[jump-relative]: ../../../test/MC/TMS340/jump-relative.s
+[jump-relative-invalid]: ../../../test/MC/TMS340/jump-relative-invalid.s
+[jump-relative-truncated]:
+  ../../../test/MC/TMS340/jump-relative-truncated.txt
+
 [guides]: https://bitsavers.org/components/ti/TMS340xx/
 [td]: TMS340.td
 [round-trip]: ../../../test/MC/TMS340/movk.s

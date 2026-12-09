@@ -62,6 +62,7 @@ public:
 
 private:
   void printOperand(const MCInst *MI, unsigned OpNo, raw_ostream &OS);
+  void printRelativeTarget(const MCInst *MI, unsigned OpNo, raw_ostream &OS);
   void printLongImmRegister(const MCInst *MI, unsigned OpNo, raw_ostream &OS);
 };
 
@@ -149,6 +150,17 @@ void TMS340InstPrinter::printOperand(const MCInst *MI, unsigned OpNo,
     MAI.printExpr(OS, *Op.getExpr());
   else
     OS << Op.getImm();
+}
+
+void TMS340InstPrinter::printRelativeTarget(const MCInst *MI, unsigned OpNo,
+                                            raw_ostream &OS) {
+  const int64_t Size = MII.get(MI->getOpcode()).getSize();
+  const int64_t Bits = (MI->getOperand(OpNo).getImm() + Size / 2) * 16;
+  OS << '$';
+  if (Bits > 0)
+    OS << '+';
+  if (Bits)
+    OS << Bits;
 }
 
 void TMS340InstPrinter::printLongImmRegister(const MCInst *MI, unsigned OpNo,

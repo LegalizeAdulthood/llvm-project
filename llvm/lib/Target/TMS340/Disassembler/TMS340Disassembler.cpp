@@ -182,6 +182,8 @@ static unsigned getInstructionSize(uint16_t Word) {
     return 10;
   if ((Word & 0xf0ff) == 0xc080) // JAcc
     return 6;
+  if ((Word & 0xf0ff) == 0xc000) // Long JRcc
+    return 4;
 
   switch (Word & 0xfc00) {
   case 0xac00: // MOVBrmo and MOVBmor

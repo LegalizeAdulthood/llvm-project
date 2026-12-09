@@ -25,6 +25,12 @@ namespace llvm::TMS340 {
 inline constexpr unsigned AbsoluteJumpOpcodes[] = {
     JAUC, JAP,  JALS, JAHI, JALT, JAGE, JALE, JAGT,
     JALO, JAHS, JAEQ, JANE, JAV,  JANV, JAN,  JANN};
+inline constexpr unsigned ShortJumpOpcodes[] = {
+    JRUC, JRP,  JRLS, JRHI, JRLT, JRGE, JRLE, JRGT,
+    JRLO, JRHS, JREQ, JRNE, JRV,  JRNV, JRN,  JRNN};
+inline constexpr unsigned LongJumpOpcodes[] = {
+    JRUCL, JRPL,  JRLSL, JRHIL, JRLTL, JRGEL, JRLEL, JRGTL,
+    JRLOL, JRHSL, JREQL, JRNEL, JRVL,  JRNVL, JRNL,  JRNNL};
 } // namespace llvm::TMS340
 
 #endif
