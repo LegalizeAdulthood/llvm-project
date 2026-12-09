@@ -95,6 +95,13 @@ public:
                                                       bool InSet,
                                                       bool IsPCRel) const;
 
+  /// Translate a resolved symbol difference to the target's address units.
+  virtual int64_t getAddressDifference(int64_t ByteDifference,
+                                       const MCSymbol &A,
+                                       const MCSymbol &B) const {
+    return ByteDifference;
+  }
+
   MutableArrayRef<std::pair<std::string, size_t>> getFileNames() {
     return FileNames;
   }

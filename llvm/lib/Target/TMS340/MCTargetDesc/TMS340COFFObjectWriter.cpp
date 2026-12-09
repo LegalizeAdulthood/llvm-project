@@ -101,6 +101,8 @@ public:
   void reset() override;
   void setSymbolBitOffset(const MCSymbol &Sym, int8_t Offset);
   void setOptionalImport(const MCSymbol &Sym);
+  int64_t getAddressDifference(int64_t ByteDifference, const MCSymbol &A,
+                               const MCSymbol &B) const override;
   uint64_t writeObject() override;
 };
 } // namespace
@@ -456,6 +458,13 @@ void TMS340COFFObjectWriter::writeSectionHeader(const Section &Sec) {
   W.write<uint16_t>(0); // Line count.
   W.write<uint16_t>(Sec.Flags);
   OS.write_zeros(2); // Reserved byte and memory page.
+}
+
+int64_t TMS340COFFObjectWriter::getAddressDifference(int64_t ByteDifference,
+                                                     const MCSymbol &A,
+                                                     const MCSymbol &B) const {
+  return ByteDifference * 8 + SymbolBitOffsets.lookup(&A) -
+         SymbolBitOffsets.lookup(&B);
 }
 
 uint64_t TMS340COFFObjectWriter::toBitAddress(const MCSymbol &Sym,

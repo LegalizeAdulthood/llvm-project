@@ -21,6 +21,7 @@
 #include "llvm/MC/MCObjectFileInfo.h"
 #include "llvm/MC/MCParser/AsmLexer.h"
 #include "llvm/MC/MCParser/MCAsmParser.h"
+#include "llvm/MC/MCParser/MCAsmParserUtils.h"
 #include "llvm/MC/MCParser/MCParsedAsmOperand.h"
 #include "llvm/MC/MCParser/MCTargetAsmParser.h"
 #include "llvm/MC/MCRegisterInfo.h"
@@ -165,6 +166,7 @@ private:
   DenseMap<MCSymbol *, ExternalDecl> ExternalDeclarations;
   bool parseExternal(ExternalKind Kind);
   void onEndOfFile() override;
+  bool parseEquate(StringRef Name);
   bool parseBSS();
   bool parseSection();
   bool parseUsect(StringRef Name, SMLoc Loc);
@@ -1530,6 +1532,17 @@ bool TMS340AsmParser::parseUsect(StringRef Name, SMLoc Loc) {
   return parseStorageSize(Name, Loc, *Section);
 }
 
+bool TMS340AsmParser::parseEquate(StringRef Name) {
+  MCAsmParser &Parser = getParser();
+  MCSymbol *Sym = nullptr;
+  const MCExpr *Value;
+  if (MCParserUtils::parseAssignmentExpression(Name, false, Parser, Sym, Value))
+    return true;
+  if (Sym)
+    Parser.getStreamer().emitAssignment(Sym, Value);
+  return false;
+}
+
 ParseStatus TMS340AsmParser::parseLabeledDirective(StringRef Label, SMLoc Loc) {
   if (!getSTI().hasFeature(TMS340::FeatureTICOFF))
     return ParseStatus::NoMatch;
@@ -1538,13 +1551,16 @@ ParseStatus TMS340AsmParser::parseLabeledDirective(StringRef Label, SMLoc Loc) {
   if (!HasColon && Label.starts_with("."))
     return ParseStatus::NoMatch;
   const AsmToken Op = HasColon ? Parser.getLexer().peekTok() : Parser.getTok();
-  if (!Op.is(AsmToken::Identifier) ||
-      !Op.getIdentifier().equals_insensitive(".usect"))
+  if (!Op.is(AsmToken::Identifier))
+    return ParseStatus::NoMatch;
+  StringRef Name = Op.getIdentifier();
+  const bool IsUsect = Name.equals_insensitive(".usect");
+  if (!IsUsect && !Name.equals_insensitive(".set"))
     return ParseStatus::NoMatch;
   if (HasColon)
     Parser.Lex();
   Parser.Lex();
-  return parseUsect(Label, Loc);
+  return IsUsect ? parseUsect(Label, Loc) : parseEquate(Label);
 }
 
 bool TMS340AsmParser::parseExternal(ExternalKind Kind) {

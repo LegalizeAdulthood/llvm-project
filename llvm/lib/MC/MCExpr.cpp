@@ -283,7 +283,8 @@ static void attemptToFoldSymbolOffsetDifference(const MCAssembler *Asm,
   if (!Asm->getWriter().isSymbolRefDifferenceFullyResolved(SA, SB, InSet))
     return;
 
-  auto FinalizeFolding = [&]() {
+  auto FinalizeFolding = [&](int64_t ByteDifference) {
+    Addend += Asm->getWriter().getAddressDifference(ByteDifference, SA, SB);
     // Pointers to Thumb symbols need to have their low-bit set to allow
     // for interworking.
     if (Asm->isThumbFunc(&SA))
@@ -312,13 +313,11 @@ static void attemptToFoldSymbolOffsetDifference(const MCAssembler *Asm,
     // If both symbols are in the same fragment, return the difference of their
     // offsets. canGetFragmentOffset(FA) may be false.
     if (FA == FB && !SA.isVariable() && !SB.isVariable()) {
-      Addend += SA.getOffset() - SB.getOffset();
-      return FinalizeFolding();
+      return FinalizeFolding(SA.getOffset() - SB.getOffset());
     }
 
     // Eagerly evaluate when layout is finalized.
-    Addend += Asm->getSymbolOffset(SA) - Asm->getSymbolOffset(SB);
-    FinalizeFolding();
+    FinalizeFolding(Asm->getSymbolOffset(SA) - Asm->getSymbolOffset(SB));
   } else {
     // When layout is not finalized, our ability to resolve differences between
     // symbols is limited to specific cases where the fragments between two
@@ -363,8 +362,7 @@ static void attemptToFoldSymbolOffsetDifference(const MCAssembler *Asm,
       if (&*F == FA) {
         // If FA and FB belong to the same subsection, the loop will find FA and
         // we can resolve the difference.
-        Addend += Reverse ? -Displacement : Displacement;
-        FinalizeFolding();
+        FinalizeFolding(Reverse ? -Displacement : Displacement);
         return;
       }
 
