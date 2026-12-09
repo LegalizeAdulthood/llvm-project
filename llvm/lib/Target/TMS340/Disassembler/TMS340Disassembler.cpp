@@ -50,11 +50,12 @@ static DecodeStatus DecodeGR32RegisterClass(MCInst &Inst, uint64_t Encoding,
   return MCDisassembler::Success;
 }
 
+template <unsigned Limit = 32>
 static DecodeStatus decodeCompactImmediate(MCInst &Inst, uint64_t Encoding,
                                            uint64_t Address,
                                            const MCDisassembler *Decoder) {
-  // Zero in the five-bit field encodes the constant 32.
-  Inst.addOperand(MCOperand::createImm(Encoding == 0 ? 32 : Encoding));
+  // Zero in the encoded field represents the largest count.
+  Inst.addOperand(MCOperand::createImm(Encoding == 0 ? Limit : Encoding));
   return MCDisassembler::Success;
 }
 
@@ -190,9 +191,10 @@ static DecodeStatus decodeShortLoopTarget(MCInst &Inst, uint64_t Encoding,
 
 static unsigned getInstructionSize(uint16_t Word, const MCSubtargetInfo &STI) {
   if (STI.hasFeature(TMS340::FeatureTMS34020)) {
-    // CEXECL, CMOVCS, CMOVGC, CMOVCG
+    // Long coprocessor commands and transfers
     if (Word == 0x0600 || (Word & 0xffe0) == 0x0620 ||
-        (Word & 0xffc0) == 0x0640)
+        (Word & 0xffc0) == 0x0640 || (Word & 0xffe0) == 0x06a0 ||
+        (Word & 0xffe0) == 0x06c0)
       return 6;
     if ((Word & 0xff80) == 0xd800) // CEXECS
       return 4;

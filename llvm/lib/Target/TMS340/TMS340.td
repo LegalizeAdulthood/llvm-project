@@ -710,6 +710,38 @@ def CMOVCG2 : CoprocessorCommandInst<"CMOVCG\t$dst1, $dst2, 1, $command, $id",
   let Inst{20-16} = dst2;
 }
 
+def CoprocessorCount64 : Operand<i32> {
+  let DecoderMethod = "decodeCompactImmediate<16>";
+}
+
+class CoprocessorMemoryCountInst<string Assembly, bit Wide>
+    : CoprocessorCommandInst<
+          Assembly, (outs GR32:$ptr),
+          (ins GR32:$oldPtr, !if(Wide, CoprocessorCount64, CompactImm):$count,
+               i32imm:$command, i32imm:$id)> {
+  bits<5> ptr;
+  bits<5> count;
+  bits<5> transfers = !if(Wide, {count{3-0}, 0}, count);
+  let Constraints = "$oldPtr = $ptr";
+  let Inst{23} = Wide;
+  let Inst{22-21} = 0;
+}
+
+class CoprocessorToMemory<bits<11> Opcode, string Pointer, bit Wide>
+    : CoprocessorMemoryCountInst<
+          "CMOVCM\t"#Pointer#", $count, "#!if(Wide, "1", "0")#", $command, $id",
+          Wide> {
+  let Inst{15-5} = Opcode;
+  let Inst{4-0} = ptr;
+  let Inst{20-16} = transfers;
+  let mayStore = 1;
+}
+
+def CMOVCMPost32 : CoprocessorToMemory<0x035, "*$ptr+", 0>;
+def CMOVCMPost64 : CoprocessorToMemory<0x035, "*$ptr+", 1>;
+def CMOVCMPre32 : CoprocessorToMemory<0x036, "-*$ptr", 0>;
+def CMOVCMPre64 : CoprocessorToMemory<0x036, "-*$ptr", 1>;
+
 class InterruptReturn<bits<16> Word, string Mnemonic>
     : FixedSystemInst<Word, Mnemonic> {
   let Uses = [SP];

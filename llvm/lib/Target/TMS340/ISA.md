@@ -1818,6 +1818,27 @@ forms. See TMS34020 pp. 13-59--13-60. [TI manuals][guides]
 [coprocessor-read-invalid]:
   ../../../test/MC/TMS340/coprocessor-read-invalid.s
 
+### Coprocessor-to-memory transfers
+
+[`CMOVCM *Rd+, count, size, command [, ID]`][td] writes to
+memory with postincrement. `CMOVCM -*Rd, count, size, command
+[, ID]` uses predecrement. Both update Rd and move one
+32-bit word per transfer. Size 0 accepts 1--32 words. Size 1
+accepts 1--16 pairs and encodes twice the count. The maximum
+count in either form encodes zero.
+
+The first word is `0x06a0` or `0x06c0` with Rd in bits 4-0.
+In the second word, bit 7 is size and bits 4-0 are the
+encoded transfer count.
+
+[Round trips and CPU gating][coprocessor-to-memory] and
+[operand diagnostics][coprocessor-to-memory-invalid] cover
+both forms. See TMS34020 pp. 13-61 and 13-63. [TI manuals][guides]
+
+[coprocessor-to-memory]: ../../../test/MC/TMS340/coprocessor-to-memory.s
+[coprocessor-to-memory-invalid]:
+  ../../../test/MC/TMS340/coprocessor-to-memory-invalid.s
+
 [guides]: https://bitsavers.org/components/ti/TMS340xx/
 [td]: TMS340.td
 [round-trip]: ../../../test/MC/TMS340/movk.s

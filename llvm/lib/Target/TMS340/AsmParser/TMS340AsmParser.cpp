@@ -145,6 +145,8 @@ private:
                             OperandVector &Operands);
   bool parseCoprocessorReadPair(CoprocessorOperand &Command,
                                 CoprocessorOperand &ID, bool &Wide);
+  bool parseCoprocessorMemory(StringRef Name, SMLoc NameLoc,
+                              OperandVector &Operands);
   void appendCoprocessorImmediates(OperandVector &Operands,
                                    ArrayRef<CoprocessorOperand> Fields);
   ParseStatus parseDirective(AsmToken DirectiveID) override;
@@ -1326,6 +1328,52 @@ bool TMS340AsmParser::parseCoprocessorReadPair(CoprocessorOperand &Command,
   return false;
 }
 
+bool TMS340AsmParser::parseCoprocessorMemory(StringRef Name, SMLoc NameLoc,
+                                             OperandVector &Operands) {
+  if (!getSTI().hasFeature(TMS340::FeatureTMS34020))
+    return Error(NameLoc, "instruction requires: TMS34020");
+
+  MCAsmParser &Parser = getParser();
+  MoveOperand Pointer;
+  const SMLoc PointerLoc = Parser.getTok().getLoc();
+  if (parseMoveOperand(Pointer))
+    return true;
+  if (Pointer.Update == AddressUpdate::None)
+    return Error(PointerLoc, "expected postincrement or predecrement address");
+
+  CoprocessorOperand Count, Size, Command, ID;
+  if (Parser.parseComma())
+    return true;
+  const SMLoc CountLoc = Parser.getTok().getLoc();
+  if (Parser.parseAbsoluteExpression(Count.Value))
+    return true;
+  Count.Range = {CountLoc, Parser.getTok().getLoc()};
+  if (Parser.parseComma() ||
+      parseCoprocessorImmediate("coprocessor size", 1, Size))
+    return true;
+
+  const bool Wide = Size.Value == 1;
+  const unsigned Limit = Wide ? 16 : 32;
+  if (Count.Value < 1 || Count.Value > Limit)
+    return Error(CountLoc,
+                 Twine("coprocessor transfer count must be between 1 and ") +
+                     Twine(Limit));
+  if (Parser.parseComma() || parseCoprocessorCommand(Command, ID) ||
+      Parser.parseEOL())
+    return true;
+
+  const bool Pre = Pointer.Update == AddressUpdate::PreDecrement;
+  constexpr unsigned Opcodes[2][2] = {
+      {TMS340::CMOVCMPost32, TMS340::CMOVCMPost64},
+      {TMS340::CMOVCMPre32, TMS340::CMOVCMPre64}};
+  Operands.push_back(
+      std::make_unique<TMS340Operand>(Name, NameLoc, Opcodes[Pre][Wide]));
+  appendCoprocessorImmediates(Operands, {Count, Command, ID});
+  Operands.push_back(std::make_unique<TMS340Operand>(
+      Pointer.Value, Pointer.Range.Start, Pointer.Range.End));
+  return false;
+}
+
 void TMS340AsmParser::appendCoprocessorImmediates(
     OperandVector &Operands, ArrayRef<CoprocessorOperand> Fields) {
   for (const CoprocessorOperand &Field : Fields)
@@ -1394,6 +1442,8 @@ bool TMS340AsmParser::parseInstruction(ParseInstructionInfo &, StringRef Name,
     return parseCoprocessorWrite(Name, NameLoc, Operands);
   if (Name.equals_insensitive("CMOVCG"))
     return parseCoprocessorRead(Name, NameLoc, Operands);
+  if (Name.equals_insensitive("CMOVCM"))
+    return parseCoprocessorMemory(Name, NameLoc, Operands);
   if (Name.equals_insensitive("PIXT"))
     return parsePixelTransfer(Name, NameLoc, Operands);
   if (Name.equals_insensitive("FILL"))
