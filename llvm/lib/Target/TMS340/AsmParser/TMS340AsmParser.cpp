@@ -68,7 +68,12 @@ private:
   unsigned DefaultCoprocessorID = 0;
   // The MC layout stores bytes. These are the unused bits in the trailing
   // byte of a TI uninitialized section.
-  DenseMap<const MCSection *, unsigned> ReservedTailBits;
+  struct BitTail {
+    MCFragment *Fragment = nullptr;
+    size_t Byte = 0;
+    unsigned Available = 0;
+  };
+  DenseMap<MCSectionSubPair, BitTail> BitTails;
 
   MCRegister lookupRegister(StringRef Name);
   bool parseRegister(MCRegister &Reg, SMLoc &Start, SMLoc &End) override;
@@ -173,6 +178,11 @@ private:
   bool parseTIFloat(unsigned Size, StringRef Label = {}, SMLoc Loc = {});
   bool parseTIString(StringRef Label = {}, SMLoc Loc = {});
   MCSymbol *getNewTILabel(StringRef Name, SMLoc Loc);
+  BitTail &getBitTail(MCStreamer &Out);
+  void reserveBits(MCStreamer &Out, uint64_t Bits);
+  bool parseBitReservation(bool LabelAtEnd, StringRef Label = {},
+                           SMLoc Loc = {});
+  void onLabelParsed(MCSymbol *Sym) override;
   bool parseBSS();
   bool parseSection();
   bool parseUsect(StringRef Name, SMLoc Loc);
@@ -1581,27 +1591,112 @@ bool TMS340AsmParser::parseTIString(StringRef Label, SMLoc Loc) {
   });
 }
 
+TMS340AsmParser::BitTail &TMS340AsmParser::getBitTail(MCStreamer &Out) {
+  BitTail &Tail = BitTails[Out.getCurrentSection()];
+  if (!Tail.Available)
+    return Tail;
+
+  // Section switches can leave empty fragments after the partial byte.
+  // Any intervening emission has advanced to at least the next byte.
+  MCFragment *End = Out.getCurrentFragment();
+  MCFragment *F = Tail.Fragment;
+  if (F->getKind() == MCFragment::FT_Data &&
+      F->getFixedSize() == Tail.Byte + 1) {
+    while (true) {
+      if (F == End)
+        return Tail;
+      F = F->getNext();
+      if (!F || F->getKind() != MCFragment::FT_Data || F->getFixedSize())
+        break;
+    }
+  }
+
+  Tail = {};
+  return Tail;
+}
+
+void TMS340AsmParser::reserveBits(MCStreamer &Out, uint64_t Bits) {
+  BitTail &Tail = getBitTail(Out);
+  if (Bits <= Tail.Available) {
+    Tail.Available -= Bits;
+    return;
+  }
+
+  Bits -= Tail.Available;
+  if (Bits / 8)
+    Out.emitZeros(Bits / 8);
+  Tail = {};
+  if (unsigned Used = Bits % 8) {
+    Out.emitInt8(0);
+    Tail = {Out.getCurrentFragment(), Out.getCurFragSize() - 1, 8 - Used};
+  }
+}
+
+void TMS340AsmParser::onLabelParsed(MCSymbol *Sym) {
+  if (!getSTI().hasFeature(TMS340::FeatureTICOFF))
+    return;
+  MCStreamer &Out = getParser().getStreamer();
+  if (MCAssembler *Asm = Out.getAssemblerPtr())
+    if (unsigned Available = getBitTail(Out).Available)
+      setTMS340COFFSymbolBitOffset(Asm->getWriter(), *Sym,
+                                   -static_cast<int8_t>(Available));
+}
+
+bool TMS340AsmParser::parseBitReservation(bool LabelAtEnd, StringRef Label,
+                                          SMLoc Loc) {
+  MCAsmParser &Parser = getParser();
+  MCStreamer &Out = Parser.getStreamer();
+  const SMLoc SizeLoc = Parser.getTok().getLoc();
+  int64_t Bits;
+  if (Parser.checkForValidSection() || Parser.parseAbsoluteExpression(Bits) ||
+      Parser.parseEOL())
+    return true;
+  if (Bits < 0 || Bits > UINT32_MAX - 15)
+    return Error(SizeLoc, "invalid TI reservation size in bits");
+
+  MCSymbol *Sym = nullptr;
+  if (!Label.empty()) {
+    Sym = getNewTILabel(Label, Loc);
+    if (!Sym)
+      return true;
+  }
+
+  if (!Out.getAssemblerPtr()) {
+    if (Sym)
+      Out.MCStreamer::emitLabel(Sym, Loc);
+    if (Out.hasRawTextSupport())
+      Out.emitRawText(Twine(Label) + (Sym ? ":" : "") +
+                      (LabelAtEnd ? "\t.bes " : "\t.space ") + Twine(Bits));
+    return false;
+  }
+
+  // GSPA places a .bes label at the position immediately after the range.
+  if (Sym && !LabelAtEnd) {
+    Out.emitLabel(Sym, Loc);
+    onLabelParsed(Sym);
+  }
+  reserveBits(Out, Bits);
+  if (Sym && LabelAtEnd) {
+    Out.emitLabel(Sym, Loc);
+    onLabelParsed(Sym);
+  }
+  return false;
+}
+
 bool TMS340AsmParser::reserveStorage(MCSection &Section, StringRef Name,
                                      SMLoc Loc, uint64_t Bits, bool AlignWord) {
   MCStreamer &Out = getParser().getStreamer();
-  MCSymbol *Sym = Out.getContext().getOrCreateSymbol(Name);
-  if (!Sym->isUndefined() || Sym->isCommon())
-    return Error(Loc, Twine("symbol '") + Name + "' is already defined");
-
-  unsigned &Tail = ReservedTailBits[&Section];
+  MCSymbol *Sym = getNewTILabel(Name, Loc);
+  if (!Sym)
+    return true;
   Out.pushSection();
   Out.switchSection(&Section);
-  if (AlignWord) {
+  if (AlignWord)
     Out.emitValueToAlignment(Align(2));
-    Tail = 0;
-  }
   Out.emitLabel(Sym, Loc);
-  if (Tail && Out.getAssemblerPtr())
-    setTMS340COFFSymbolBitOffset(Out.getAssemblerPtr()->getWriter(), *Sym,
-                                 -static_cast<int8_t>(Tail));
-  if (Bits > Tail)
-    Out.emitZeros(divideCeil(Bits - Tail, 8));
-  Tail = (Tail - Bits) & 7;
+  onLabelParsed(Sym);
+  if (Out.getAssemblerPtr())
+    reserveBits(Out, Bits);
   Out.popSection();
   return false;
 }
@@ -1712,7 +1807,9 @@ ParseStatus TMS340AsmParser::parseLabeledDirective(StringRef Label, SMLoc Loc) {
   const unsigned IntegerSize = getTIIntegerSize(Name.lower());
   const bool IsString = Name.equals_insensitive(".string");
   const unsigned FloatSize = getTIFloatSize(Name.lower());
-  if (!IsUsect && !IntegerSize && !IsString && !FloatSize &&
+  const bool IsBes = Name.equals_insensitive(".bes");
+  const bool IsReservation = IsBes || Name.equals_insensitive(".space");
+  if (!IsUsect && !IntegerSize && !IsString && !FloatSize && !IsReservation &&
       !Name.equals_insensitive(".set"))
     return ParseStatus::NoMatch;
   if (HasColon)
@@ -1724,6 +1821,8 @@ ParseStatus TMS340AsmParser::parseLabeledDirective(StringRef Label, SMLoc Loc) {
     return parseTIString(Label, Loc);
   if (FloatSize)
     return parseTIFloat(FloatSize, Label, Loc);
+  if (IsReservation)
+    return parseBitReservation(IsBes, Label, Loc);
   return IsUsect ? parseUsect(Label, Loc) : parseEquate(Label);
 }
 
@@ -1778,17 +1877,16 @@ ParseStatus TMS340AsmParser::parseDirective(AsmToken DirectiveID) {
       return parseTIString();
     if (unsigned Size = getTIFloatSize(Name.lower()))
       return parseTIFloat(Size);
+    if (Name.equals_insensitive(".space") || Name.equals_insensitive(".bes"))
+      return parseBitReservation(Name.equals_insensitive(".bes"));
   }
   if (getSTI().hasFeature(TMS340::FeatureTICOFF) &&
       DirectiveID.getIdentifier().equals_insensitive(".sect"))
     return parseSection();
   if (getSTI().hasFeature(TMS340::FeatureTICOFF) &&
       DirectiveID.getIdentifier().equals_insensitive(".bss")) {
-    if (getParser().getTok().is(AsmToken::EndOfStatement)) {
-      ReservedTailBits.erase(
-          getParser().getContext().getObjectFileInfo()->getBSSSection());
+    if (getParser().getTok().is(AsmToken::EndOfStatement))
       return ParseStatus::NoMatch;
-    }
     return parseBSS();
   }
   if (!DirectiveID.getIdentifier().equals_insensitive(".coproc"))

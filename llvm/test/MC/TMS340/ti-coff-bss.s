@@ -15,7 +15,7 @@
         .section .more,"aw"
         .short 0x1234
         .bss
-        .space 3
+        .zero 3
         .data
         .short 0x5555
         .text
