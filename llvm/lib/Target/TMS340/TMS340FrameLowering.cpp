@@ -1,0 +1,143 @@
+//===-- TMS340FrameLowering.cpp - TMS340 stack frames
+//----------------------===//
+//
+// Part of the LLVM Project, under the Apache License v2.0 with LLVM Exceptions.
+// See https://llvm.org/LICENSE.txt for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+//
+//===----------------------------------------------------------------------===//
+
+#include "TMS340FrameLowering.h"
+#include "MCTargetDesc/TMS340MCTargetDesc.h"
+#include "llvm/ADT/BitVector.h"
+#include "llvm/ADT/STLExtras.h"
+#include "llvm/CodeGen/MachineFrameInfo.h"
+#include "llvm/CodeGen/MachineInstrBuilder.h"
+#include "llvm/CodeGen/TargetInstrInfo.h"
+#include "llvm/CodeGen/TargetSubtargetInfo.h"
+#include "llvm/IR/Function.h"
+#include "llvm/Support/ErrorHandling.h"
+#include <iterator>
+
+using namespace llvm;
+
+bool TMS340FrameLowering::hasFPImpl(const MachineFunction &MF) const {
+  const MachineFrameInfo &MFI = MF.getFrameInfo();
+  for (int FI = MFI.getObjectIndexBegin(); FI < MFI.getObjectIndexEnd(); ++FI)
+    if (MFI.getStackID(FI) == TargetStackID::Default &&
+        !MFI.isDeadObjectIndex(FI))
+      return true;
+  return false;
+}
+
+void TMS340FrameLowering::determineCalleeSaves(MachineFunction &MF,
+                                               BitVector &SavedRegs,
+                                               RegScavenger *RS) const {
+  TargetFrameLowering::determineCalleeSaves(MF, SavedRegs, RS);
+  // The return handles both stack pointers independently of CSR spills.
+  SavedRegs.reset(TMS340::SP);
+  SavedRegs.reset(TMS340::B15);
+  SavedRegs.reset(TMS340::A14);
+  if (hasFP(MF))
+    SavedRegs.set(TMS340::A13);
+}
+
+bool TMS340FrameLowering::assignCalleeSavedSpillSlots(
+    MachineFunction &MF, const TargetRegisterInfo *,
+    std::vector<CalleeSavedInfo> &CSI) const {
+  MachineFrameInfo &MFI = MF.getFrameInfo();
+  int64_t Offset = -4;
+  for (CalleeSavedInfo &Save : CSI) {
+    // System-stack offsets are relative to the SP at function entry.
+    int FI = MFI.CreateFixedSpillStackObject(4, Offset);
+    MFI.setStackID(FI, TargetStackID::NoAlloc);
+    Save.setFrameIdx(FI);
+    Offset -= 4;
+  }
+  return true;
+}
+
+bool TMS340FrameLowering::spillCalleeSavedRegisters(
+    MachineBasicBlock &MBB, MachineBasicBlock::iterator Where,
+    ArrayRef<CalleeSavedInfo> CSI, const TargetRegisterInfo *) const {
+  MachineFunction &MF = *MBB.getParent();
+  const TargetInstrInfo &TII = *MF.getSubtarget().getInstrInfo();
+  for (const CalleeSavedInfo &Save : CSI) {
+    auto *MMO = MF.getMachineMemOperand(
+        MachinePointerInfo::getFixedStack(MF, Save.getFrameIdx()),
+        MachineMemOperand::MOStore, 4, Align(4));
+    BuildMI(MBB, Where, DebugLoc(), TII.get(TMS340::MOVErmd), TMS340::SP)
+        .addReg(Save.getReg())
+        .addReg(TMS340::SP)
+        .addImm(1)
+        .addMemOperand(MMO)
+        .setMIFlag(MachineInstr::FrameSetup);
+  }
+  return true;
+}
+
+bool TMS340FrameLowering::restoreCalleeSavedRegisters(
+    MachineBasicBlock &MBB, MachineBasicBlock::iterator Where,
+    MutableArrayRef<CalleeSavedInfo> CSI, const TargetRegisterInfo *) const {
+  MachineFunction &MF = *MBB.getParent();
+  const TargetInstrInfo &TII = *MF.getSubtarget().getInstrInfo();
+  for (const CalleeSavedInfo &Save : reverse(CSI)) {
+    auto *MMO = MF.getMachineMemOperand(
+        MachinePointerInfo::getFixedStack(MF, Save.getFrameIdx()),
+        MachineMemOperand::MOLoad, 4, Align(4));
+    BuildMI(MBB, Where, DebugLoc(), TII.get(TMS340::MOVEmpr), Save.getReg())
+        .addDef(TMS340::SP)
+        .addReg(TMS340::SP)
+        .addImm(1)
+        .addMemOperand(MMO)
+        .setMIFlag(MachineInstr::FrameDestroy);
+  }
+  return true;
+}
+
+void TMS340FrameLowering::emitPrologue(MachineFunction &MF,
+                                       MachineBasicBlock &MBB) const {
+  const MachineFrameInfo &MFI = MF.getFrameInfo();
+  if (MFI.hasVarSizedObjects() || MFI.getMaxAlign() > Align(4) ||
+      MFI.getStackSize() > 4095)
+    reportFatalUsageError("unsupported TMS340 program-stack layout");
+  if (!hasFP(MF))
+    return;
+
+  const TargetInstrInfo &TII = *MF.getSubtarget().getInstrInfo();
+  auto Where = MBB.begin();
+  while (Where != MBB.end() && Where->getFlag(MachineInstr::FrameSetup))
+    ++Where;
+  BuildMI(MBB, Where, DebugLoc(), TII.get(TMS340::MOVErr), TMS340::A13)
+      .addReg(TMS340::A14)
+      .setMIFlag(MachineInstr::FrameSetup);
+  if (MFI.getStackSize())
+    BuildMI(MBB, Where, DebugLoc(), TII.get(TMS340::ADDIW), TMS340::A14)
+        .addReg(TMS340::A14)
+        .addImm(MFI.getStackSize() * 8)
+        .setMIFlag(MachineInstr::FrameSetup);
+}
+
+void TMS340FrameLowering::emitEpilogue(MachineFunction &MF,
+                                       MachineBasicBlock &MBB) const {
+  const MachineFrameInfo &MFI = MF.getFrameInfo();
+  const TargetInstrInfo &TII = *MF.getSubtarget().getInstrInfo();
+  auto Where = MBB.getFirstTerminator();
+  while (Where != MBB.begin() &&
+         std::prev(Where)->getFlag(MachineInstr::FrameDestroy))
+    --Where;
+  if (!MF.getFunction().arg_empty()) {
+    // Before the CSR restores, SP points below the saves, return PC, and
+    // saved incoming program-stack pointer, in that order.
+    unsigned SavedSTKOffset = 32 * (MFI.getCalleeSavedInfo().size() + 1);
+    BuildMI(MBB, Where, DebugLoc(), TII.get(TMS340::MOVEmor), TMS340::A14)
+        .addReg(TMS340::SP)
+        .addImm(SavedSTKOffset)
+        .addImm(1)
+        .setMIFlag(MachineInstr::FrameDestroy);
+  } else if (MFI.getStackSize()) {
+    BuildMI(MBB, Where, DebugLoc(), TII.get(TMS340::MOVErr), TMS340::A14)
+        .addReg(TMS340::A13)
+        .setMIFlag(MachineInstr::FrameDestroy);
+  }
+}

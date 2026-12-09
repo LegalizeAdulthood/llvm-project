@@ -18,6 +18,7 @@ include_directories(BEFORE
 add_llvm_target(TMS340CodeGen
   TMS340AsmPrinter.cpp
   TMS340CodeGen.cpp
+  TMS340FrameLowering.cpp
 
   LINK_COMPONENTS
   AsmPrinter

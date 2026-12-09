@@ -1,5 +1,4 @@
-//===-- TMS340CodeGen.cpp - TMS34010 leaf code generation
-//------------------===//
+//===-- TMS340CodeGen.cpp - TMS340 code generation ------------------------===//
 //
 // Part of the LLVM Project, under the Apache License v2.0 with LLVM Exceptions.
 // See https://llvm.org/LICENSE.txt for license information.
@@ -8,14 +7,15 @@
 //===----------------------------------------------------------------------===//
 
 #include "MCTargetDesc/TMS340MCTargetDesc.h"
+#include "TMS340FrameLowering.h"
 #include "TargetInfo/TMS340TargetInfo.h"
+#include "llvm/ADT/STLExtras.h"
 #include "llvm/CodeGen/CodeGenTargetMachineImpl.h"
 #include "llvm/CodeGen/MachineFrameInfo.h"
 #include "llvm/CodeGen/MachineInstrBuilder.h"
 #include "llvm/CodeGen/SelectionDAGISel.h"
 #include "llvm/CodeGen/SelectionDAGNodes.h"
 #include "llvm/CodeGen/SelectionDAGTargetInfo.h"
-#include "llvm/CodeGen/TargetFrameLowering.h"
 #include "llvm/CodeGen/TargetInstrInfo.h"
 #include "llvm/CodeGen/TargetLowering.h"
 #include "llvm/CodeGen/TargetLoweringObjectFileImpl.h"
@@ -23,6 +23,7 @@
 #include "llvm/CodeGen/TargetSubtargetInfo.h"
 #include "llvm/IR/Function.h"
 #include "llvm/IR/GlobalVariable.h"
+#include "llvm/IR/Instructions.h"
 #include "llvm/InitializePasses.h"
 #include "llvm/MC/TargetRegistry.h"
 #include "llvm/Support/ErrorHandling.h"
@@ -44,16 +45,13 @@ void initializeTMS340ISelLegacyPass(PassRegistry &);
 void initializeTMS340AsmPrinterPass(PassRegistry &);
 
 namespace TMS340ISD {
-enum NodeType : unsigned { RET = ISD::BUILTIN_OP_END };
-}
-class TMS340FrameLowering : public TargetFrameLowering {
-public:
-  TMS340FrameLowering() : TargetFrameLowering(StackGrowsUp, Align(4), 0) {}
-
-  void emitPrologue(MachineFunction &MF, MachineBasicBlock &) const override;
-  void emitEpilogue(MachineFunction &, MachineBasicBlock &) const override {}
-  bool hasFPImpl(const MachineFunction &) const override { return false; }
+enum NodeType : unsigned {
+  RET = ISD::BUILTIN_OP_END,
+  CALL,
+  SAVE_PROGRAM_SP,
+  PUSH_ARGUMENT,
 };
+}
 
 } // namespace llvm
 
@@ -63,6 +61,8 @@ class TMS340RegisterInfo : public TMS340GenRegisterInfo {
 public:
   TMS340RegisterInfo();
   const MCPhysReg *getCalleeSavedRegs(const MachineFunction *) const override;
+  const uint32_t *getCallPreservedMask(const MachineFunction &,
+                                       CallingConv::ID) const override;
   BitVector getReservedRegs(const MachineFunction &) const override;
   bool eliminateFrameIndex(MachineBasicBlock::iterator, int, unsigned,
                            RegScavenger *) const override;
@@ -79,6 +79,18 @@ public:
                    const DebugLoc &DL, Register Dst, Register Src, bool KillSrc,
                    bool RenamableDst = false,
                    bool RenamableSrc = false) const override;
+
+  void storeRegToStackSlot(MachineBasicBlock &MBB,
+                           MachineBasicBlock::iterator Where, Register Src,
+                           bool Kill, int FI, const TargetRegisterClass *,
+                           Register VReg,
+                           MachineInstr::MIFlag Flags) const override;
+  void loadRegFromStackSlot(MachineBasicBlock &MBB,
+                            MachineBasicBlock::iterator Where, Register Dst,
+                            int FI, const TargetRegisterClass *, Register VReg,
+                            unsigned SubReg,
+                            MachineInstr::MIFlag Flags) const override;
+  bool expandPostRAPseudo(MachineInstr &MI) const override;
 };
 
 class TMS340TargetLowering : public TargetLowering {
@@ -153,6 +165,7 @@ public:
 
 private:
   bool selectAbsoluteGlobal(SDValue Address, SDValue &Symbol);
+  bool selectFrameSlot(SDValue Address, SDValue &Base);
 #include "TMS340GenDAGISel.inc"
 };
 
@@ -186,19 +199,41 @@ TMS340RegisterInfo::getCalleeSavedRegs(const MachineFunction *) const {
   return CSR_TMS340_SaveList;
 }
 
+const uint32_t *
+TMS340RegisterInfo::getCallPreservedMask(const MachineFunction &,
+                                         CallingConv::ID) const {
+  return CSR_TMS340_RegMask;
+}
+
 BitVector TMS340RegisterInfo::getReservedRegs(const MachineFunction &) const {
   BitVector Reserved(getNumRegs());
   markSuperRegs(Reserved, TMS340::SP);
-  markSuperRegs(Reserved, TMS340::B15);
+  // Indexed stack accesses and register arithmetic use the A register bank.
+  for (MCPhysReg Reg : TMS340::GR32RegClass)
+    if (getEncodingValue(Reg) & 0x10)
+      markSuperRegs(Reserved, Reg);
   markSuperRegs(Reserved, TMS340::A13);
   markSuperRegs(Reserved, TMS340::A14);
   return Reserved;
 }
 
-bool TMS340RegisterInfo::eliminateFrameIndex(MachineBasicBlock::iterator, int,
-                                             unsigned, RegScavenger *) const {
-  reportFatalUsageError(
-      "TMS340 code generation does not yet support stack slots");
+bool TMS340RegisterInfo::eliminateFrameIndex(MachineBasicBlock::iterator Where,
+                                             int SPAdj, unsigned FIOperand,
+                                             RegScavenger *) const {
+  MachineInstr &MI = *Where;
+  const MachineFrameInfo &MFI = MI.getMF()->getFrameInfo();
+  if (SPAdj ||
+      (MI.getOpcode() != TMS340::MOVEmor && MI.getOpcode() != TMS340::MOVErmo))
+    reportFatalUsageError("unsupported TMS340 frame-index instruction");
+
+  MachineOperand &Base = MI.getOperand(FIOperand);
+  MachineOperand &Disp = MI.getOperand(MI.getNumExplicitOperands() - 2);
+  int64_t Offset = MFI.getObjectOffset(Base.getIndex()) * 8 + Disp.getImm();
+  if (!isInt<16>(Offset))
+    reportFatalUsageError("TMS340 program-stack displacement exceeds 16 bits");
+  Base.ChangeToRegister(TMS340::A13, false);
+  Disp.setImm(Offset);
+  return false;
 }
 
 void TMS340InstrInfo::copyPhysReg(MachineBasicBlock &MBB,
@@ -212,11 +247,66 @@ void TMS340InstrInfo::copyPhysReg(MachineBasicBlock &MBB,
               getKillRegState(KillSrc) | getRenamableRegState(RenamableSrc));
 }
 
-void TMS340FrameLowering::emitPrologue(MachineFunction &MF,
-                                       MachineBasicBlock &) const {
-  if (MF.getFrameInfo().getStackSize())
-    reportFatalUsageError(
-        "TMS340 code generation does not yet support stack frames");
+void TMS340InstrInfo::storeRegToStackSlot(MachineBasicBlock &MBB,
+                                          MachineBasicBlock::iterator Where,
+                                          Register Src, bool Kill, int FI,
+                                          const TargetRegisterClass *, Register,
+                                          MachineInstr::MIFlag Flags) const {
+  MachineFunction &MF = *MBB.getParent();
+  auto *MMO = MF.getMachineMemOperand(MachinePointerInfo::getFixedStack(MF, FI),
+                                      MachineMemOperand::MOStore, 4,
+                                      MF.getFrameInfo().getObjectAlign(FI));
+  BuildMI(MBB, Where, DebugLoc(), get(TMS340::MOVErmo))
+      .addFrameIndex(FI)
+      .addReg(Src, getKillRegState(Kill))
+      .addImm(0)
+      .addImm(1)
+      .addMemOperand(MMO)
+      .setMIFlag(Flags);
+}
+
+void TMS340InstrInfo::loadRegFromStackSlot(MachineBasicBlock &MBB,
+                                           MachineBasicBlock::iterator Where,
+                                           Register Dst, int FI,
+                                           const TargetRegisterClass *,
+                                           Register, unsigned SubReg,
+                                           MachineInstr::MIFlag Flags) const {
+  if (SubReg)
+    reportFatalUsageError("unsupported TMS340 spill subregister");
+
+  MachineFunction &MF = *MBB.getParent();
+  auto *MMO = MF.getMachineMemOperand(MachinePointerInfo::getFixedStack(MF, FI),
+                                      MachineMemOperand::MOLoad, 4,
+                                      MF.getFrameInfo().getObjectAlign(FI));
+  BuildMI(MBB, Where, DebugLoc(), get(TMS340::MOVEmor), Dst)
+      .addFrameIndex(FI)
+      .addImm(0)
+      .addImm(1)
+      .addMemOperand(MMO)
+      .setMIFlag(Flags);
+}
+
+bool TMS340InstrInfo::expandPostRAPseudo(MachineInstr &MI) const {
+  MachineBasicBlock &MBB = *MI.getParent();
+  auto Where = MI.getIterator();
+  switch (MI.getOpcode()) {
+  case TMS340::SaveProgramSP:
+    BuildMI(MBB, Where, MI.getDebugLoc(), get(TMS340::MOVErmd), TMS340::SP)
+        .addReg(TMS340::A14)
+        .addReg(TMS340::SP)
+        .addImm(1);
+    break;
+  case TMS340::PushArgument:
+    BuildMI(MBB, Where, MI.getDebugLoc(), get(TMS340::MOVErmp), TMS340::A14)
+        .add(MI.getOperand(0))
+        .addReg(TMS340::A14)
+        .addImm(1);
+    break;
+  default:
+    return false;
+  }
+  MI.eraseFromParent();
+  return true;
 }
 
 TMS340TargetLowering::TMS340TargetLowering(const TargetMachine &TM,
@@ -227,13 +317,47 @@ TMS340TargetLowering::TMS340TargetLowering(const TargetMachine &TM,
   setMinFunctionAlignment(Align(2));
 }
 
+static bool isStackScalar(Type *Ty) {
+  return Ty->isPointerTy() ||
+         (Ty->isIntegerTy() && Ty->getIntegerBitWidth() <= 32);
+}
+
+static SDValue assertScalarExtension(SelectionDAG &DAG, const SDLoc &DL,
+                                     SDValue Value, const ISD::InputArg &Arg) {
+  if (Arg.ArgVT != MVT::i32 && (Arg.Flags.isSExt() || Arg.Flags.isZExt()))
+    return DAG.getNode(Arg.Flags.isSExt() ? ISD::AssertSext : ISD::AssertZext,
+                       DL, MVT::i32, Value, DAG.getValueType(Arg.ArgVT));
+  return Value;
+}
+
 SDValue TMS340TargetLowering::LowerFormalArguments(
     SDValue Chain, CallingConv::ID CC, bool IsVarArg,
-    const SmallVectorImpl<ISD::InputArg> &Ins, const SDLoc &, SelectionDAG &,
-    SmallVectorImpl<SDValue> &) const {
-  if (CC != CallingConv::C || IsVarArg || !Ins.empty())
+    const SmallVectorImpl<ISD::InputArg> &Ins, const SDLoc &DL,
+    SelectionDAG &DAG, SmallVectorImpl<SDValue> &InVals) const {
+  MachineFunction &MF = DAG.getMachineFunction();
+  const Function &F = MF.getFunction();
+  if (CC != CallingConv::C || IsVarArg)
     reportFatalUsageError(
-        "TMS340 code generation supports only C functions without arguments");
+        "TMS340 code generation requires non-variadic C calls");
+  if (Ins.size() != F.arg_size() ||
+      !llvm::all_of(F.getFunctionType()->params(), isStackScalar))
+    reportFatalUsageError("TMS340 calls require scalar arguments");
+
+  // Fixed frame indices use byte offsets from the incoming A14. The
+  // corresponding hardware addresses are converted to bits after layout.
+  int64_t Offset = -4;
+  for (const ISD::InputArg &Arg : Ins) {
+    if (Arg.VT != MVT::i32 || Arg.Flags.isSRet() || Arg.Flags.isByVal() ||
+        Arg.Flags.isByRef() || Arg.Flags.isNest())
+      reportFatalUsageError("unsupported TMS340 scalar argument attributes");
+    int FI = MF.getFrameInfo().CreateFixedObject(4, Offset, true);
+    SDValue Load =
+        DAG.getLoad(MVT::i32, DL, Chain, DAG.getFrameIndex(FI, MVT::i32),
+                    MachinePointerInfo::getFixedStack(MF, FI), Align(4));
+    InVals.push_back(assertScalarExtension(DAG, DL, Load, Arg));
+    Chain = Load.getValue(1);
+    Offset -= 4;
+  }
   return Chain;
 }
 
@@ -242,26 +366,88 @@ TMS340TargetLowering::LowerReturn(SDValue Chain, CallingConv::ID, bool,
                                   const SmallVectorImpl<ISD::OutputArg> &Outs,
                                   const SmallVectorImpl<SDValue> &OutVals,
                                   const SDLoc &DL, SelectionDAG &DAG) const {
-  SDValue Cleanup = DAG.getTargetConstant(0, DL, MVT::i32);
+  const Function &F = DAG.getMachineFunction().getFunction();
+  SDValue Cleanup = DAG.getTargetConstant(F.arg_empty() ? 0 : 2, DL, MVT::i32);
   if (Outs.empty())
     return DAG.getNode(TMS340ISD::RET, DL, MVT::Other, Chain, Cleanup);
   if (Outs.size() != 1 || Outs.front().VT != MVT::i32 ||
-      Outs.front().ArgVT != MVT::i32)
+      !isStackScalar(F.getReturnType()))
     reportFatalUsageError(
-        "TMS340 code generation supports only 32-bit scalar and void returns");
+        "TMS340 code generation requires scalar or void returns");
 
   Chain = DAG.getCopyToReg(Chain, DL, TMS340::A8, OutVals.front(), SDValue());
   return DAG.getNode(TMS340ISD::RET, DL, MVT::Other, Chain, Cleanup,
                      DAG.getRegister(TMS340::A8, MVT::i32), Chain.getValue(1));
 }
 
-SDValue TMS340TargetLowering::LowerCall(CallLoweringInfo &,
-                                        SmallVectorImpl<SDValue> &) const {
-  reportFatalUsageError("TMS340 code generation does not yet support calls");
+SDValue
+TMS340TargetLowering::LowerCall(CallLoweringInfo &CLI,
+                                SmallVectorImpl<SDValue> &InVals) const {
+  SelectionDAG &DAG = CLI.DAG;
+  const SDLoc &DL = CLI.DL;
+  MachineFunction &MF = DAG.getMachineFunction();
+  if (CLI.CallConv != CallingConv::C || CLI.IsVarArg)
+    reportFatalUsageError(
+        "TMS340 code generation requires non-variadic C calls");
+  if (CLI.CB && CLI.CB->isMustTailCall())
+    reportFatalUsageError("TMS340 code generation does not support musttail");
+  CLI.IsTailCall = false;
+
+  const auto *Global = dyn_cast<GlobalAddressSDNode>(CLI.Callee);
+  if (!Global || Global->getOffset() || Global->getAddressSpace() ||
+      !isa<Function>(Global->getGlobal()))
+    reportFatalUsageError("TMS340 code generation supports only direct calls");
+  if (CLI.Outs.size() != CLI.Args.size() ||
+      !llvm::all_of(CLI.Args, [](const ArgListEntry &Arg) {
+        return isStackScalar(Arg.Ty);
+      }))
+    reportFatalUsageError("TMS340 calls require scalar arguments");
+  for (const ISD::OutputArg &Arg : CLI.Outs)
+    if (Arg.VT != MVT::i32 || Arg.Flags.isSRet() || Arg.Flags.isByVal() ||
+        Arg.Flags.isByRef() || Arg.Flags.isNest())
+      reportFatalUsageError("unsupported TMS340 scalar argument");
+  if (CLI.Ins.size() > 1 ||
+      (!CLI.Ins.empty() &&
+       (CLI.Ins.front().VT != MVT::i32 || !isStackScalar(CLI.RetTy))))
+    reportFatalUsageError(
+        "TMS340 code generation requires scalar or void returns");
+
+  SDValue Chain = CLI.Chain;
+  if (!CLI.OutVals.empty()) {
+    Chain = DAG.getNode(TMS340ISD::SAVE_PROGRAM_SP, DL, MVT::Other, Chain);
+    for (SDValue Arg : llvm::reverse(CLI.OutVals))
+      Chain = DAG.getNode(TMS340ISD::PUSH_ARGUMENT, DL, MVT::Other, Chain, Arg);
+  }
+
+  MF.getFrameInfo().setHasCalls(true);
+  SDValue Target =
+      DAG.getTargetGlobalAddress(Global->getGlobal(), DL, MVT::i32);
+  const auto *TRI = MF.getSubtarget().getRegisterInfo();
+  SDValue Mask =
+      DAG.getRegisterMask(TRI->getCallPreservedMask(MF, CLI.CallConv));
+  Chain = DAG.getNode(TMS340ISD::CALL, DL, DAG.getVTList(MVT::Other, MVT::Glue),
+                      Chain, Target, Mask);
+  if (CLI.Ins.empty())
+    return Chain;
+  SDValue Result =
+      DAG.getCopyFromReg(Chain, DL, TMS340::A8, MVT::i32, Chain.getValue(1));
+  InVals.push_back(assertScalarExtension(DAG, DL, Result, CLI.Ins.front()));
+  return Result.getValue(1);
 }
 
 const char *TMS340TargetLowering::getTargetNodeName(unsigned Opcode) const {
-  return Opcode == TMS340ISD::RET ? "TMS340ISD::RET" : nullptr;
+  switch (Opcode) {
+  case TMS340ISD::RET:
+    return "TMS340ISD::RET";
+  case TMS340ISD::CALL:
+    return "TMS340ISD::CALL";
+  case TMS340ISD::SAVE_PROGRAM_SP:
+    return "TMS340ISD::SAVE_PROGRAM_SP";
+  case TMS340ISD::PUSH_ARGUMENT:
+    return "TMS340ISD::PUSH_ARGUMENT";
+  default:
+    return nullptr;
+  }
 }
 
 static StringRef getSupportedCPU(StringRef CPU) {
@@ -337,6 +523,14 @@ bool TMS340ISel::selectAbsoluteGlobal(SDValue Address, SDValue &Symbol) {
   // is carried to the relocation.
   Symbol = CurDAG->getTargetGlobalAddress(Global->getGlobal(), SDLoc(Address),
                                           MVT::i32);
+  return true;
+}
+
+bool TMS340ISel::selectFrameSlot(SDValue Address, SDValue &Base) {
+  const auto *FI = dyn_cast<FrameIndexSDNode>(Address);
+  if (!FI)
+    return false;
+  Base = CurDAG->getTargetFrameIndex(FI->getIndex(), MVT::i32);
   return true;
 }
 

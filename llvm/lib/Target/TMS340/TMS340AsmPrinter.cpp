@@ -13,7 +13,9 @@
 #include "llvm/CodeGen/AsmPrinter.h"
 #include "llvm/CodeGen/MachineInstr.h"
 #include "llvm/IR/Constants.h"
+#include "llvm/IR/Function.h"
 #include "llvm/IR/GlobalVariable.h"
+#include "llvm/IR/Module.h"
 #include "llvm/InitializePasses.h"
 #include "llvm/MC/MCContext.h"
 #include "llvm/MC/MCExpr.h"
@@ -40,11 +42,22 @@ public:
       : AsmPrinter(TM, std::move(Streamer), ID) {}
 
   StringRef getPassName() const override { return "TMS340 Assembly Printer"; }
+  void emitStartOfAsmFile(Module &M) override;
   void emitInstruction(const MachineInstr *MI) override;
   void emitGlobalVariable(const GlobalVariable *GV) override;
 };
 
 } // namespace
+
+void TMS340AsmPrinter::emitStartOfAsmFile(Module &M) {
+  if (!OutStreamer->hasRawTextSupport())
+    return;
+
+  // TI's assembler requires an explicit declaration for external call targets.
+  for (const Function &F : M)
+    if (F.isDeclaration() && !F.isIntrinsic() && !F.use_empty())
+      OutStreamer->emitSymbolAttribute(getSymbol(&F), MCSA_Global);
+}
 
 void TMS340AsmPrinter::emitInstruction(const MachineInstr *MI) {
   TMS340_MC::verifyInstructionPredicates(MI->getOpcode(),
@@ -59,7 +72,7 @@ void TMS340AsmPrinter::emitInstruction(const MachineInstr *MI) {
     else if (MO.isGlobal() && !MO.getOffset())
       Inst.addOperand(MCOperand::createExpr(
           MCSymbolRefExpr::create(getSymbol(MO.getGlobal()), OutContext)));
-    else
+    else if (!MO.isRegMask())
       reportFatalUsageError("unsupported TMS340 machine operand");
   }
   EmitToStreamer(*OutStreamer, Inst);

@@ -1,0 +1,7 @@
+# REQUIRES: tms340-registered-target, tms340-mame
+# RUN: %clang --target=tms340-unknown-none -mcpu=tms34020 -ffreestanding -O0 -S %S/call.c -o %t.caller0.s
+# RUN: %clang --target=tms340-unknown-none -mcpu=tms34020 -ffreestanding -O0 -S %S/Inputs/add.c -o %t.callee0.s
+# RUN: %python %S/Inputs/run-answer.py tms34020 llvm-mc %t.caller0.s --callee %t.callee0.s
+# RUN: %clang --target=tms340-unknown-none -mcpu=tms34020 -ffreestanding -O2 -S %S/call.c -o %t.caller2.s
+# RUN: %clang --target=tms340-unknown-none -mcpu=tms34020 -ffreestanding -O2 -S %S/Inputs/add.c -o %t.callee2.s
+# RUN: %python %S/Inputs/run-answer.py tms34020 llvm-mc %t.caller2.s --callee %t.callee2.s

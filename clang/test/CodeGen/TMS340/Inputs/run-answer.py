@@ -1,4 +1,5 @@
 # Execute the compiled function after linking with the TI ABI startup.
+import argparse
 import os
 from pathlib import Path
 import shutil
@@ -29,9 +30,9 @@ def linked_symbols(image):
     return symbols
 
 
-def read_gspsim_state(dosbox, work, simulator, image, addresses):
+def read_gspsim_state(dosbox, work, simulator, image, registers, addresses):
     entry = struct.unpack_from("<I", image.read_bytes(), 36)[0]
-    commands = [f"L {image.name} 0", f"PC {entry:X}", "RUN 64", "SMS 30"]
+    commands = [f"L {image.name} 0", f"PC {entry:X}", "RUN 128", "SMS 30"]
     commands.extend(
         f"SMI {addr:X} {addr + 31:X} {index}"
         for index, addr in enumerate(addresses, 31)
@@ -39,7 +40,10 @@ def read_gspsim_state(dosbox, work, simulator, image, addresses):
     outputs = run_gspsim(dosbox, work, simulator, commands)
     state = outputs["smsfil.030"].read_text(encoding="ascii").splitlines()
     pc = int(state[0].split()[1], 16)
-    regs = [int(word, 16) for word in state[1].split()]
+    words = [int(word, 16) for word in state[1].split()]
+    regs = {"PC": pc, "SP": words[15]}
+    regs.update((f"A{i}", value) for i, value in enumerate(words[:15]))
+    regs.update((f"B{i}", value) for i, value in enumerate(words[16:]))
     values = []
     for index, addr in enumerate(addresses, 31):
         lo, hi, value = struct.unpack(
@@ -48,29 +52,36 @@ def read_gspsim_state(dosbox, work, simulator, image, addresses):
         if (lo, hi) != (addr, addr + 31):
             raise RuntimeError(f"Unexpected GSPSIM memory range: {lo:X}..{hi:X}")
         values.append(value)
-    return pc, regs[8], regs[13], regs[14], regs[15], *values
+    return (*(regs[name] for name in registers), *values)
 
 
-def main(cpu, mc, answer, global_result=None):
+def main(cpu, mc, answer, global_result=None, callee=None):
     inputs = Path(__file__).resolve().parent
     tools = Path(os.environ["TMS340_TI_TOOLS"]).resolve()
     dosbox = Path(os.environ["TMS340_DOSBOX"]).resolve()
-    fixture = "answer" if global_result is None else "global"
-    link_options = "-e START" if global_result is None else "-c"
+    fixture = "answer"
+    layout = "answer"
+    link_options = "-e START"
+    if global_result is not None:
+        fixture = layout = "global"
+        link_options = "-c"
+    elif callee is not None:
+        fixture = "call"
+    sources = [(inputs / f"{fixture}-start.s", "start"), (answer, "answer")]
+    if callee is not None:
+        sources.append((callee, "callee"))
     with tempfile.TemporaryDirectory(prefix="tms340-answer-", dir=answer.parent) as folder:
         work = Path(folder)
-        for src, name in ((inputs / f"{fixture}-start.s", "start"), (answer, "answer")):
+        for src, name in sources:
             subprocess.run(
                 [mc, "-triple=tms340", f"-mcpu={cpu}", "-filetype=obj",
                  str(src), "-o", str(work / f"{name}.obj")],
                 check=True,
             )
         shutil.copyfile(tools / "gsplnk.exe", work / "gsplnk.exe")
-        shutil.copyfile(inputs / f"{fixture}-layout.cmd", work / "layout.cmd")
-        command = (
-            f"gsplnk {link_options} -o answer.out start.obj answer.obj layout.cmd"
-            " > link.log"
-        )
+        shutil.copyfile(inputs / f"{layout}-layout.cmd", work / "layout.cmd")
+        objects = " ".join(f"{name}.obj" for _, name in sources)
+        command = f"gsplnk {link_options} -o answer.out {objects} layout.cmd > link.log"
         (work / "run.bat").write_bytes(f"@echo off\r\n{command}\r\n".encode("ascii"))
         run_dosbox(dosbox, work)
         outputs = {path.name.lower(): path for path in work.iterdir()}
@@ -85,22 +96,29 @@ def main(cpu, mc, answer, global_result=None):
             addresses.append(symbols["_counter"])
             if symbols["_counter"] % 32:
                 raise RuntimeError("The linked counter is not 32-bit aligned")
+        registers = ("PC", "A8", "A13", "A14", "SP")
+        expected = (symbols["DONE"], result, 0x3700, 0x3800, 0x4000)
+        if callee is not None:
+            registers += ("A0", "A1", "A2", "A7", "A9", "B0", "B7", "B14")
+            expected += (8, 9, 10, 11, 12, 13, 14, 15)
+            addresses.extend(symbols[name] for name in ("TOASM", "TWICE", "ORDER"))
         if cpu == "tms34010":
             simulator = Path(os.environ["TMS340_GSPSIM"]).resolve()
-            state = read_gspsim_state(dosbox, work, simulator, image, addresses)
+            state = read_gspsim_state(dosbox, work, simulator, image, registers, addresses)
         else:
             mame = Path(os.environ["TMS340_MAME"]).resolve()
-            registers = ("PC", "A8", "A13", "A14", "SP")
             state = run_mame_image(mame, work, image, registers, addresses)
 
-        # PC at DONE, integer result in A8, both stacks and FP restored,
-        # and the result stored by the assembly caller at RESULT.
-        expected = (symbols["DONE"], result, 0x3700, 0x3800, 0x4000,
-                    *[result for addr in addresses])
+        expected += (result,) * len(addresses)
         if state != expected:
             raise RuntimeError(f"Unexpected {cpu} answer state: {state} != {expected}")
 
 
 if __name__ == "__main__":
-    cpu, mc, answer, *global_result = sys.argv[1:]
-    main(cpu, mc, Path(answer).resolve(), *(int(value) for value in global_result))
+    parser = argparse.ArgumentParser()
+    parser.add_argument("cpu", choices=["tms34010", "tms34020"])
+    parser.add_argument("mc")
+    parser.add_argument("answer", type=lambda name: Path(name).resolve())
+    parser.add_argument("global_result", nargs="?", type=int)
+    parser.add_argument("--callee", type=lambda name: Path(name).resolve())
+    main(**vars(parser.parse_args()))

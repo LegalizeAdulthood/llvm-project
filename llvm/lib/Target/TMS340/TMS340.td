@@ -55,11 +55,38 @@ def GR32 : RegisterClass<"TMS340", [i32], 32,
 
 def CSR_TMS340 : CalleeSavedRegs<
     (add (sequence "A%u", 0, 7), (sequence "A%u", 9, 14),
-         (sequence "B%u", 0, 14))>;
+         (sequence "B%u", 0, 14), SP)>;
 
 def TMS340Ret : SDNode<"TMS340ISD::RET",
                       SDTypeProfile<0, 1, [SDTCisVT<0, i32>]>,
                       [SDNPHasChain, SDNPOptInGlue, SDNPVariadic]>;
+
+def TMS340Call : SDNode<"TMS340ISD::CALL",
+                       SDTypeProfile<0, 1, [SDTCisVT<0, i32>]>,
+                       [SDNPHasChain, SDNPOutGlue, SDNPVariadic, SDNPMayStore]>;
+def TMS340SaveProgramSP : SDNode<"TMS340ISD::SAVE_PROGRAM_SP",
+                               SDTypeProfile<0, 0, []>,
+                               [SDNPHasChain, SDNPMayStore]>;
+def TMS340PushArgument : SDNode<"TMS340ISD::PUSH_ARGUMENT",
+                               SDTypeProfile<0, 1, [SDTCisVT<0, i32>]>,
+                               [SDNPHasChain, SDNPMayStore]>;
+
+let Namespace = "TMS340", isPseudo = 1, isCodeGenOnly = 1, Size = 2,
+    OutOperandList = (outs), mayStore = 1, mayLoad = 0, hasSideEffects = 1 in {
+  def SaveProgramSP : Instruction {
+    let InOperandList = (ins);
+    let Uses = [SP, A14];
+    let Defs = [SP];
+    let Pattern = [(TMS340SaveProgramSP)];
+  }
+
+  def PushArgument : Instruction {
+    let InOperandList = (ins GR32:$value);
+    let Uses = [A14];
+    let Defs = [A14];
+    let Pattern = [(TMS340PushArgument GR32:$value)];
+  }
+}
 
 defm : RemapAllTargetPseudoPointerOperands<GR32>;
 
@@ -215,6 +242,7 @@ class ArithRR<bits<7> Opcode, string Mnemonic>
 }
 
 def ADDrr : ArithRR<0b0100000, "ADD">;
+def : Pat<(add GR32:$lhs, GR32:$rhs), (ADDrr $lhs, $rhs)>;
 def ADDCrr : ArithRR<0b0100001, "ADDC">;
 def SUBrr : ArithRR<0b0100010, "SUB">;
 def SUBBrr : ArithRR<0b0100011, "SUBB">;
@@ -1080,6 +1108,10 @@ def MOVEmor : FieldMoveOffset<0b101101, (outs GR32:$dst),
   let mayLoad = 1;
 }
 
+def FrameSlot : ComplexPattern<i32, 1, "selectFrameSlot", [frameindex]>;
+def : Pat<(i32 (load FrameSlot:$base)), (MOVEmor $base, 0, 1)>;
+def : Pat<(store i32:$src, FrameSlot:$base), (MOVErmo $base, $src, 0, 1)>;
+
 def MOVEmomp : FieldMoveOffset<0b110100, (outs GR32:$dst),
     (ins GR32:$oldDst, GR32:$src, WordImm:$offset, i32imm:$selector)> {
   let AsmString = "MOVE\t*$src($offset), *$dst+, $selector";
@@ -1191,6 +1223,9 @@ def CALLA : SubroutineCall<6, (ins BitAddress:$target), "CALLA\t$target"> {
   bits<32> target;
   let Inst{15-0} = 0x0d5f;
   let Inst{47-16} = target;
+  let Uses = [SP, A14];
+  let Defs = [SP, A14, A8];
+  let Pattern = [(TMS340Call tglobaladdr:$target)];
 }
 
 class DirectJump<bits<4> Condition, int Bytes, Operand Target, string Assembly>
