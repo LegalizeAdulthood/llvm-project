@@ -690,6 +690,26 @@ def CMOVGC2 : CoprocessorCommandInst<
   let Inst{20-16} = src2;
 }
 
+def CMOVCG1 : CoprocessorCommandInst<"CMOVCG\t$dst, $command, $id",
+                                      (outs GR32:$dst),
+                                      (ins i32imm:$command, i32imm:$id)> {
+  bits<5> dst;
+  let Inst{15-5} = 0x033;
+  let Inst{4-0} = dst;
+  let Inst{23-16} = 0;
+}
+
+def CMOVCG2 : CoprocessorCommandInst<"CMOVCG\t$dst1, $dst2, 1, $command, $id",
+                                      (outs GR32:$dst1, GR32:$dst2),
+                                      (ins i32imm:$command, i32imm:$id)> {
+  bits<5> dst1;
+  bits<5> dst2;
+  let Inst{15-5} = 0x033;
+  let Inst{4-0} = dst1;
+  let Inst{23-21} = 0b100;
+  let Inst{20-16} = dst2;
+}
+
 class InterruptReturn<bits<16> Word, string Mnemonic>
     : FixedSystemInst<Word, Mnemonic> {
   let Uses = [SP];

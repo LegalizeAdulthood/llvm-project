@@ -1798,6 +1798,26 @@ this form. See TMS34020 p. 13-69. [TI manuals][guides]
 [coprocessor-write-pair-invalid]:
   ../../../test/MC/TMS340/coprocessor-write-pair-invalid.s
 
+### Coprocessor register reads
+
+[`CMOVCG Rd1 [, Rd2 [, size]], command [, ID]`][td] loads
+one or two registers. A single destination selects size 0.
+With two registers, omitted size selects size 1. If two
+numeric fields follow Rd2 and the first is 0 or 1, it is
+read as size. Spell out size and ID to disambiguate.
+
+The first word is `0x0660` with Rd1 in bits 4-0. The low
+byte of the second word is zero for size 0. For size 1 it
+holds size in bit 7 and Rd2 in bits 4-0.
+
+[Round trips and CPU gating][coprocessor-read] and
+[operand diagnostics][coprocessor-read-invalid] cover these
+forms. See TMS34020 pp. 13-59--13-60. [TI manuals][guides]
+
+[coprocessor-read]: ../../../test/MC/TMS340/coprocessor-read.s
+[coprocessor-read-invalid]:
+  ../../../test/MC/TMS340/coprocessor-read-invalid.s
+
 [guides]: https://bitsavers.org/components/ti/TMS340xx/
 [td]: TMS340.td
 [round-trip]: ../../../test/MC/TMS340/movk.s
