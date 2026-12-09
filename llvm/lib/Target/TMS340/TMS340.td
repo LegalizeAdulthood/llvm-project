@@ -703,6 +703,21 @@ def PIXTrxy : SameFileRR<0b1111000, "PIXT", (outs),
   let mayStore = 1;
 }
 
+def PIXTxyr : SameFileRR<0b1111001, "PIXT", (outs GR32:$dst),
+                         (ins GR32:$src)> {
+  let AsmString = "PIXT\t*${src}.XY, $dst";
+  let Uses = [B1, B4];
+  let mayLoad = 1;
+}
+
+def PIXTxyxy : SameFileRR<0b1111010, "PIXT", (outs),
+                          (ins GR32:$dst, GR32:$src)> {
+  let AsmString = "PIXT\t*${src}.XY, *${dst}.XY";
+  let Uses = [B1, B3, B4, B5, B6];
+  let mayLoad = 1;
+  let mayStore = 1;
+}
+
 class SameFileRROffset<bits<7> Opcode, string Mnemonic, dag Outs, dag Ins>
     : SameFileRRBase<Opcode, Mnemonic, Outs, Ins, 4> {
   bits<32> Inst;

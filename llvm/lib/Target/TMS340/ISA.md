@@ -1399,6 +1399,28 @@ explicit registers share the file bit.
 [pixel-xy-store]: ../../../test/MC/TMS340/pixel-xy-store.s
 [pixel-xy-store-invalid]: ../../../test/MC/TMS340/pixel-xy-store-invalid.s
 
+### XY pixel loads and copies
+
+`PIXT *Rs.XY, Rd` reads a pixel at the coordinate in Rs and zero
+extends it into Rd. The source conversion uses B1 (SPTCH) and B4
+(OFFSET). `PIXT *Rs.XY, *Rd.XY` also uses B3 for the destination
+pitch and B5/B6 for window checking. The two explicit registers
+share a file. Mixed linear and XY indirect operands have no
+PIXT encoding.
+
+| Form | Base word | TMS34010 page | TMS34020 page |
+| --- | --- | --- | --- |
+| [`PIXT *Rs.XY, Rd`][td] | `0xf200` | 12-222 | 13-209 |
+| [`PIXT *Rs.XY, *Rd.XY`][td] | `0xf400` | 12-224 | 13-209 |
+
+[Round trips and MC operands][pixel-xy-load-copy] and
+[operand diagnostics][pixel-xy-load-copy-invalid] cover both CPUs.
+[TI manuals][guides]
+
+[pixel-xy-load-copy]: ../../../test/MC/TMS340/pixel-xy-load-copy.s
+[pixel-xy-load-copy-invalid]:
+  ../../../test/MC/TMS340/pixel-xy-load-copy-invalid.s
+
 [guides]: https://bitsavers.org/components/ti/TMS340xx/
 [td]: TMS340.td
 [round-trip]: ../../../test/MC/TMS340/movk.s

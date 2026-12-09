@@ -865,7 +865,7 @@ bool TMS340AsmParser::parsePixelTransfer(StringRef Name, SMLoc NameLoc,
   static constexpr unsigned Opcodes[3][3] = {
       {0, TMS340::PIXTrm, TMS340::PIXTrxy},
       {TMS340::PIXTmr, TMS340::PIXTmm, 0},
-      {0, 0, 0},
+      {TMS340::PIXTxyr, 0, TMS340::PIXTxyxy},
   };
   const unsigned Opcode = Opcodes[static_cast<unsigned>(Src.Address)]
                                  [static_cast<unsigned>(Dst.Address)];
