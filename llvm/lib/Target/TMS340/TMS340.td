@@ -447,6 +447,12 @@ def IDLE : FixedSystemInst<0x0040, "IDLE"> {
   let Predicates = [HasTMS34020];
 }
 
+def CLIP : FixedSystemInst<0x08f2, "CLIP"> {
+  let Predicates = [HasTMS34020];
+  let Uses = [B2, B5, B6, B7];
+  let Defs = [B2, B7];
+}
+
 class InterruptReturn<bits<16> Word, string Mnemonic>
     : FixedSystemInst<Word, Mnemonic> {
   let Uses = [SP];

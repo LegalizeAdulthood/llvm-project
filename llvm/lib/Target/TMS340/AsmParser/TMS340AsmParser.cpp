@@ -902,10 +902,13 @@ bool TMS340AsmParser::parseInstruction(ParseInstructionInfo &, StringRef Name,
                                        .CaseLower("RETI", TMS340::RETI)
                                        .CaseLower("RETM", TMS340::RETM)
                                        .CaseLower("IDLE", TMS340::IDLE)
+                                       .CaseLower("CLIP", TMS340::CLIP)
                                        .Default(0);
   if (NoOperandOpcode) {
-    if ((NoOperandOpcode == TMS340::RETM || NoOperandOpcode == TMS340::IDLE) &&
-        !getSTI().hasFeature(TMS340::FeatureTMS34020))
+    const bool RequiresTMS34020 = NoOperandOpcode == TMS340::RETM ||
+                                  NoOperandOpcode == TMS340::IDLE ||
+                                  NoOperandOpcode == TMS340::CLIP;
+    if (RequiresTMS34020 && !getSTI().hasFeature(TMS340::FeatureTMS34020))
       return Error(NameLoc, "instruction requires: TMS34020");
     if (getParser().parseEOL())
       return true;

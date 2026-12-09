@@ -1251,6 +1251,20 @@ always in the B file.
 [coordinate-window-invalid]:
   ../../../test/MC/TMS340/coordinate-window-invalid.s
 
+### Array clipping
+
+[`CLIP`][td] is a TMS34020 instruction with no explicit operands.
+The input array uses B2 (DADDR) and B7 (DYDX); the window uses B5
+(WSTART) and B6 (WEND). The instruction updates B2 and B7 when the
+array needs clipping and intersects the window. It also updates
+Z and V. The instruction word is `0x08f2`.
+
+[Round trips and diagnostics][coordinate-clip] cover the TMS34020
+form and TMS34010 rejection. See TMS34020 p. 13-55.
+[TI manuals][guides]
+
+[coordinate-clip]: ../../../test/MC/TMS340/coordinate-clip.s
+
 [guides]: https://bitsavers.org/components/ti/TMS340xx/
 [td]: TMS340.td
 [round-trip]: ../../../test/MC/TMS340/movk.s
