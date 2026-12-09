@@ -1231,6 +1231,26 @@ See TMS34020 p. 13-39. [TI manuals][guides]
 [coordinate-add-immediate-truncated]:
   ../../../test/MC/TMS340/coordinate-add-immediate-truncated.txt
 
+### Point-to-window comparison
+
+`CPW Rs, Rd` compares Rs against the inclusive corners in B5
+(WSTART) and B6 (WEND). It writes the outcode to bits 8-5 of Rd,
+clears the other result bits, and sets V for an outside point.
+The explicit operands share a file. The window registers are
+always in the B file.
+
+| Form | Base word | TMS34010 page | TMS34020 page |
+| --- | --- | --- | --- |
+| [`CPW Rs, Rd`][td] | `0xe600` | 12-57 | 13-85 |
+
+[Round trips and MC operands][coordinate-window] and
+[operand diagnostics][coordinate-window-invalid] cover both CPUs.
+[TI manuals][guides]
+
+[coordinate-window]: ../../../test/MC/TMS340/coordinate-window.s
+[coordinate-window-invalid]:
+  ../../../test/MC/TMS340/coordinate-window-invalid.s
+
 [guides]: https://bitsavers.org/components/ti/TMS340xx/
 [td]: TMS340.td
 [round-trip]: ../../../test/MC/TMS340/movk.s

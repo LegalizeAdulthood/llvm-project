@@ -240,6 +240,11 @@ def SUBXYrr : ArithRR<0b1110001, "SUBXY">;
 def CMPXYrr : SameFileRR<0b1110010, "CMPXY", (outs),
                         (ins GR32:$dst, GR32:$src)>;
 
+def CPWrr : SameFileRR<0b1110011, "CPW", (outs GR32:$dst),
+                       (ins GR32:$src)> {
+  let Uses = [B5, B6];
+}
+
 def RMOrr : SameFileRR<0b0111101, "RMO", (outs GR32:$dst), (ins GR32:$src)> {
   let Predicates = [HasTMS34020];
 }
