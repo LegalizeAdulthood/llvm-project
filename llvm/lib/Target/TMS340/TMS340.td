@@ -544,6 +544,13 @@ def BitAddress : Operand<i32> {
   let EncoderMethod = "encodeBitAddress";
 }
 
+def CALLA : SubroutineCall<6, (ins BitAddress:$target), "CALLA\t$target"> {
+  bits<48> Inst;
+  bits<32> target;
+  let Inst{15-0} = 0x0d5f;
+  let Inst{47-16} = target;
+}
+
 class DirectJump<bits<4> Condition, int Bytes, Operand Target, string Assembly>
     : Instruction {
   let Namespace = "TMS340";

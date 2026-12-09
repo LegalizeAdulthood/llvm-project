@@ -895,6 +895,26 @@ cover both CPUs.
 [call-register]: ../../../test/MC/TMS340/call-register.s
 [call-register-invalid]: ../../../test/MC/TMS340/call-register-invalid.s
 
+### `CALLA Address`
+
+The opcode word `0x0d5f` is followed by the 32-bit absolute bit
+address, low word first. The call pushes the return PC and jumps to
+the address with its low four bits cleared. Symbolic operands emit
+`R_TMS340_BIT32` at the first address word.
+
+See the Call Subroutine - Absolute entry in both processor manuals,
+including TMS34010 p. 12-49. [TI manuals][guides]
+
+[Round trips][call-absolute], [diagnostics][call-absolute-invalid],
+[truncation checks][call-absolute-truncated], and
+[relocations][call-absolute-symbolic] cover both CPUs.
+
+[call-absolute]: ../../../test/MC/TMS340/call-absolute.s
+[call-absolute-invalid]: ../../../test/MC/TMS340/call-absolute-invalid.s
+[call-absolute-truncated]:
+  ../../../test/MC/TMS340/call-absolute-truncated.txt
+[call-absolute-symbolic]: ../../../test/MC/TMS340/call-absolute-symbolic.s
+
 [guides]: https://bitsavers.org/components/ti/TMS340xx/
 [td]: TMS340.td
 [round-trip]: ../../../test/MC/TMS340/movk.s

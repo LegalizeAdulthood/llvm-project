@@ -191,7 +191,7 @@ static DecodeStatus decodeShortLoopTarget(MCInst &Inst, uint64_t Encoding,
 static unsigned getInstructionSize(uint16_t Word) {
   if (Word == 0x0340 || (Word & 0xfdff) == 0x05c0) // MOVBaa, MOVEaa
     return 10;
-  if ((Word & 0xf0ff) == 0xc080) // JAcc
+  if ((Word & 0xf0ff) == 0xc080 || Word == 0x0d5f) // JAcc, CALLA
     return 6;
   if ((Word & 0xf0ff) == 0xc000) // Long JRcc
     return 4;

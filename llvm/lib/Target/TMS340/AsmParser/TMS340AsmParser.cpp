@@ -83,6 +83,8 @@ private:
                      OperandVector &Operands);
   bool parseRelativeJump(StringRef Name, SMLoc NameLoc,
                          OperandVector &Operands);
+  bool parseAbsoluteControl(StringRef Name, SMLoc NameLoc, unsigned Opcode,
+                            OperandVector &Operands);
   bool parseAbsoluteJump(StringRef Name, SMLoc NameLoc,
                          OperandVector &Operands);
   bool parseControlRegister(StringRef Name, SMLoc NameLoc, unsigned Opcode,
@@ -430,11 +432,17 @@ bool TMS340AsmParser::parseAbsoluteJump(StringRef Name, SMLoc NameLoc,
   const unsigned Condition = getJumpCondition(Name.drop_front(2));
   if (Condition == 16)
     return Error(NameLoc, "unknown jump condition");
+  return parseAbsoluteControl(Name, NameLoc,
+                              TMS340::AbsoluteJumpOpcodes[Condition], Operands);
+}
+
+bool TMS340AsmParser::parseAbsoluteControl(StringRef Name, SMLoc NameLoc,
+                                           unsigned Opcode,
+                                           OperandVector &Operands) {
   MCOperand Address;
   SMRange Range;
   if (parseBitAddress(Address, Range) || getParser().parseEOL())
     return true;
-  const unsigned Opcode = TMS340::AbsoluteJumpOpcodes[Condition];
   Operands.push_back(std::make_unique<TMS340Operand>(Name, NameLoc, Opcode));
   Operands.push_back(
       std::make_unique<TMS340Operand>(Address, Range.Start, Range.End));
@@ -660,6 +668,8 @@ bool TMS340AsmParser::parseInstruction(ParseInstructionInfo &, StringRef Name,
     return parseControlRegister(Name, NameLoc, TMS340::JUMP, Operands);
   if (Name.equals_insensitive("CALL"))
     return parseControlRegister(Name, NameLoc, TMS340::CALL, Operands);
+  if (Name.equals_insensitive("CALLA"))
+    return parseAbsoluteControl(Name, NameLoc, TMS340::CALLA, Operands);
   if (Name.starts_with_insensitive("JA"))
     return parseAbsoluteJump(Name, NameLoc, Operands);
   if (Name.starts_with_insensitive("JR"))
