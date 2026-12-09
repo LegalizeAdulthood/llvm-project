@@ -864,8 +864,13 @@ bool TMS340AsmParser::parseInstruction(ParseInstructionInfo &, StringRef Name,
                                        .CaseLower("EINT", TMS340::EINT)
                                        .CaseLower("CLRC", TMS340::CLRC)
                                        .CaseLower("SETC", TMS340::SETC)
+                                       .CaseLower("RETI", TMS340::RETI)
+                                       .CaseLower("RETM", TMS340::RETM)
                                        .Default(0);
   if (NoOperandOpcode) {
+    if (NoOperandOpcode == TMS340::RETM &&
+        !getSTI().hasFeature(TMS340::FeatureTMS34020))
+      return Error(NameLoc, "instruction requires: TMS34020");
     if (getParser().parseEOL())
       return true;
     Operands.push_back(

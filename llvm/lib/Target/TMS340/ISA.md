@@ -1111,6 +1111,25 @@ form uses the low five bits for the register and file.
 [processor-register-invalid]:
   ../../../test/MC/TMS340/processor-register-invalid.s
 
+### Interrupt and monitor returns
+
+`RETI` and `RETM` take no operands. They pop the saved
+status and program counter from the stack. These use 64 bits. On
+TMS34020, `RETI` also restores extra state indicated by the saved
+IX or SF bit.
+
+| Form | Word | TMS34010 page | TMS34020 page |
+| --- | --- | --- | --- |
+| [`RETI`][td] | `0x0940` | 12-230 | 13-217 |
+| [`RETM`][td] | `0x0860` | - | 13-219 |
+
+[Interrupt return tests][interrupt-return] cover both CPUs.
+[Monitor return tests][monitor-return] cover TMS34020 and reject
+the instruction on TMS34010. [TI manuals][guides]
+
+[interrupt-return]: ../../../test/MC/TMS340/interrupt-return.s
+[monitor-return]: ../../../test/MC/TMS340/monitor-return.s
+
 [guides]: https://bitsavers.org/components/ti/TMS340xx/
 [td]: TMS340.td
 [round-trip]: ../../../test/MC/TMS340/movk.s

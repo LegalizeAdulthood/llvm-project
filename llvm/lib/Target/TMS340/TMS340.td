@@ -388,6 +388,22 @@ def DINT : FixedSystemInst<0x0360, "DINT">;
 def EINT : FixedSystemInst<0x0d60, "EINT">;
 def SETC : FixedSystemInst<0x0de0, "SETC">;
 
+class InterruptReturn<bits<16> Word, string Mnemonic>
+    : FixedSystemInst<Word, Mnemonic> {
+  let Uses = [SP];
+  let Defs = [SP];
+  let mayLoad = 1;
+  let isReturn = 1;
+  let isTerminator = 1;
+  let isBarrier = 1;
+}
+
+def RETI : InterruptReturn<0x0940, "RETI">;
+
+def RETM : InterruptReturn<0x0860, "RETM"> {
+  let Predicates = [HasTMS34020];
+}
+
 class SystemRegisterInst<bits<11> Opcode, string Mnemonic, dag Outs, dag Ins>
     : Instruction {
   bits<16> Inst;
