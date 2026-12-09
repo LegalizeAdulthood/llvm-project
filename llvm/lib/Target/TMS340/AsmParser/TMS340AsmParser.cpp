@@ -168,6 +168,7 @@ private:
   void onEndOfFile() override;
   bool parseEquate(StringRef Name);
   bool parseTIIntegerData(unsigned Size, StringRef Label = {}, SMLoc Loc = {});
+  bool parseTIString(StringRef Label = {}, SMLoc Loc = {});
   MCSymbol *getNewTILabel(StringRef Name, SMLoc Loc);
   bool parseBSS();
   bool parseSection();
@@ -1478,6 +1479,39 @@ bool TMS340AsmParser::parseTIIntegerData(unsigned Size, StringRef Label,
   });
 }
 
+bool TMS340AsmParser::parseTIString(StringRef Label, SMLoc Loc) {
+  MCAsmParser &Parser = getParser();
+  MCStreamer &Out = Parser.getStreamer();
+  if (Parser.checkForValidSection())
+    return true;
+  if (!Label.empty()) {
+    MCSymbol *Sym = getNewTILabel(Label, Loc);
+    if (!Sym)
+      return true;
+    Out.emitLabel(Sym, Loc);
+  }
+
+  return Parser.parseMany([&]() {
+    if (Parser.getTok().is(AsmToken::String)) {
+      std::string Bytes;
+      if (Parser.parseEscapedString(Bytes))
+        return true;
+      Out.emitBytes(Bytes);
+      return false;
+    }
+
+    const SMLoc OperandLoc = Parser.getTok().getLoc();
+    int64_t Value;
+    if (Parser.parseAbsoluteExpression(Value))
+      return true;
+    if (!isUInt<8>(Value) && !isInt<8>(Value) &&
+        Parser.Warning(OperandLoc, "TI string byte value truncated"))
+      return true;
+    Out.emitInt8(static_cast<uint8_t>(Value));
+    return false;
+  });
+}
+
 bool TMS340AsmParser::reserveStorage(MCSection &Section, StringRef Name,
                                      SMLoc Loc, uint64_t Bits, bool AlignWord) {
   MCStreamer &Out = getParser().getStreamer();
@@ -1607,13 +1641,16 @@ ParseStatus TMS340AsmParser::parseLabeledDirective(StringRef Label, SMLoc Loc) {
   StringRef Name = Op.getIdentifier();
   const bool IsUsect = Name.equals_insensitive(".usect");
   const unsigned IntegerSize = getTIIntegerSize(Name.lower());
-  if (!IsUsect && !IntegerSize && !Name.equals_insensitive(".set"))
+  const bool IsString = Name.equals_insensitive(".string");
+  if (!IsUsect && !IntegerSize && !IsString && !Name.equals_insensitive(".set"))
     return ParseStatus::NoMatch;
   if (HasColon)
     Parser.Lex();
   Parser.Lex();
   if (IntegerSize)
     return parseTIIntegerData(IntegerSize, Label, Loc);
+  if (IsString)
+    return parseTIString(Label, Loc);
   return IsUsect ? parseUsect(Label, Loc) : parseEquate(Label);
 }
 
@@ -1664,6 +1701,8 @@ ParseStatus TMS340AsmParser::parseDirective(AsmToken DirectiveID) {
       return parseExternal(ExternalKind::Ref);
     if (unsigned Size = getTIIntegerSize(Name.lower()))
       return parseTIIntegerData(Size);
+    if (Name.equals_insensitive(".string"))
+      return parseTIString();
   }
   if (getSTI().hasFeature(TMS340::FeatureTICOFF) &&
       DirectiveID.getIdentifier().equals_insensitive(".sect"))
