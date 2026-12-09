@@ -740,6 +740,12 @@ def PIXTxyxy : SameFileRR<0b1111010, "PIXT", (outs),
   let mayStore = 1;
 }
 
+def DRAVrr : ArithRR<0b1111011, "DRAV"> {
+  let Uses = [B3, B4, B5, B6, B9];
+  let mayLoad = 1; // Pixel processing may read the old destination pixel.
+  let mayStore = 1;
+}
+
 class SameFileRROffset<bits<7> Opcode, string Mnemonic, dag Outs, dag Ins>
     : SameFileRRBase<Opcode, Mnemonic, Outs, Ins, 4> {
   bits<32> Inst;

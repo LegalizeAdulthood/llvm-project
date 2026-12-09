@@ -1459,6 +1459,27 @@ cover both forms. [TI manuals][guides]
 
 [pixel-search]: ../../../test/MC/TMS340/pixel-search.s
 
+## Block graphics and drawing
+
+### Draw and advance
+
+[`DRAV Rs, Rd`][td] draws a pixel from B9 (COLOR1) at the XY
+coordinate in Rd. It adds the signed X and Y increments in Rs
+to the corresponding halves of Rd independently. Rd is tied
+to its input and both explicit registers share a file.
+B3/B4 supply the pitch and origin, and B5/B6 supply the window.
+
+| Form | Base word | TMS34010 page | TMS34020 page |
+| --- | --- | --- | --- |
+| `DRAV Rs, Rd` | `0xf600` | 12-67 | 13-100 |
+
+[Round trips and MC operands][draw-advance] and
+[operand diagnostics][draw-advance-invalid] cover both CPUs.
+[TI manuals][guides]
+
+[draw-advance]: ../../../test/MC/TMS340/draw-advance.s
+[draw-advance-invalid]: ../../../test/MC/TMS340/draw-advance-invalid.s
+
 [guides]: https://bitsavers.org/components/ti/TMS340xx/
 [td]: TMS340.td
 [round-trip]: ../../../test/MC/TMS340/movk.s
