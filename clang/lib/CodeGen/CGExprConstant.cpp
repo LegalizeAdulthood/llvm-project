@@ -2051,6 +2051,23 @@ llvm::Constant *ConstantEmitter::emitForMemory(CodeGenModule &CGM,
     return llvm::ConstantStruct::getAnon(elts);
   }
 
+  // A TMS340 pointer object stores the native address. Use an address-space
+  // conversion to carry the representation change in relocatable constants.
+  if (C->getType()->isPointerTy() &&
+      CGM.getTriple().getArch() == llvm::Triple::tms340) {
+    if (C->isNullValue())
+      return llvm::ConstantInt::get(CGM.Int32Ty, 0);
+    if (const auto *Expr = dyn_cast<llvm::ConstantExpr>(C);
+        Expr && Expr->getOpcode() == llvm::Instruction::IntToPtr) {
+      if (const auto *Int = dyn_cast<llvm::ConstantInt>(Expr->getOperand(0)))
+        return llvm::ConstantInt::get(CGM.getLLVMContext(),
+                                      Int->getValue().zextOrTrunc(32).rotl(3));
+    }
+    auto *NativeTy = llvm::PointerType::get(CGM.getLLVMContext(), 1);
+    return llvm::ConstantExpr::getPtrToInt(
+        llvm::ConstantExpr::getAddrSpaceCast(C, NativeTy), CGM.Int32Ty);
+  }
+
   // Zero-extend bool.
   // In HLSL bool vectors are stored in memory as a vector of i32
   if ((C->getType()->isIntegerTy(1) && !destType->isBitIntType()) ||
@@ -2238,7 +2255,9 @@ llvm::Constant *ConstantLValueEmitter::tryEmit() {
   // We need this in order to correctly handle things like a ptrtoint of a
   // non-zero null pointer and addrspace casts that aren't trivially
   // represented in LLVM IR.
-  auto destTy = CGM.getTypes().ConvertTypeForMem(DestType);
+  bool IsTMS340 = CGM.getTriple().getArch() == llvm::Triple::tms340;
+  auto destTy = IsTMS340 ? CGM.getTypes().ConvertType(DestType)
+                         : CGM.getTypes().ConvertTypeForMem(DestType);
   assert(isa<llvm::IntegerType>(destTy) || isa<llvm::PointerType>(destTy));
 
   // If there's no base at all, this is a null or absolute pointer,
@@ -2254,9 +2273,18 @@ llvm::Constant *ConstantLValueEmitter::tryEmit() {
   llvm::Constant *value = result.Value;
   if (!value) return nullptr;
 
-  // Apply the offset if necessary and not already done.
+  // An integer lvalue after a TMS340 pointer cast has a native bit addend.
+  int64_t BitRemainder = 0;
   if (!result.HasOffsetApplied) {
-    value = applyOffset(value);
+    if (IsTMS340 && destTy->isIntegerTy()) {
+      int64_t Bits = Value.getLValueOffset().getQuantity();
+      if (Bits / 8)
+        value = llvm::ConstantExpr::getPtrAdd(
+            value, llvm::ConstantInt::getSigned(CGM.Int32Ty, Bits / 8));
+      BitRemainder = Bits % 8;
+    } else {
+      value = applyOffset(value);
+    }
   }
 
   // Apply pointer-auth signing from the destination type.
@@ -2272,7 +2300,14 @@ llvm::Constant *ConstantLValueEmitter::tryEmit() {
   if (isa<llvm::PointerType>(destTy))
     return llvm::ConstantExpr::getPointerCast(value, destTy);
 
-  return llvm::ConstantExpr::getPtrToInt(value, destTy);
+  if (IsTMS340)
+    value = llvm::ConstantExpr::getAddrSpaceCast(
+        value, llvm::PointerType::get(CGM.getLLVMContext(), 1));
+  llvm::Constant *Int = llvm::ConstantExpr::getPtrToInt(value, destTy);
+  if (BitRemainder)
+    Int = llvm::ConstantExpr::getAdd(
+        Int, llvm::ConstantInt::getSigned(destTy, BitRemainder));
+  return Int;
 }
 
 /// Try to emit an absolute l-value, such as a null pointer or an integer

@@ -74,6 +74,59 @@ widths and library types.
   where subsequent arithmetic needs them. The initial contract
   reserves addressable bit-fields as a later language extension.
 
+## Pointer representation in LLVM
+
+SPVU005A sections 4.3-4.4 and 5.1.7 specify 32-bit bit addresses,
+integer conversions, and contiguous array elements. LLVM's
+[GetElementPtr guide][gep] describes byte-based layout, provenance,
+and overflow. IR retains that layout. An i8 array has a one-byte
+stride and an i32 array has a four-byte stride. Clang emits ordinary
+GEPs and computes pointer differences in elements.
+
+The IR pointer value is the native address rotated right three bits.
+Its low 29 bits count bytes and its high three bits retain the bit
+position within a byte. Rotating left three bits recovers the native
+address. Zero represents null in both forms. Within a byte-aligned
+array, adding a byte displacement and decoding advances the native
+address by eight times that displacement. This also holds for
+negative displacements. Same-array differences cancel the base and any
+common bit position before division by the element size.
+
+- Object bounds, one-past rules, and provenance follow LLVM and C.
+  Accesses require a live object. C casts to integers expose the
+  native bits at pointer width before resizing. Casts from integers
+  resize first, then decode.
+- A 32-bit native address covers 512 MiB of byte-addressable storage.
+  A byte-layout object and its one-past address must fit within that
+  range. Non-inbounds GEP retains ordinary 32-bit IR arithmetic.
+  Unsigned native address arithmetic in C wraps modulo 2^32 bits.
+- C pointer objects, scalar call arguments and results, and COFF
+  relocations store native addresses. Clang emits i32 for scalar
+  pointer storage, so integer loads, byte copies, and SROA see the
+  native bytes. Address space 1 carries the representation conversion
+  in relocatable constants. Memory accesses and GEPs use address
+  space 0. Constant arithmetic on a symbolic integer address uses
+  bit addends. A constant cast back to a pointer based on a symbol
+  requires an addend divisible by eight.
+- Direct global relocations and frame displacements already carry
+  bit offsets. Indirect accesses decode the IR pointer before
+  accessing memory. Global and stack layouts measure size and
+  alignment in bytes. Standalone byte arrays start on a 16-bit
+  boundary. Standalone i32 arrays start on a 32-bit boundary.
+- The model covers byte-layout objects. Packed records with sub-byte
+  strides and aliases between overlapping bit windows require
+  lowering and alias semantics that account for bit intervals. The
+  representation retains all address bits for native conversions
+  and ABI exchange.
+
+Morton's GCC fork scales subscripts, increments, and differences in
+`c-typeck.c`. Its `fold-const.c` adjusts bit positions and restricts
+mixed address/integer folding. `expr.c` and `explow.c` scale memory,
+block-copy, and stack addresses during expansion. These paths identify
+where unit assumptions matter. The LLVM model keeps byte-based
+optimizer reasoning and converts at native boundaries. See the
+[archived source mirror][morton].
+
 ## Ordinary calls
 
 SPVU005A sections 5.1.2, 5.2, 5.3, and 5.4.1 describe the two
@@ -216,6 +269,7 @@ saving each generated assembly listing before the next run.
 [c1986]:
   https://archive.org/details/bitsavers_tiTMS340xxilerUsersGuide_4615125
 [graphics]: https://www.tij.co.jp/jp/lit/ug/spvu027/spvu027.pdf
+[gep]: ../../../docs/GetElementPtr.md
 [debugger]: https://www.ti.com/lit/ug/spvu021a/spvu021a.pdf
 [isa-guides]: https://bitsavers.org/components/ti/TMS340xx/
 [tools]: https://bitsavers.org/components/ti/TMS340xx/TMS340_Tools_199011/

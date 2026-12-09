@@ -145,6 +145,8 @@ llvm::Type *CodeGenTypes::ConvertTypeForMem(QualType T) {
     return llvm::ArrayType::get(IRElemTy, MT->getNumElementsFlattened());
   }
   llvm::Type *R = ConvertType(T);
+  if (R->isPointerTy() && CGM.getTriple().getArch() == llvm::Triple::tms340)
+    return CGM.Int32Ty;
 
   // Check for the boolean vector case.
   if (T->isExtVectorBoolType()) {
@@ -204,6 +206,10 @@ llvm::Type *CodeGenTypes::convertTypeForLoadStore(QualType T,
                                                   llvm::Type *LLVMTy) {
   if (!LLVMTy)
     LLVMTy = ConvertType(T);
+
+  if (LLVMTy->isPointerTy() &&
+      CGM.getTriple().getArch() == llvm::Triple::tms340)
+    return CGM.Int32Ty;
 
   if (T->isBitIntType())
     return llvm::Type::getIntNTy(

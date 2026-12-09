@@ -2637,7 +2637,8 @@ bool TMS340AsmParser::parseInstruction(ParseInstructionInfo &, StringRef Name,
     int64_t Imm = 0;
     const bool CanRelocate =
         getSTI().hasFeature(TMS340::FeatureTICOFF) &&
-        (Name.equals_insensitive("CMPI") || Name.equals_insensitive("SUBI"));
+        (Name.equals_insensitive("MOVI") || Name.equals_insensitive("CMPI") ||
+         Name.equals_insensitive("SUBI"));
     if (CanRelocate) {
       const MCExpr *Expr;
       if (Parser.parseExpression(Expr))

@@ -10569,6 +10569,10 @@ bool PointerExprEvaluator::VisitCastExpr(const CastExpr *E) {
       } else {
         Result.Base = (Expr *)nullptr;
         Result.InvalidBase = false;
+        // Constant evaluation adds byte offsets to a pointer value.
+        if (Info.Ctx.getTargetInfo().getTriple().getArch() ==
+            llvm::Triple::tms340)
+          N = llvm::rotr<uint32_t>(N, 3);
         Result.Offset = CharUnits::fromQuantity(N);
         Result.Designator.setInvalid();
         Result.IsNullPtr = false;
@@ -10582,8 +10586,14 @@ bool PointerExprEvaluator::VisitCastExpr(const CastExpr *E) {
       if (!Value.isLValue())
         return false;
 
-      // Cast is of an lvalue, no need to change value.
       Result.setFrom(Info.Ctx, Value);
+      if (Info.Ctx.getTargetInfo().getTriple().getArch() ==
+          llvm::Triple::tms340) {
+        int32_t Bits = Result.Offset.getQuantity();
+        if (Bits % 8)
+          return Error(E);
+        Result.Offset = CharUnits::fromQuantity(Bits / 8);
+      }
       return true;
     }
   }
@@ -20603,6 +20613,10 @@ bool IntExprEvaluator::VisitCastExpr(const CastExpr *E) {
       if (Info.Ctx.getTypeSize(DestType) != Info.Ctx.getTypeSize(SrcType))
         return Error(E);
 
+      if (Info.Ctx.getTargetInfo().getTriple().getArch() ==
+          llvm::Triple::tms340)
+        LV.Offset = CharUnits::fromQuantity(
+            int32_t(uint32_t(LV.Offset.getQuantity()) << 3));
       LV.Designator.setInvalid();
       LV.moveInto(Result);
       return true;
@@ -20613,6 +20627,8 @@ bool IntExprEvaluator::VisitCastExpr(const CastExpr *E) {
     LV.moveInto(V);
     if (!V.toIntegralConstant(AsInt, SrcType, Info.Ctx))
       llvm_unreachable("Can't cast this!");
+    if (Info.Ctx.getTargetInfo().getTriple().getArch() == llvm::Triple::tms340)
+      AsInt = APSInt(AsInt.rotl(3), AsInt.isUnsigned());
 
     return Success(HandleIntToIntCast(Info, E, DestType, SrcType, AsInt), E);
   }

@@ -25,6 +25,7 @@
 #include "CodeGenModule.h"
 #include "CodeGenPGO.h"
 #include "ConstantEmitter.h"
+#include "TMS340Address.h"
 #include "TargetInfo.h"
 #include "clang/AST/ASTContext.h"
 #include "clang/AST/ASTLambda.h"
@@ -2257,6 +2258,10 @@ llvm::Value *CodeGenFunction::EmitToMemory(llvm::Value *Value, QualType Ty) {
   if (auto *AtomicTy = Ty->getAs<AtomicType>())
     Ty = AtomicTy->getValueType();
 
+  if (Value->getType()->isPointerTy() &&
+      CGM.getTriple().getArch() == llvm::Triple::tms340)
+    return emitTMS340NativePointer(Builder, Value);
+
   if (Ty->isExtVectorBoolType() || Ty->isConstantMatrixBoolType()) {
     llvm::Type *StoreTy = convertTypeForLoadStore(Ty, Value->getType());
 
@@ -2305,6 +2310,10 @@ llvm::Value *CodeGenFunction::EmitFromMemory(llvm::Value *Value, QualType Ty) {
   }
 
   llvm::Type *ResTy = ConvertType(Ty);
+  if (ResTy->isPointerTy() && Value->getType()->isIntegerTy(32) &&
+      CGM.getTriple().getArch() == llvm::Triple::tms340)
+    return emitTMS340BytePointer(Builder, Value, ResTy);
+
   bool HasBoolRep = Ty->hasBooleanRepresentation() ||
                     Ty->isExtVectorBoolType() || Ty->isConstantMatrixBoolType();
   if (HasBoolRep && CGM.getCodeGenOpts().isConvertingBoolWithCmp0()) {

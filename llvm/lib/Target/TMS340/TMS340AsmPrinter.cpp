@@ -15,6 +15,7 @@
 #include "llvm/IR/Constants.h"
 #include "llvm/IR/Function.h"
 #include "llvm/IR/GlobalVariable.h"
+#include "llvm/IR/Instruction.h"
 #include "llvm/IR/Module.h"
 #include "llvm/InitializePasses.h"
 #include "llvm/MC/MCContext.h"
@@ -47,6 +48,9 @@ public:
   void emitStartOfAsmFile(Module &M) override;
   void emitInstruction(const MachineInstr *MI) override;
   void emitGlobalVariable(const GlobalVariable *GV) override;
+
+private:
+  const MCExpr *lowerNativeAddress(const Constant &Value);
 };
 
 } // namespace
@@ -74,6 +78,10 @@ static unsigned getFieldMoveOpcode(unsigned Opcode) {
     return TMS340::MOVEmor;
   case TMS340::StoreNarrowFrame:
     return TMS340::MOVErmo;
+  case TMS340::LoadNarrowIndirect:
+    return TMS340::MOVEmr;
+  case TMS340::StoreNarrowIndirect:
+    return TMS340::MOVErm;
   default:
     return Opcode;
   }
@@ -134,10 +142,15 @@ void TMS340AsmPrinter::emitInstruction(const MachineInstr *MI) {
     else if (MO.isMBB())
       Inst.addOperand(MCOperand::createExpr(
           MCSymbolRefExpr::create(MO.getMBB()->getSymbol(), OutContext)));
-    else if (MO.isGlobal() && !MO.getOffset())
-      Inst.addOperand(MCOperand::createExpr(
-          MCSymbolRefExpr::create(getSymbol(MO.getGlobal()), OutContext)));
-    else if (!MO.isRegMask())
+    else if (MO.isGlobal()) {
+      const MCExpr *Expr =
+          MCSymbolRefExpr::create(getSymbol(MO.getGlobal()), OutContext);
+      if (MO.getOffset())
+        Expr = MCBinaryExpr::createAdd(
+            Expr, MCConstantExpr::create(MO.getOffset(), OutContext),
+            OutContext);
+      Inst.addOperand(MCOperand::createExpr(Expr));
+    } else if (!MO.isRegMask())
       reportFatalUsageError("unsupported TMS340 machine operand");
   }
   if (UsesField0)
@@ -145,17 +158,56 @@ void TMS340AsmPrinter::emitInstruction(const MachineInstr *MI) {
   EmitToStreamer(*OutStreamer, Inst);
 }
 
+const MCExpr *TMS340AsmPrinter::lowerNativeAddress(const Constant &Value) {
+  const auto *ToInt = dyn_cast<ConstantExpr>(&Value);
+  APInt BitRemainder(32, 0);
+  if (ToInt && ToInt->getOpcode() == Instruction::Add) {
+    const auto *Addend = dyn_cast<ConstantInt>(ToInt->getOperand(1));
+    if (!Addend)
+      return nullptr;
+    BitRemainder = Addend->getValue();
+    ToInt = dyn_cast<ConstantExpr>(ToInt->getOperand(0));
+  }
+  if (!ToInt || ToInt->getOpcode() != Instruction::PtrToInt)
+    return nullptr;
+  const auto *Cast = dyn_cast<ConstantExpr>(ToInt->getOperand(0));
+  if (!Cast || Cast->getOpcode() != Instruction::AddrSpaceCast ||
+      Cast->getType()->getPointerAddressSpace() != 1 ||
+      Cast->getOperand(0)->getType()->getPointerAddressSpace() != 0)
+    return nullptr;
+
+  APInt Offset(32, 0);
+  const llvm::Value *Base =
+      Cast->getOperand(0)->stripAndAccumulateConstantOffsets(
+          getDataLayout(), Offset, /*AllowNonInbounds=*/true);
+  const auto *Global = dyn_cast<GlobalValue>(Base);
+  if (!Global)
+    return nullptr;
+  const MCExpr *Symbol = MCSymbolRefExpr::create(getSymbol(Global), OutContext);
+  APInt Bits = (Offset << 3) + BitRemainder;
+  if (Bits.isZero())
+    return Symbol;
+  return MCBinaryExpr::createAdd(
+      Symbol, MCConstantExpr::create(Bits.getSExtValue(), OutContext),
+      OutContext);
+}
+
 void TMS340AsmPrinter::emitGlobalVariable(const GlobalVariable *GV) {
   if (!GV->hasInitializer() || emitSpecialLLVMGlobal(GV))
     return;
 
-  const auto *Init = dyn_cast<ConstantInt>(GV->getInitializer());
-  unsigned Bits = Init ? Init->getBitWidth() : 0;
+  const Constant *Init = GV->getInitializer();
+  auto *Array = dyn_cast<ArrayType>(Init->getType());
+  Type *Elem = Array ? Array->getElementType() : Init->getType();
+  unsigned Bits = Elem->isIntegerTy() ? Elem->getIntegerBitWidth() : 0;
   if (Bits != 8 && Bits != 16 && Bits != 32)
-    reportFatalUsageError("unsupported TMS340 integer global width");
+    reportFatalUsageError("unsupported TMS340 global element type");
+  uint64_t Count = Array ? Array->getNumElements() : 1;
+  if (Count > UINT32_MAX / Bits)
+    reportFatalUsageError("TMS340 global exceeds the native address range");
+  uint64_t Size = Bits * Count;
   Align Requested = getGVAlignment(GV, GV->getDataLayout());
-  if (GV->isConstant() || GV->hasSection() || GV->getAddressSpace() ||
-      GV->isThreadLocal() ||
+  if (GV->hasSection() || GV->getAddressSpace() || GV->isThreadLocal() ||
       (!GV->hasExternalLinkage() && !GV->hasLocalLinkage()) ||
       Requested > Align(4))
     reportFatalUsageError("unsupported TMS340 integer global attributes");
@@ -166,27 +218,65 @@ void TMS340AsmPrinter::emitGlobalVariable(const GlobalVariable *GV) {
   emitLinkage(GV, Symbol);
   if (OutStreamer->hasRawTextSupport()) {
     OutStreamer->emitRawText(Twine("\t.bss\t") + Symbol->getName() + ", " +
-                             Twine(Bits) + ", " + Twine(Alignment.value() * 8));
+                             Twine(Size) + ", " + Twine(Alignment.value() * 8));
   } else {
     OutStreamer->pushSection();
     OutStreamer->switchSection(getObjFileLowering().getBSSSection());
     OutStreamer->emitValueToAlignment(Alignment);
     OutStreamer->emitLabel(Symbol);
-    OutStreamer->emitZeros(Bits / 8);
+    OutStreamer->emitZeros(Size / 8);
     OutStreamer->popSection();
   }
 
-  if (Init->isZero())
+  if (Init->isNullValue() || !Size)
     return;
 
   // TI's ROM-model record contains a size in 16-bit words followed by
   // a 32-bit destination bit address and the initial value.
   OutStreamer->switchSection(OutContext.getELFSection(
       ".cinit", ELF::SHT_PROGBITS, ELF::SHF_ALLOC | ELF::SHF_WRITE));
-  unsigned Words = divideCeil(Bits, 16);
-  OutStreamer->emitInt16(Words);
-  OutStreamer->emitValue(MCSymbolRefExpr::create(Symbol, OutContext), 4);
-  OutStreamer->emitIntValue(Init->getZExtValue(), Words * 2);
+  auto GetElement = [&](unsigned Index) -> const Constant * {
+    return Array ? Init->getAggregateElement(Index) : Init;
+  };
+  auto GetBits = [](const Constant *Value) -> uint64_t {
+    if (const auto *Int = dyn_cast_or_null<ConstantInt>(Value))
+      return Int->getZExtValue();
+    if (isa_and_nonnull<UndefValue>(Value))
+      return 0;
+    reportFatalUsageError("unsupported TMS340 integer initializer");
+  };
+
+  unsigned MaxElements = UINT16_MAX * 16 / Bits;
+  for (unsigned Start = 0; Start < Count;) {
+    unsigned Length = std::min<uint64_t>(Count - Start, MaxElements);
+    OutStreamer->emitInt16(divideCeil(Length * Bits, 16));
+    const MCExpr *Dest = MCSymbolRefExpr::create(Symbol, OutContext);
+    if (Start)
+      Dest = MCBinaryExpr::createAdd(
+          Dest, MCConstantExpr::create(uint64_t(Start) * Bits, OutContext),
+          OutContext);
+    OutStreamer->emitValue(Dest, 4);
+
+    unsigned End = Start + Length;
+    if (Bits == 8) {
+      for (; Start < End; Start += 2) {
+        uint64_t Value = GetBits(GetElement(Start));
+        if (Start + 1 < End)
+          Value |= GetBits(GetElement(Start + 1)) << 8;
+        OutStreamer->emitInt16(Value);
+      }
+      Start = End;
+    } else {
+      for (; Start < End; ++Start) {
+        const Constant *Value = GetElement(Start);
+        if (const MCExpr *Address =
+                Bits == 32 && Value ? lowerNativeAddress(*Value) : nullptr)
+          OutStreamer->emitValue(Address, 4);
+        else
+          OutStreamer->emitIntValue(GetBits(Value), Bits / 8);
+      }
+    }
+  }
 }
 
 char TMS340AsmPrinter::ID = 0;

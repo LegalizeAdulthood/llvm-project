@@ -21,6 +21,7 @@
 #include "CodeGenFunction.h"
 #include "CodeGenModule.h"
 #include "ConstantEmitter.h"
+#include "TMS340Address.h"
 #include "TargetInfo.h"
 #include "TrapReasonBuilder.h"
 #include "clang/AST/ASTContext.h"
@@ -2980,7 +2981,9 @@ Value *ScalarExprEmitter::VisitCastExpr(CastExpr *CE) {
     llvm::Value* IntResult =
       Builder.CreateIntCast(Src, MiddleTy, InputSigned, "conv");
 
-    auto *IntToPtr = Builder.CreateIntToPtr(IntResult, DestLLVMTy);
+    auto *IntToPtr = CGF.CGM.getTriple().getArch() == llvm::Triple::tms340
+                         ? emitTMS340BytePointer(Builder, IntResult, DestLLVMTy)
+                         : Builder.CreateIntToPtr(IntResult, DestLLVMTy);
 
     if (CGF.CGM.getCodeGenOpts().StrictVTablePointers) {
       // Going from integer to pointer that could be dynamic requires reloading
@@ -2996,6 +2999,9 @@ Value *ScalarExprEmitter::VisitCastExpr(CastExpr *CE) {
     assert(!DestTy->isBooleanType() && "bool should use PointerToBool");
     auto *PtrExpr =
         CGF.authPointerToPointerCast(Visit(E), E->getType(), DestTy);
+    if (CGF.CGM.getTriple().getArch() == llvm::Triple::tms340)
+      return Builder.CreateIntCast(emitTMS340NativePointer(Builder, PtrExpr),
+                                   ConvertType(DestTy), false);
     return Builder.CreatePtrToInt(PtrExpr, ConvertType(DestTy));
   }
   case CK_ToVoid: {

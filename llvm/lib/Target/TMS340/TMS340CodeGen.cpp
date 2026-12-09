@@ -124,6 +124,7 @@ public:
                     SmallVectorImpl<SDValue> &) const override;
   const char *getTargetNodeName(unsigned Opcode) const override;
   SDValue LowerOperation(SDValue Op, SelectionDAG &DAG) const override;
+  bool isOffsetFoldingLegal(const GlobalAddressSDNode *GA) const override;
   EVT getSetCCResultType(const DataLayout &, LLVMContext &,
                          EVT VT) const override;
   MachineBasicBlock *
@@ -248,6 +249,24 @@ bool TMS340RegisterInfo::eliminateFrameIndex(MachineBasicBlock::iterator Where,
   const MachineFrameInfo &MFI = MI.getMF()->getFrameInfo();
   if (SPAdj)
     reportFatalUsageError("unsupported TMS340 stack adjustment at frame index");
+  if (MI.getOpcode() == TMS340::NativeFrameAddress) {
+    MachineBasicBlock &MBB = *MI.getParent();
+    Register Dst = MI.getOperand(0).getReg();
+    const auto &TII = *MI.getMF()->getSubtarget().getInstrInfo();
+    int64_t Bits = MFI.getObjectOffset(MI.getOperand(FIOperand).getIndex()) * 8;
+    if (!isInt<32>(Bits))
+      reportFatalUsageError("TMS340 frame address exceeds 32 bits");
+    BuildMI(MBB, Where, MI.getDebugLoc(), TII.get(TMS340::MOVErr), Dst)
+        .addReg(TMS340::A13);
+    if (Bits)
+      BuildMI(MBB, Where, MI.getDebugLoc(),
+              TII.get(isInt<16>(Bits) ? TMS340::ADDIW : TMS340::ADDIL), Dst)
+          .addReg(Dst)
+          .addImm(Bits);
+    MI.eraseFromParent();
+    return true;
+  }
+
   switch (MI.getOpcode()) {
   case TMS340::MOVEmor:
   case TMS340::MOVErmo:
@@ -467,6 +486,9 @@ TMS340TargetLowering::TMS340TargetLowering(const TargetMachine &TM,
   setBooleanContents(ZeroOrOneBooleanContent);
   setOperationAction(ISD::BRCOND, MVT::Other, Expand);
   setOperationAction(ISD::BR_CC, MVT::i32, Custom);
+  setOperationAction(ISD::ADDRSPACECAST, MVT::i32, Custom);
+  setOperationAction(ISD::ROTL, MVT::i32, Legal);
+  setOperationAction(ISD::ROTR, MVT::i32, Expand);
   setOperationAction(ISD::SELECT, MVT::i32, Expand);
   setOperationAction(ISD::SELECT_CC, MVT::i32, Custom);
   setOperationAction(ISD::SETCC, MVT::i32, Custom);
@@ -476,6 +498,11 @@ TMS340TargetLowering::TMS340TargetLowering(const TargetMachine &TM,
     setTruncStoreAction(MVT::i32, Width, Legal);
     setOperationAction(ISD::SIGN_EXTEND_INREG, Width, Expand);
   }
+}
+
+bool TMS340TargetLowering::isOffsetFoldingLegal(
+    const GlobalAddressSDNode *GA) const {
+  return GA->getAddressSpace() == 0 && isa<GlobalVariable>(GA->getGlobal());
 }
 
 EVT TMS340TargetLowering::getSetCCResultType(const DataLayout &DL,
@@ -516,6 +543,15 @@ static unsigned getJumpCondition(ISD::CondCode CC) {
 SDValue TMS340TargetLowering::LowerOperation(SDValue Op,
                                              SelectionDAG &DAG) const {
   SDLoc DL(Op);
+  if (Op.getOpcode() == ISD::ADDRSPACECAST) {
+    const auto *Cast = cast<AddrSpaceCastSDNode>(Op.getNode());
+    unsigned Src = Cast->getSrcAddressSpace();
+    unsigned Dst = Cast->getDestAddressSpace();
+    if ((Src == 0 && Dst == 1) || (Src == 1 && Dst == 0))
+      return DAG.getNode(ISD::ROTL, DL, MVT::i32, Op.getOperand(0),
+                         DAG.getConstant(Src == 0 ? 3 : 29, DL, MVT::i32));
+    reportFatalUsageError("unsupported TMS340 address space conversion");
+  }
   if (Op.getOpcode() == ISD::BR_CC) {
     SDValue Code = DAG.getTargetConstant(
         getJumpCondition(Op.getOperandCondCode(1)), DL, MVT::i32);
@@ -571,6 +607,13 @@ static bool isStackScalar(Type *Ty) {
          (Ty->isIntegerTy() && Ty->getIntegerBitWidth() <= 32);
 }
 
+// Byte-addressed IR values and native bit addresses differ by a rotation.
+static SDValue rotatePointer(SelectionDAG &DAG, const SDLoc &DL, SDValue Value,
+                             unsigned Count) {
+  return DAG.getNode(ISD::ROTL, DL, MVT::i32, Value,
+                     DAG.getConstant(Count, DL, MVT::i32));
+}
+
 static SDValue assertScalarExtension(SelectionDAG &DAG, const SDLoc &DL,
                                      SDValue Value, const ISD::InputArg &Arg) {
   if (Arg.ArgVT != MVT::i32 && (Arg.Flags.isSExt() || Arg.Flags.isZExt()))
@@ -585,7 +628,7 @@ SDValue TMS340TargetLowering::LowerFormalArguments(
     SelectionDAG &DAG, SmallVectorImpl<SDValue> &InVals) const {
   MachineFunction &MF = DAG.getMachineFunction();
   const Function &F = MF.getFunction();
-  if (CC != CallingConv::C || IsVarArg)
+  if ((CC != CallingConv::C && CC != CallingConv::Fast) || IsVarArg)
     reportFatalUsageError(
         "TMS340 code generation requires non-variadic C calls");
   if (Ins.size() != F.arg_size() ||
@@ -603,7 +646,10 @@ SDValue TMS340TargetLowering::LowerFormalArguments(
     SDValue Load =
         DAG.getLoad(MVT::i32, DL, Chain, DAG.getFrameIndex(FI, MVT::i32),
                     MachinePointerInfo::getFixedStack(MF, FI), Align(4));
-    InVals.push_back(assertScalarExtension(DAG, DL, Load, Arg));
+    SDValue Value = F.getArg(Arg.OrigArgIndex)->getType()->isPointerTy()
+                        ? rotatePointer(DAG, DL, Load, 29)
+                        : Load;
+    InVals.push_back(assertScalarExtension(DAG, DL, Value, Arg));
     Chain = Load.getValue(1);
     Offset -= 4;
   }
@@ -624,7 +670,10 @@ TMS340TargetLowering::LowerReturn(SDValue Chain, CallingConv::ID, bool,
     reportFatalUsageError(
         "TMS340 code generation requires scalar or void returns");
 
-  Chain = DAG.getCopyToReg(Chain, DL, TMS340::A8, OutVals.front(), SDValue());
+  SDValue Value = OutVals.front();
+  if (F.getReturnType()->isPointerTy())
+    Value = rotatePointer(DAG, DL, Value, 3);
+  Chain = DAG.getCopyToReg(Chain, DL, TMS340::A8, Value, SDValue());
   return DAG.getNode(TMS340ISD::RET, DL, MVT::Other, Chain, Cleanup,
                      DAG.getRegister(TMS340::A8, MVT::i32), Chain.getValue(1));
 }
@@ -635,7 +684,8 @@ TMS340TargetLowering::LowerCall(CallLoweringInfo &CLI,
   SelectionDAG &DAG = CLI.DAG;
   const SDLoc &DL = CLI.DL;
   MachineFunction &MF = DAG.getMachineFunction();
-  if (CLI.CallConv != CallingConv::C || CLI.IsVarArg)
+  if ((CLI.CallConv != CallingConv::C && CLI.CallConv != CallingConv::Fast) ||
+      CLI.IsVarArg)
     reportFatalUsageError(
         "TMS340 code generation requires non-variadic C calls");
   if (CLI.CB && CLI.CB->isMustTailCall())
@@ -664,8 +714,12 @@ TMS340TargetLowering::LowerCall(CallLoweringInfo &CLI,
   SDValue Chain = CLI.Chain;
   if (!CLI.OutVals.empty()) {
     Chain = DAG.getNode(TMS340ISD::SAVE_PROGRAM_SP, DL, MVT::Other, Chain);
-    for (SDValue Arg : llvm::reverse(CLI.OutVals))
+    for (unsigned I = CLI.OutVals.size(); I != 0; --I) {
+      SDValue Arg = CLI.OutVals[I - 1];
+      if (CLI.Args[I - 1].Ty->isPointerTy())
+        Arg = rotatePointer(DAG, DL, Arg, 3);
       Chain = DAG.getNode(TMS340ISD::PUSH_ARGUMENT, DL, MVT::Other, Chain, Arg);
+    }
   }
 
   MF.getFrameInfo().setHasCalls(true);
@@ -680,7 +734,9 @@ TMS340TargetLowering::LowerCall(CallLoweringInfo &CLI,
     return Chain;
   SDValue Result =
       DAG.getCopyFromReg(Chain, DL, TMS340::A8, MVT::i32, Chain.getValue(1));
-  InVals.push_back(assertScalarExtension(DAG, DL, Result, CLI.Ins.front()));
+  SDValue Value =
+      CLI.RetTy->isPointerTy() ? rotatePointer(DAG, DL, Result, 29) : Result;
+  InVals.push_back(assertScalarExtension(DAG, DL, Value, CLI.Ins.front()));
   return Result.getValue(1);
 }
 
@@ -768,14 +824,13 @@ bool TMS340PassConfig::addInstSelector() {
 
 bool TMS340ISel::selectAbsoluteGlobal(SDValue Address, SDValue &Symbol) {
   const auto *Global = dyn_cast<GlobalAddressSDNode>(Address);
-  if (!Global || Global->getOffset() || Global->getAddressSpace() ||
+  if (!Global || Global->getAddressSpace() ||
       !isa<GlobalVariable>(Global->getGlobal()))
     return false;
 
-  // This address is the symbol's native bit address. No LLVM byte addend
-  // is carried to the relocation.
+  int32_t BitOffset = uint32_t(Global->getOffset()) << 3;
   Symbol = CurDAG->getTargetGlobalAddress(Global->getGlobal(), SDLoc(Address),
-                                          MVT::i32);
+                                          MVT::i32, BitOffset);
   return true;
 }
 
@@ -806,7 +861,29 @@ void TMS340ISel::Select(SDNode *Node) {
     CurDAG->SelectNodeTo(Node, Opc, MVT::i32, Imm);
     return;
   }
+  SDLoc DL(Node);
   switch (Node->getOpcode()) {
+  case ISD::GlobalAddress: {
+    auto *Global = cast<GlobalAddressSDNode>(Node);
+    int32_t BitOffset = uint32_t(Global->getOffset()) << 3;
+    SDValue Symbol = CurDAG->getTargetGlobalAddress(Global->getGlobal(), DL,
+                                                    MVT::i32, BitOffset);
+    SDValue Native(CurDAG->getMachineNode(TMS340::MOVIL, DL, MVT::i32, Symbol),
+                   0);
+    CurDAG->SelectNodeTo(Node, TMS340::RLri, MVT::i32, Native,
+                         CurDAG->getTargetConstant(29, DL, MVT::i32));
+    return;
+  }
+  case ISD::FrameIndex: {
+    int Index = cast<FrameIndexSDNode>(Node)->getIndex();
+    SDValue FI = CurDAG->getTargetFrameIndex(Index, MVT::i32);
+    SDValue Native(
+        CurDAG->getMachineNode(TMS340::NativeFrameAddress, DL, MVT::i32, FI),
+        0);
+    CurDAG->SelectNodeTo(Node, TMS340::RLri, MVT::i32, Native,
+                         CurDAG->getTargetConstant(29, DL, MVT::i32));
+    return;
+  }
   case TMS340ISD::BR_CC:
   case TMS340ISD::SELECT_CC: {
     bool IsBranch = Node->getOpcode() == TMS340ISD::BR_CC;

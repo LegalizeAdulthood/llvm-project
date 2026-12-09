@@ -100,7 +100,7 @@ def main(cpu, mc, answer, global_result=None, callee=None, narrow=False):
                 raise RuntimeError("The linked counter is not 32-bit aligned")
         registers = ("PC", "A8", "A13", "A14", "SP")
         expected = (symbols["DONE"], result, 0x3700, 0x3800, 0x4000)
-        if callee is not None:
+        if fixture == "call":
             registers += ("A0", "A1", "A2", "A7", "A9", "B0", "B7", "B14")
             expected += (8, 9, 10, 11, 12, 13, 14, 15)
             addresses.extend(symbols[name] for name in ("TOASM", "TWICE", "ORDER"))

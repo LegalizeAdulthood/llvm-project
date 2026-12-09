@@ -174,6 +174,7 @@ def : Pat<(sra GR32:$src, AddKImm:$imm), (SRAri $src, (i32 imm:$imm))>;
 def : Pat<(srl GR32:$src, AddKImm:$imm), (SRLri $src, (i32 imm:$imm))>;
 
 def RLri : CompactArithInst<0b001100, "RL", i32imm>;
+def : Pat<(rotl GR32:$src, AddKImm:$imm), (RLri $src, (i32 imm:$imm))>;
 
 def MoveDstReg : RegisterOperand<GR32> {
   let EncoderMethod = "encodeMoveDst";
@@ -976,12 +977,15 @@ def MOVErm : IndirectFieldMove<0b100000, (outs),
   let AsmString = "MOVE\t$src, *$dst, $selector";
   let mayStore = 1;
   let hasSideEffects = 0;
+  let Uses = [Field1];
 }
 
 def MOVEmr : IndirectFieldMove<0b100001, (outs GR32:$dst),
                               (ins GR32:$src, i32imm:$selector)> {
   let AsmString = "MOVE\t*$src, $dst, $selector";
   let mayLoad = 1;
+  let Uses = [Field1];
+  let Defs = [ST];
 }
 
 def MOVEmm : IndirectFieldMove<0b100010, (outs),
@@ -1191,6 +1195,7 @@ def MOVEmomo : SameFileRRTwoOffsets<0b1011100, "MOVE",
 }
 
 def LongImm : Operand<i32> {
+  let EncoderMethod = "encodeBitAddress";
   let DecoderMethod = "decodeSignedImmediate<32>";
 }
 
@@ -1453,6 +1458,11 @@ def AbsoluteGlobal : ComplexPattern<i32, 1, "selectAbsoluteGlobal", [globaladdr]
 def : Pat<(i32 (load AbsoluteGlobal:$addr)), (MOVEar $addr, 1)>;
 def : Pat<(store i32:$src, AbsoluteGlobal:$addr), (MOVEra $addr, $src, 1)>;
 
+// IR addresses count bytes. Rotating recovers the native bit address,
+// including any sub-byte position carried in the high three bits.
+def : Pat<(i32 (load GR32:$addr)), (MOVEmr (RLri $addr, 3), 1)>;
+def : Pat<(store i32:$src, GR32:$addr), (MOVErm (RLri $addr, 3), $src, 1)>;
+
 def MOVEamp : FieldMoveAbsolute<0x6a0, (outs GR32:$dst),
     (ins GR32:$oldDst, BitAddress:$imm, i32imm:$selector)> {
   let AsmString = "MOVE\t@$imm, *$dst+, $selector";
@@ -1494,6 +1504,8 @@ let mayLoad = 1, mayStore = 0, hasSideEffects = 0, Defs = [Field0, ST] in {
       (ins BitAddress:$addr, i32imm:$width, i32imm:$extend), 8>;
   def LoadNarrowFrame : NarrowAccess<(outs GR32:$dst),
       (ins GR32:$base, WordImm:$offset, i32imm:$width, i32imm:$extend), 6>;
+  def LoadNarrowIndirect : NarrowAccess<(outs GR32:$dst),
+      (ins GR32:$addr, i32imm:$width, i32imm:$extend), 4>;
 }
 
 let mayLoad = 0, mayStore = 1, hasSideEffects = 0, Defs = [Field0] in {
@@ -1501,6 +1513,8 @@ let mayLoad = 0, mayStore = 1, hasSideEffects = 0, Defs = [Field0] in {
       (ins BitAddress:$addr, GR32:$src, i32imm:$width, i32imm:$extend), 8>;
   def StoreNarrowFrame : NarrowAccess<(outs),
       (ins GR32:$base, GR32:$src, WordImm:$offset, i32imm:$width, i32imm:$extend), 6>;
+  def StoreNarrowIndirect : NarrowAccess<(outs),
+      (ins GR32:$addr, GR32:$src, i32imm:$width, i32imm:$extend), 4>;
 }
 
 multiclass LoadNarrowField<PatFrag Load, int Width, int Extend> {
@@ -1508,11 +1522,14 @@ multiclass LoadNarrowField<PatFrag Load, int Width, int Extend> {
             (LoadNarrowGlobal $addr, Width, Extend)>;
   def : Pat<(i32 (Load FrameSlot:$base)),
             (LoadNarrowFrame $base, 0, Width, Extend)>;
+  def : Pat<(i32 (Load GR32:$addr)),
+            (LoadNarrowIndirect (RLri $addr, 3), Width, Extend)>;
 }
 
 multiclass LoadSignedByte<PatFrag Load> {
   def : Pat<(i32 (Load AbsoluteGlobal:$addr)), (MOVBar $addr)>;
   def : Pat<(i32 (Load FrameSlot:$base)), (MOVBmor $base, 0)>;
+  def : Pat<(i32 (Load GR32:$addr)), (MOVBmr (RLri $addr, 3))>;
 }
 
 defm : LoadSignedByte<sextloadi8>;
@@ -1528,6 +1545,10 @@ def : Pat<(truncstorei16 i32:$src, AbsoluteGlobal:$addr),
           (StoreNarrowGlobal $addr, $src, 16, 0)>;
 def : Pat<(truncstorei16 i32:$src, FrameSlot:$base),
           (StoreNarrowFrame $base, $src, 0, 16, 0)>;
+def : Pat<(truncstorei8 i32:$src, GR32:$addr),
+          (MOVBrm (RLri $addr, 3), $src)>;
+def : Pat<(truncstorei16 i32:$src, GR32:$addr),
+          (StoreNarrowIndirect (RLri $addr, 3), $src, 16, 0)>;
 
 class AbsoluteMoveCopy<bits<16> Opcode, string Mnemonic, dag Ins>
     : Instruction {
@@ -1598,6 +1619,19 @@ def CMPIW : WordImmInst<0x05a, "CMPI", (outs),
 def CMPIL : LongImmInst<0x05b, "CMPI", (outs),
                         (ins LongImmReg:$dst, ComplementedLongImm:$imm)>;
 } // Defs = [ST]
+
+def NativeFrameAddress : Instruction {
+  let Namespace = "TMS340";
+  let isPseudo = 1;
+  let isCodeGenOnly = 1;
+  let Size = 8;
+  let OutOperandList = (outs GR32:$dst);
+  let InOperandList = (ins GR32:$frame);
+  let mayLoad = 0;
+  let mayStore = 0;
+  let hasSideEffects = 0;
+  let Defs = [ST];
+}
 
 // Keep the compare and branch together until emission: PHI elimination
 // may insert a flag-setting register copy before the branch.
