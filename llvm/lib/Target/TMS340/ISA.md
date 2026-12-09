@@ -1522,6 +1522,26 @@ the B10-B14 scratch registers clobbered by TMS34010.
 [pixel-block-linear-invalid]:
   ../../../test/MC/TMS340/pixel-block-linear-invalid.s
 
+### XY-source pixel block transfers
+
+`PIXBLT XY, L` and `PIXBLT XY, XY` read the source array at the
+coordinate in B0. B1 supplies the source pitch; B4 supplies the
+origin for XY addressing. The XY destination also uses the
+window registers B5 and B6. Both forms update the source and
+destination addresses during the transfer.
+
+| Form | Word | TMS34010 page | TMS34020 page |
+| --- | --- | --- | --- |
+| [`PIXBLT XY, L`][td] | `0x0f40` | 12-200 | 13-195 |
+| [`PIXBLT XY, XY`][td] | `0x0f60` | 12-206 | 13-196 |
+
+[Round trips][pixel-block-xy] and
+[operand diagnostics][pixel-block-xy-invalid] cover both CPUs.
+[TI manuals][guides]
+
+[pixel-block-xy]: ../../../test/MC/TMS340/pixel-block-xy.s
+[pixel-block-xy-invalid]: ../../../test/MC/TMS340/pixel-block-xy-invalid.s
+
 [guides]: https://bitsavers.org/components/ti/TMS340xx/
 [td]: TMS340.td
 [round-trip]: ../../../test/MC/TMS340/movk.s
