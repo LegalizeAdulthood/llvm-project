@@ -663,6 +663,12 @@ def CEXECL : CoprocessorCommandInst<"CEXEC\t$size, $command, $id, L", (outs),
   let Inst{23} = size;
 }
 
+def CMOVCS : CoprocessorCommandInst<"CMOVCS\t$command, $id", (outs),
+                                     (ins i32imm:$id, i32imm:$command)> {
+  let Inst{15-0} = 0x0660;
+  let Inst{23-16} = 0x01;
+}
+
 class InterruptReturn<bits<16> Word, string Mnemonic>
     : FixedSystemInst<Word, Mnemonic> {
   let Uses = [SP];

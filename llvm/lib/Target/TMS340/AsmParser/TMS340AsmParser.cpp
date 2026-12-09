@@ -137,6 +137,10 @@ private:
                                bool *ForceLong = nullptr);
   bool parseCoprocessorExec(StringRef Name, SMLoc NameLoc,
                             OperandVector &Operands);
+  bool parseCoprocessorStatus(StringRef Name, SMLoc NameLoc,
+                              OperandVector &Operands);
+  void appendCoprocessorImmediates(OperandVector &Operands,
+                                   ArrayRef<CoprocessorOperand> Fields);
   ParseStatus parseDirective(AsmToken DirectiveID) override;
   bool parseImmediateWidth(StringRef Name, SMLoc ImmLoc, int64_t &Imm,
                            unsigned LongOpcode, unsigned &Opcode);
@@ -1201,10 +1205,30 @@ bool TMS340AsmParser::parseCoprocessorExec(StringRef Name, SMLoc NameLoc,
   const unsigned Opcode =
       ForceLong || (Command.Value & 0xc0) ? TMS340::CEXECL : TMS340::CEXECS;
   Operands.push_back(std::make_unique<TMS340Operand>(Name, NameLoc, Opcode));
-  for (const CoprocessorOperand &Field : {Size, Command, ID})
+  appendCoprocessorImmediates(Operands, {Size, Command, ID});
+  return false;
+}
+
+bool TMS340AsmParser::parseCoprocessorStatus(StringRef Name, SMLoc NameLoc,
+                                             OperandVector &Operands) {
+  if (!getSTI().hasFeature(TMS340::FeatureTMS34020))
+    return Error(NameLoc, "instruction requires: TMS34020");
+
+  CoprocessorOperand Command, ID;
+  if (parseCoprocessorCommand(Command, ID) || getParser().parseEOL())
+    return true;
+
+  Operands.push_back(
+      std::make_unique<TMS340Operand>(Name, NameLoc, TMS340::CMOVCS));
+  appendCoprocessorImmediates(Operands, {Command, ID});
+  return false;
+}
+
+void TMS340AsmParser::appendCoprocessorImmediates(
+    OperandVector &Operands, ArrayRef<CoprocessorOperand> Fields) {
+  for (const CoprocessorOperand &Field : Fields)
     Operands.push_back(std::make_unique<TMS340Operand>(
         MCOperand::createImm(Field.Value), Field.Range.Start, Field.Range.End));
-  return false;
 }
 
 ParseStatus TMS340AsmParser::parseDirective(AsmToken DirectiveID) {
@@ -1262,6 +1286,8 @@ bool TMS340AsmParser::parseInstruction(ParseInstructionInfo &, StringRef Name,
     return parseSwapField(Name, NameLoc, Operands);
   if (Name.equals_insensitive("CEXEC"))
     return parseCoprocessorExec(Name, NameLoc, Operands);
+  if (Name.equals_insensitive("CMOVCS"))
+    return parseCoprocessorStatus(Name, NameLoc, Operands);
   if (Name.equals_insensitive("PIXT"))
     return parsePixelTransfer(Name, NameLoc, Operands);
   if (Name.equals_insensitive("FILL"))

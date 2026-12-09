@@ -1751,6 +1751,22 @@ See TMS34020 pp. 10-5 and 13-51 to 13-54. [TI manuals][guides]
 [coprocessor-exec-truncated]:
   ../../../test/MC/TMS340/coprocessor-exec-truncated.txt
 
+### Coprocessor status transfer
+
+[`CMOVCS command [, ID]`][td] loads N, C, Z, and V from the high
+four bits of the coprocessor result. Its first word is `0x0660`.
+The low byte of the second word is `0x01`, with command bits
+7-0 in the high byte. The last word holds ID and command bits
+20-8.
+
+[Round trips and CPU gating][coprocessor-status] and
+[operand diagnostics][coprocessor-status-invalid] cover this form.
+See TMS34020 p. 13-66. [TI manuals][guides]
+
+[coprocessor-status]: ../../../test/MC/TMS340/coprocessor-status.s
+[coprocessor-status-invalid]:
+  ../../../test/MC/TMS340/coprocessor-status-invalid.s
+
 [guides]: https://bitsavers.org/components/ti/TMS340xx/
 [td]: TMS340.td
 [round-trip]: ../../../test/MC/TMS340/movk.s
