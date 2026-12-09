@@ -129,6 +129,36 @@ where unit assumptions matter. The LLVM model keeps byte-based
 optimizer reasoning and converts at native boundaries. See the
 [archived source mirror][morton].
 
+## Native device and bit-field access
+
+Convert a native bit address to `volatile T *` for byte-aligned
+device accesses of the register's documented width. PSIZE is a
+16-bit register at `0xC0000150` on both processors. The execution
+test writes 2 and 8, reads each back, and checks the final register
+value with assembly. See the [TMS34010][psize10] and
+[TMS34020][psize20] register descriptions.
+
+Pointer and integer conversions carry all 32 address bits, including
+the low three bits and null. A function pointer denotes an instruction
+address with 16-bit alignment. A data pointer can carry an arbitrary
+bit address for conversion or ABI exchange. Typed memory accesses in
+the byte-layout model require byte-aligned addresses. For a field with
+an arbitrary bit position or width, use these two Clang builtins.
+
+```c
+unsigned __builtin_tms340_read_bits(unsigned address, unsigned width);
+void __builtin_tms340_write_bits(unsigned address, unsigned width,
+                                 unsigned value);
+```
+
+The first argument is a native bit address. Width must be an integer
+constant from 1 through 32. Reads zero-extend the field. Writes use the
+low width bits of value and preserve the surrounding bits. Each
+operation is volatile and the compiler treats it as potentially
+overlapping ordinary memory. Code generation emits a field-0 SETF
+and a single MOVE together, preserving field 1. Use only widths and
+addresses supported by the addressed device.
+
 ## Byte-layout records
 
 Ordinary members are contiguous, including nested records and arrays.
@@ -290,6 +320,10 @@ saving each generated assembly listing before the next run.
 [gep]: ../../../docs/GetElementPtr.md
 [debugger]: https://www.ti.com/lit/ug/spvu021a/spvu021a.pdf
 [isa-guides]: https://bitsavers.org/components/ti/TMS340xx/
+[psize10]:
+  https://www.transputer.net/mtw/rg-750/doc/tms34010/t34010ug.pdf#page=136
+[psize20]:
+  https://retronn.de/ftp/docs/pc_hardware/TIGA/TMS34020_Users_Guide_Aug90.pdf#page=170
 [tools]: https://bitsavers.org/components/ti/TMS340xx/TMS340_Tools_199011/
 [morton]:
   https://git.wut.ee/arti/vt1200/src/branch/master/tools/tms34010-gcc-akpm

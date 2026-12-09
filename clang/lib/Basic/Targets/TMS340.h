@@ -32,9 +32,7 @@ public:
   bool handleTargetFeatures(std::vector<std::string> &Features,
                             DiagnosticsEngine &Diags) override;
 
-  llvm::SmallVector<Builtin::InfosShard> getTargetBuiltins() const override {
-    return {};
-  }
+  llvm::SmallVector<Builtin::InfosShard> getTargetBuiltins() const override;
   ArrayRef<const char *> getGCCRegNames() const override { return {}; }
   ArrayRef<GCCRegAlias> getGCCRegAliases() const override { return {}; }
   bool validateAsmConstraint(const char *&, ConstraintInfo &) const override {

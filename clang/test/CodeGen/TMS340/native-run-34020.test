@@ -1,0 +1,10 @@
+# REQUIRES: tms340-registered-target, tms340-mame
+
+# RUN: %clang --target=tms340-unknown-none -mcpu=tms34020 -ffreestanding -mllvm -verify-machineinstrs -O0 -S %S/mmio.c -o %t.mmio.O0.s
+# RUN: %python %S/Inputs/run-answer.py tms34020 llvm-mc %t.mmio.O0.s 42 --probe %S/Inputs/mmio-probe.s
+# RUN: %clang --target=tms340-unknown-none -mcpu=tms34020 -ffreestanding -mllvm -verify-machineinstrs -O2 -S %S/mmio.c -o %t.mmio.O2.s
+# RUN: %python %S/Inputs/run-answer.py tms34020 llvm-mc %t.mmio.O2.s 42 --probe %S/Inputs/mmio-probe.s
+# RUN: %clang --target=tms340-unknown-none -mcpu=tms34020 -ffreestanding -mllvm -verify-machineinstrs -O0 -S %S/native-bits.c -o %t.native-bits.O0.s
+# RUN: %python %S/Inputs/run-answer.py tms34020 llvm-mc %t.native-bits.O0.s 42
+# RUN: %clang --target=tms340-unknown-none -mcpu=tms34020 -ffreestanding -mllvm -verify-machineinstrs -O2 -S %S/native-bits.c -o %t.native-bits.O2.s
+# RUN: %python %S/Inputs/run-answer.py tms34020 llvm-mc %t.native-bits.O2.s 42

@@ -27,6 +27,7 @@
 #include "clang/AST/OSLog.h"
 #include "clang/AST/StmtVisitor.h"
 #include "clang/Basic/DiagnosticFrontend.h"
+#include "clang/Basic/TargetBuiltins.h"
 #include "clang/Basic/TargetInfo.h"
 #include "clang/CodeGenUtils/TargetUtils.h"
 #include "llvm/ADT/APFloat.h"
@@ -70,6 +71,36 @@ static bool shouldEmitBuiltinAsIR(unsigned BuiltinID,
     }
   }
   return false;
+}
+
+static Value *emitTMS340BitAccess(CodeGenFunction &CGF, unsigned BuiltinID,
+                                  const CallExpr *E) {
+  bool Read = BuiltinID == TMS340::BI__builtin_tms340_read_bits;
+  assert(Read || BuiltinID == TMS340::BI__builtin_tms340_write_bits);
+  auto &Builder = CGF.Builder;
+  auto *I32 = Builder.getInt32Ty();
+  unsigned Width =
+      E->getArg(1)->EvaluateKnownConstInt(CGF.getContext()).getZExtValue();
+  std::string Asm = (Twine("SETF ") + Twine(Width) + ", 0, 0\n\t" +
+                     (Read ? "MOVE *$1, $0, 0" : "MOVE $1, *$0, 0"))
+                        .str();
+
+  // Native bit addresses can designate overlapping windows. Keep the access
+  // opaque to alias analysis and give the pair of instructions one memory
+  // clobber so surrounding ordinary and device memory accesses stay ordered.
+  SmallVector<Value *, 2> Args{CGF.EmitScalarExpr(E->getArg(0))};
+  SmallVector<llvm::Type *, 2> Types{I32};
+  if (!Read) {
+    Args.push_back(CGF.EmitScalarExpr(E->getArg(2)));
+    Types.push_back(I32);
+  }
+  auto *FnTy =
+      llvm::FunctionType::get(Read ? I32 : Builder.getVoidTy(), Types, false);
+  auto *IA = InlineAsm::get(FnTy, Asm,
+                            Read ? "=r,r,~{st},~{f0},~{memory}"
+                                 : "r,r,~{st},~{f0},~{memory}",
+                            /*hasSideEffects=*/true);
+  return Builder.CreateCall(FnTy, IA, Args);
 }
 
 static Value *EmitTargetArchBuiltinExpr(CodeGenFunction *CGF,
@@ -133,6 +164,8 @@ static Value *EmitTargetArchBuiltinExpr(CodeGenFunction *CGF,
     [[fallthrough]];
   case llvm::Triple::spirv:
     return CGF->EmitSPIRVBuiltinExpr(BuiltinID, E);
+  case llvm::Triple::tms340:
+    return emitTMS340BitAccess(*CGF, BuiltinID, E);
   case llvm::Triple::avr:
     return CGF->EmitAVRBuiltinExpr(BuiltinID, E);
   default:

@@ -32,7 +32,9 @@ def linked_symbols(image):
 
 def read_gspsim_state(dosbox, work, simulator, image, registers, addresses):
     entry = struct.unpack_from("<I", image.read_bytes(), 36)[0]
-    commands = [f"L {image.name} 0", f"PC {entry:X}", "RUN 512", "SMS 30"]
+    # The answer fixtures stop in a self-loop, including the longer O0
+    # pointer round-trip cases.
+    commands = [f"L {image.name} 0", f"PC {entry:X}", "RUN 2048", "SMS 30"]
     commands.extend(
         f"SMI {addr:X} {addr + 31:X} {index}"
         for index, addr in enumerate(addresses, 31)

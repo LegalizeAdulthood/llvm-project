@@ -125,6 +125,9 @@ public:
   const char *getTargetNodeName(unsigned Opcode) const override;
   SDValue LowerOperation(SDValue Op, SelectionDAG &DAG) const override;
   bool isOffsetFoldingLegal(const GlobalAddressSDNode *GA) const override;
+  std::pair<unsigned, const TargetRegisterClass *>
+  getRegForInlineAsmConstraint(const TargetRegisterInfo *TRI,
+                               StringRef Constraint, MVT VT) const override;
   bool allowsMisalignedMemoryAccesses(EVT VT, unsigned AddrSpace, Align,
                                       MachineMemOperand::Flags Flags,
                                       unsigned *Fast) const override;
@@ -516,6 +519,18 @@ bool TMS340TargetLowering::allowsMisalignedMemoryAccesses(
   if (Fast)
     *Fast = 1;
   return true;
+}
+
+std::pair<unsigned, const TargetRegisterClass *>
+TMS340TargetLowering::getRegForInlineAsmConstraint(
+    const TargetRegisterInfo *TRI, StringRef Constraint, MVT VT) const {
+  if (Constraint == "r" && VT == MVT::i32)
+    return {0, &TMS340::GR32RegClass};
+  if (Constraint == "{st}")
+    return {TMS340::ST, &TMS340::StatusRegsRegClass};
+  if (Constraint == "{f0}")
+    return {TMS340::Field0, &TMS340::StatusRegsRegClass};
+  return TargetLowering::getRegForInlineAsmConstraint(TRI, Constraint, VT);
 }
 
 bool TMS340TargetLowering::isOffsetFoldingLegal(

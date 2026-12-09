@@ -10,9 +10,27 @@
 #include "TMS340.h"
 #include "clang/Basic/Diagnostic.h"
 #include "clang/Basic/MacroBuilder.h"
+#include "clang/Basic/TargetBuiltins.h"
 
 using namespace clang;
 using namespace clang::targets;
+
+static constexpr llvm::StringTable BuiltinStrings =
+    CLANG_BUILTIN_STR_TABLE_START
+#define BUILTIN CLANG_BUILTIN_STR_TABLE
+#include "clang/Basic/BuiltinsTMS340.def"
+    ;
+
+static constexpr auto BuiltinInfos =
+    Builtin::MakeInfos<TMS340::LastTSBuiltin - Builtin::FirstTSBuiltin>({
+#define BUILTIN CLANG_BUILTIN_ENTRY
+#include "clang/Basic/BuiltinsTMS340.def"
+    });
+
+llvm::SmallVector<Builtin::InfosShard>
+TMS340TargetInfo::getTargetBuiltins() const {
+  return {{&BuiltinStrings, BuiltinInfos}};
+}
 
 TMS340TargetInfo::TMS340TargetInfo(const llvm::Triple &Triple,
                                    const TargetOptions &)

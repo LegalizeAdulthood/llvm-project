@@ -22,6 +22,7 @@
 #include "llvm/MC/MCContext.h"
 #include "llvm/MC/MCExpr.h"
 #include "llvm/MC/MCInst.h"
+#include "llvm/MC/MCRegisterInfo.h"
 #include "llvm/MC/MCSectionELF.h"
 #include "llvm/MC/MCStreamer.h"
 #include "llvm/MC/MCSubtargetInfo.h"
@@ -48,6 +49,8 @@ public:
   StringRef getPassName() const override { return "TMS340 Assembly Printer"; }
   void emitStartOfAsmFile(Module &M) override;
   void emitInstruction(const MachineInstr *MI) override;
+  bool PrintAsmOperand(const MachineInstr *MI, unsigned OpNo,
+                       const char *ExtraCode, raw_ostream &OS) override;
   void emitGlobalVariable(const GlobalVariable *GV) override;
 
 private:
@@ -72,6 +75,15 @@ void TMS340AsmPrinter::emitStartOfAsmFile(Module &M) {
   for (const GlobalVariable &GV : M.globals())
     if (GV.isDeclaration() && !GV.use_empty())
       OutStreamer->emitSymbolAttribute(getSymbol(&GV), MCSA_Global);
+}
+
+bool TMS340AsmPrinter::PrintAsmOperand(const MachineInstr *MI, unsigned OpNo,
+                                       const char *ExtraCode, raw_ostream &OS) {
+  const MachineOperand &Op = MI->getOperand(OpNo);
+  if (ExtraCode || !Op.isReg())
+    return AsmPrinter::PrintAsmOperand(MI, OpNo, ExtraCode, OS);
+  OS << OutContext.getRegisterInfo()->getName(Op.getReg());
+  return false;
 }
 
 static unsigned getFieldMoveOpcode(unsigned Opcode) {

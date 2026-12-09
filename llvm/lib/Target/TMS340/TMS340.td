@@ -64,6 +64,10 @@ def GR32 : RegisterClass<"TMS340", [i32], 32,
                         (add (sequence "A%u", 0, 14), SP,
                              (sequence "B%u", 0, 15))>;
 
+def StatusRegs : RegisterClass<"TMS340", [i32], 32, (add ST, Field0)> {
+  let isAllocatable = 0;
+}
+
 def GR32Odd : RegisterClass<"TMS340", [i32], 32,
                            (add A1, A3, A5, A7, A9, A11)>;
 
