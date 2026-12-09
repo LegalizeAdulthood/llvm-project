@@ -79,6 +79,7 @@ public:
 
 private:
   void printOperand(const MCInst *MI, unsigned OpNo, raw_ostream &OS);
+  void printRegisterList(const MCInst *MI, unsigned OpNo, raw_ostream &OS);
   void printShortLoopTarget(const MCInst *MI, unsigned OpNo, raw_ostream &OS);
   void printRelativeTarget(const MCInst *MI, unsigned OpNo, raw_ostream &OS);
   void printLongImmRegister(const MCInst *MI, unsigned OpNo, raw_ostream &OS);
@@ -185,6 +186,26 @@ void TMS340InstPrinter::printOperand(const MCInst *MI, unsigned OpNo,
     MAI.printExpr(OS, *Op.getExpr());
   else
     OS << Op.getImm();
+}
+
+void TMS340InstPrinter::printRegisterList(const MCInst *MI, unsigned OpNo,
+                                          raw_ostream &OS) {
+  const uint16_t Mask = MI->getOperand(OpNo).getImm();
+  if (Mask == 0xffff)
+    return;
+
+  const unsigned Pointer = MRI.getEncodingValue(MI->getOperand(0).getReg());
+  const uint16_t Registers = reverseBits(Mask);
+  if (!Mask || (Registers & (1u << (Pointer & 0xf)))) {
+    OS << ", " << Mask;
+    return;
+  }
+
+  const MCRegisterClass &Regs = MRI.getRegClass(TMS340::GR32RegClassID);
+  for (unsigned Index = 0; Index != 16; ++Index) {
+    if (Registers & (1u << Index))
+      OS << ", " << getRegisterName(Regs.getRegister((Pointer & 0x10) | Index));
+  }
 }
 
 void TMS340InstPrinter::printShortLoopTarget(const MCInst *MI, unsigned OpNo,

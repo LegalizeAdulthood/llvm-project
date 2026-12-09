@@ -24,6 +24,7 @@
 #include "llvm/MC/MCSubtargetInfo.h"
 #include "llvm/MC/TargetRegistry.h"
 #include "llvm/Support/MathExtras.h"
+#include <optional>
 
 using namespace llvm;
 
@@ -89,6 +90,10 @@ private:
                             OperandVector &Operands);
   bool parseAbsoluteJump(StringRef Name, SMLoc NameLoc,
                          OperandVector &Operands);
+  bool parseRegisterList(MCRegister &Pointer, SMRange PointerRange,
+                         uint16_t &Registers);
+  bool parseRegisterTransfer(StringRef Name, SMLoc NameLoc, unsigned Opcode,
+                             OperandVector &Operands);
   bool parseSubroutineReturn(StringRef Name, SMLoc NameLoc,
                              OperandVector &Operands);
   bool parseControlRegister(StringRef Name, SMLoc NameLoc, unsigned Opcode,
@@ -160,6 +165,14 @@ ParseStatus TMS340AsmParser::tryParseRegister(MCRegister &Reg, SMLoc &Start,
   return ParseStatus::NoMatch;
 }
 
+static bool isUnqualifiedSP(MCRegister Reg, SMRange Range) {
+  // A bare SP can use either file. A15 and B15 specify an encoding.
+  return Reg == TMS340::SP &&
+         StringRef(Range.Start.getPointer(),
+                   Range.End.getPointer() - Range.Start.getPointer())
+             .equals_insensitive("SP");
+}
+
 bool TMS340AsmParser::matchRegisterFiles(MCRegister &Src, SMRange SrcRange,
                                          MCRegister &Dst, SMRange DstRange) {
   const MCRegisterInfo &MRI = *getParser().getContext().getRegisterInfo();
@@ -168,16 +181,9 @@ bool TMS340AsmParser::matchRegisterFiles(MCRegister &Src, SMRange SrcRange,
   if (!((SrcEncoding ^ DstEncoding) & 0x10))
     return false;
 
-  // A bare SP can use either file. A15 and B15 specify an encoding.
-  auto IsUnqualifiedSP = [](MCRegister Reg, SMRange Range) {
-    return Reg == TMS340::SP &&
-           StringRef(Range.Start.getPointer(),
-                     Range.End.getPointer() - Range.Start.getPointer())
-               .equals_insensitive("SP");
-  };
-  if (IsUnqualifiedSP(Src, SrcRange))
+  if (isUnqualifiedSP(Src, SrcRange))
     Src = TMS340::B15;
-  else if (IsUnqualifiedSP(Dst, DstRange))
+  else if (isUnqualifiedSP(Dst, DstRange))
     Dst = TMS340::B15;
   else
     return Error(DstRange.Start, "register operands must be in the same file");
@@ -473,6 +479,85 @@ bool TMS340AsmParser::parseAbsoluteControl(StringRef Name, SMLoc NameLoc,
   return false;
 }
 
+bool TMS340AsmParser::parseRegisterList(MCRegister &Pointer,
+                                        SMRange PointerRange,
+                                        uint16_t &Registers) {
+  const MCRegisterInfo &MRI = *getParser().getContext().getRegisterInfo();
+  const unsigned PointerEncoding = MRI.getEncodingValue(Pointer);
+  std::optional<unsigned> File;
+  if (!isUnqualifiedSP(Pointer, PointerRange))
+    File = PointerEncoding & 0x10;
+
+  Registers = 0;
+  do {
+    MCRegister Reg;
+    SMRange Range;
+    if (parseRegister(Reg, Range.Start, Range.End))
+      return true;
+    const unsigned Encoding = MRI.getEncodingValue(Reg);
+    if (!isUnqualifiedSP(Reg, Range)) {
+      const unsigned RegisterFile = Encoding & 0x10;
+      if (File && *File != RegisterFile)
+        return Error(
+            Range.Start,
+            "pointer and register list must use the same register file");
+      File = RegisterFile;
+    }
+    const unsigned Index = Encoding & 0xf;
+    if (Index == (PointerEncoding & 0xf))
+      return Error(Range.Start,
+                   "register list cannot include its pointer register");
+    const unsigned Bit = 1u << Index;
+    if (Registers & Bit)
+      return Error(Range.Start, "duplicate register in list");
+    Registers |= Bit;
+  } while (parseOptionalToken(AsmToken::Comma));
+
+  if (Pointer == TMS340::SP && File == 0x10)
+    Pointer = TMS340::B15;
+  return false;
+}
+
+bool TMS340AsmParser::parseRegisterTransfer(StringRef Name, SMLoc NameLoc,
+                                            unsigned Opcode,
+                                            OperandVector &Operands) {
+  MCAsmParser &Parser = getParser();
+  MCRegister Pointer;
+  SMRange PointerRange;
+  if (parseRegister(Pointer, PointerRange.Start, PointerRange.End))
+    return true;
+
+  uint16_t Mask = 0xffff;
+  SMLoc MaskStart = Parser.getTok().getLoc();
+  if (parseOptionalToken(AsmToken::Comma)) {
+    MaskStart = Parser.getTok().getLoc();
+    const AsmToken &Token = Parser.getTok();
+    if (Token.is(AsmToken::Integer) || Token.is(AsmToken::Minus) ||
+        Token.is(AsmToken::Plus) || Token.is(AsmToken::LParen)) {
+      int64_t RawMask;
+      if (Parser.parseAbsoluteExpression(RawMask))
+        return true;
+      if (!isUInt<16>(RawMask))
+        return Error(MaskStart, "register mask must fit in unsigned 16 bits");
+      Mask = RawMask;
+    } else {
+      if (parseRegisterList(Pointer, PointerRange, Mask))
+        return true;
+      Mask = reverseBits(Mask);
+    }
+  }
+  SMLoc MaskEnd = Parser.getTok().getLoc();
+  if (Parser.parseEOL())
+    return true;
+
+  Operands.push_back(std::make_unique<TMS340Operand>(Name, NameLoc, Opcode));
+  Operands.push_back(std::make_unique<TMS340Operand>(MCOperand::createImm(Mask),
+                                                     MaskStart, MaskEnd));
+  Operands.push_back(std::make_unique<TMS340Operand>(
+      MCOperand::createReg(Pointer), PointerRange.Start, PointerRange.End));
+  return false;
+}
+
 bool TMS340AsmParser::parseSubroutineReturn(StringRef Name, SMLoc NameLoc,
                                             OperandVector &Operands) {
   MCAsmParser &Parser = getParser();
@@ -720,6 +805,8 @@ bool TMS340AsmParser::parseInstruction(ParseInstructionInfo &, StringRef Name,
     return parseRelativeCall(Name, NameLoc, Operands);
   if (Name.equals_insensitive("RETS"))
     return parseSubroutineReturn(Name, NameLoc, Operands);
+  if (Name.equals_insensitive("MMTM"))
+    return parseRegisterTransfer(Name, NameLoc, TMS340::MMTM, Operands);
   if (Name.starts_with_insensitive("JA"))
     return parseAbsoluteJump(Name, NameLoc, Operands);
   if (Name.starts_with_insensitive("JR"))

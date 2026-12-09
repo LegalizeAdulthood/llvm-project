@@ -953,6 +953,36 @@ See TMS34010 p. 12-232 and TMS34020 p. 13-220. [TI manuals][guides]
 [return-subroutine-invalid]:
   ../../../test/MC/TMS340/return-subroutine-invalid.s
 
+### `MMTM Rp, register list`
+
+The first word is `0x0980 | Rp`, where bit 4 selects the register file.
+The second word is a mask with register 0 at bit 15 and register 15
+at bit 0. The instruction saves the listed registers in ascending
+register order, subtracting 32 bits from Rp before each store.
+LLVM ties the input pointer to its updated definition.
+
+Named lists accept registers in any order and print in ascending
+order. All listed registers use the pointer's file. A bare SP can
+select either file. The manuals describe using Rp in a named list
+as unpredictable, so the assembler diagnoses it. As in TI assembly,
+an omitted list encodes all mask bits. An explicit numeric mask is
+accepted to preserve raw encodings, including zero and masks that
+name Rp.
+
+See TMS34010 pp. 12-111 and 12-112, TMS34020 pp. 13-150 and 13-151,
+and the TI Assembly Language Tools User's Guide p. 6-12.
+[TI manuals][guides]
+
+[Round trips and MC operands][store-register-list],
+[diagnostics][store-register-list-invalid], and
+[truncation checks][store-register-list-truncated] cover both CPUs.
+
+[store-register-list]: ../../../test/MC/TMS340/store-register-list.s
+[store-register-list-invalid]:
+  ../../../test/MC/TMS340/store-register-list-invalid.s
+[store-register-list-truncated]:
+  ../../../test/MC/TMS340/store-register-list-truncated.txt
+
 [guides]: https://bitsavers.org/components/ti/TMS340xx/
 [td]: TMS340.td
 [round-trip]: ../../../test/MC/TMS340/movk.s

@@ -291,6 +291,31 @@ def RETS : Instruction {
   let Inst{4-0} = cleanup;
 }
 
+def RegisterListMask : Operand<i32> {
+  let PrintMethod = "printRegisterList";
+}
+
+class MultipleRegisters<bits<11> Opcode, string Mnemonic> : Instruction {
+  bits<32> Inst;
+  bits<5> ptr;
+  bits<16> mask;
+  let Namespace = "TMS340";
+  let Size = 4;
+  let OutOperandList = (outs GR32:$ptr);
+  let InOperandList = (ins GR32:$oldPtr, RegisterListMask:$mask);
+  let AsmString = Mnemonic#"\t$ptr$mask";
+  let Constraints = "$oldPtr = $ptr";
+  let hasSideEffects = 1;
+  let Inst{15-5} = Opcode;
+  let Inst{4-0} = ptr;
+  let Inst{31-16} = mask;
+}
+
+def MMTM : MultipleRegisters<0x04c, "MMTM"> {
+  let mayLoad = 0;
+  let mayStore = 1;
+}
+
 def SETF : Instruction {
   bits<16> Inst;
   bits<5> fieldSize;
