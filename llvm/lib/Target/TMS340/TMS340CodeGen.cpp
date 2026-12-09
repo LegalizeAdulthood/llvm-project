@@ -12,6 +12,7 @@
 #include "llvm/ADT/STLExtras.h"
 #include "llvm/CodeGen/CodeGenTargetMachineImpl.h"
 #include "llvm/CodeGen/MachineFrameInfo.h"
+#include "llvm/CodeGen/MachineFunction.h"
 #include "llvm/CodeGen/MachineInstrBuilder.h"
 #include "llvm/CodeGen/RegisterScavenging.h"
 #include "llvm/CodeGen/SelectionDAGISel.h"
@@ -60,6 +61,12 @@ enum NodeType : unsigned {
 } // namespace llvm
 
 namespace {
+
+struct TMS340MachineFunctionInfo : MachineFunctionInfo {
+  int VarArgsFrameIndex = 0;
+
+  TMS340MachineFunctionInfo(const Function &, const TargetSubtargetInfo *) {}
+};
 
 class TMS340RegisterInfo : public TMS340GenRegisterInfo {
 public:
@@ -186,6 +193,9 @@ public:
   TargetLoweringObjectFile *getObjFileLowering() const override {
     return ObjectFile.get();
   }
+  MachineFunctionInfo *
+  createMachineFunctionInfo(BumpPtrAllocator &Allocator, const Function &F,
+                            const TargetSubtargetInfo *STI) const override;
   TargetPassConfig *createPassConfig(PassManagerBase &PM) override;
 };
 
@@ -517,6 +527,9 @@ TMS340TargetLowering::TMS340TargetLowering(const TargetMachine &TM,
   setOperationAction(ISD::ADDRSPACECAST, MVT::i32, Custom);
   setOperationAction(ISD::DYNAMIC_STACKALLOC, MVT::i32, Custom);
   setOperationAction({ISD::STACKSAVE, ISD::STACKRESTORE}, MVT::Other, Custom);
+  setOperationAction(ISD::VASTART, MVT::Other, Custom);
+  setOperationAction({ISD::VACOPY, ISD::VAEND}, MVT::Other, Expand);
+  setOperationAction(ISD::VAARG, MVT::Other, Custom);
   setOperationAction(ISD::ROTL, MVT::i32, Legal);
   setOperationAction(ISD::ROTR, MVT::i32, Expand);
   setOperationAction(ISD::SELECT, MVT::i32, Expand);
@@ -592,9 +605,26 @@ static unsigned getJumpCondition(ISD::CondCode CC) {
   }
 }
 
+// Byte-addressed IR values and native bit addresses differ by a rotation.
+static SDValue rotatePointer(SelectionDAG &DAG, const SDLoc &DL, SDValue Value,
+                             unsigned Count) {
+  return DAG.getNode(ISD::ROTL, DL, MVT::i32, Value,
+                     DAG.getConstant(Count, DL, MVT::i32));
+}
+
 SDValue TMS340TargetLowering::LowerOperation(SDValue Op,
                                              SelectionDAG &DAG) const {
   SDLoc DL(Op);
+  if (Op.getOpcode() == ISD::VASTART) {
+    const auto &MF = DAG.getMachineFunction();
+    int FI = MF.getInfo<TMS340MachineFunctionInfo>()->VarArgsFrameIndex;
+    SDValue Cursor = rotatePointer(DAG, DL, DAG.getFrameIndex(FI, MVT::i32), 3);
+    const Value *List = cast<SrcValueSDNode>(Op.getOperand(2))->getValue();
+    return DAG.getStore(Op.getOperand(0), DL, Cursor, Op.getOperand(1),
+                        MachinePointerInfo(List), Align(1));
+  }
+  if (Op.getOpcode() == ISD::VAARG)
+    reportFatalUsageError("TMS340 requires target-lowered va_arg accesses");
   if (Op.getOpcode() == ISD::DYNAMIC_STACKALLOC ||
       Op.getOpcode() == ISD::STACKSAVE || Op.getOpcode() == ISD::STACKRESTORE)
     reportFatalUsageError(
@@ -663,13 +693,6 @@ static bool isStackScalar(Type *Ty) {
          (Ty->isIntegerTy() && Ty->getIntegerBitWidth() <= 32);
 }
 
-// Byte-addressed IR values and native bit addresses differ by a rotation.
-static SDValue rotatePointer(SelectionDAG &DAG, const SDLoc &DL, SDValue Value,
-                             unsigned Count) {
-  return DAG.getNode(ISD::ROTL, DL, MVT::i32, Value,
-                     DAG.getConstant(Count, DL, MVT::i32));
-}
-
 static SDValue assertScalarExtension(SelectionDAG &DAG, const SDLoc &DL,
                                      SDValue Value, const ISD::InputArg &Arg) {
   if (Arg.ArgVT != MVT::i32 && (Arg.Flags.isSExt() || Arg.Flags.isZExt()))
@@ -704,9 +727,8 @@ SDValue TMS340TargetLowering::LowerFormalArguments(
     SelectionDAG &DAG, SmallVectorImpl<SDValue> &InVals) const {
   MachineFunction &MF = DAG.getMachineFunction();
   const Function &F = MF.getFunction();
-  if ((CC != CallingConv::C && CC != CallingConv::Fast) || IsVarArg)
-    reportFatalUsageError(
-        "TMS340 code generation requires non-variadic C calls");
+  if (CC != CallingConv::C && CC != CallingConv::Fast)
+    reportFatalUsageError("TMS340 code generation requires C calls");
   if (Ins.size() != F.arg_size() ||
       !llvm::all_of(F.getFunctionType()->params(), isStackScalar))
     reportFatalUsageError("TMS340 calls require scalar arguments");
@@ -716,6 +738,7 @@ SDValue TMS340TargetLowering::LowerFormalArguments(
   auto &MFI = MF.getFrameInfo();
   // The hidden result is always nearest A14, even when the IR lists it second.
   int64_t Offset = F.hasStructRetAttr() ? -4 : 0;
+  int VarArgsStart = 0;
   for (const ISD::InputArg &Arg : Ins) {
     const ISD::ArgFlagsTy &Flags = Arg.Flags;
     if (Arg.VT != MVT::i32 || Flags.isByRef() || Flags.isNest() ||
@@ -729,6 +752,8 @@ SDValue TMS340TargetLowering::LowerFormalArguments(
       Offset -= static_cast<int64_t>(Size);
     int FI = MFI.CreateFixedObject(Size, Flags.isSRet() ? -4 : Offset, !ByVal,
                                    ByVal);
+    if (!Flags.isSRet() || !VarArgsStart)
+      VarArgsStart = FI;
     SDValue Address = DAG.getFrameIndex(FI, MVT::i32);
     if (ByVal) {
       InVals.push_back(Address);
@@ -746,6 +771,11 @@ SDValue TMS340TargetLowering::LowerFormalArguments(
     InVals.push_back(assertScalarExtension(DAG, DL, Value, Arg));
     Chain = Load.getValue(1);
   }
+  if (IsVarArg) {
+    if (!VarArgsStart)
+      VarArgsStart = MFI.CreateFixedObject(4, Offset, true);
+    MF.getInfo<TMS340MachineFunctionInfo>()->VarArgsFrameIndex = VarArgsStart;
+  }
   return Chain;
 }
 
@@ -755,7 +785,8 @@ TMS340TargetLowering::LowerReturn(SDValue Chain, CallingConv::ID, bool,
                                   const SmallVectorImpl<SDValue> &OutVals,
                                   const SDLoc &DL, SelectionDAG &DAG) const {
   const Function &F = DAG.getMachineFunction().getFunction();
-  SDValue Cleanup = DAG.getTargetConstant(F.arg_empty() ? 0 : 2, DL, MVT::i32);
+  unsigned CleanupWords = F.arg_empty() && !F.isVarArg() ? 0 : 2;
+  SDValue Cleanup = DAG.getTargetConstant(CleanupWords, DL, MVT::i32);
   if (Outs.empty())
     return DAG.getNode(TMS340ISD::RET, DL, MVT::Other, Chain, Cleanup);
   if (Outs.size() != 1 || Outs.front().VT != MVT::i32 ||
@@ -810,10 +841,8 @@ TMS340TargetLowering::LowerCall(CallLoweringInfo &CLI,
   SelectionDAG &DAG = CLI.DAG;
   const SDLoc &DL = CLI.DL;
   MachineFunction &MF = DAG.getMachineFunction();
-  if ((CLI.CallConv != CallingConv::C && CLI.CallConv != CallingConv::Fast) ||
-      CLI.IsVarArg)
-    reportFatalUsageError(
-        "TMS340 code generation requires non-variadic C calls");
+  if (CLI.CallConv != CallingConv::C && CLI.CallConv != CallingConv::Fast)
+    reportFatalUsageError("TMS340 code generation requires C calls");
   if (CLI.CB && CLI.CB->isMustTailCall())
     reportFatalUsageError("TMS340 code generation does not support musttail");
   CLI.IsTailCall = false;
@@ -834,7 +863,7 @@ TMS340TargetLowering::LowerCall(CallLoweringInfo &CLI,
         "TMS340 code generation requires scalar or void returns");
 
   SDValue Chain = CLI.Chain;
-  if (!CLI.OutVals.empty()) {
+  if (CLI.IsVarArg || !CLI.OutVals.empty()) {
     Chain = DAG.getNode(TMS340ISD::SAVE_PROGRAM_SP, DL, MVT::Other, Chain);
     SDValue ResultDest;
     for (unsigned I = CLI.OutVals.size(); I != 0; --I) {
@@ -845,6 +874,8 @@ TMS340TargetLowering::LowerCall(CallLoweringInfo &CLI,
         continue;
       }
       if (Flags.isByVal()) {
+        if (CLI.IsVarArg && I > CLI.NumFixedArgs)
+          reportFatalUsageError("TMS340 does not support variadic records");
         Chain = pushByValArgument(DAG, DL, Chain, Arg, Flags);
         continue;
       }
@@ -940,6 +971,13 @@ TMS340TargetMachine::TMS340TargetMachine(const Target &T, const Triple &TT,
 }
 
 TMS340TargetMachine::~TMS340TargetMachine() = default;
+
+MachineFunctionInfo *TMS340TargetMachine::createMachineFunctionInfo(
+    BumpPtrAllocator &Allocator, const Function &F,
+    const TargetSubtargetInfo *STI) const {
+  return TMS340MachineFunctionInfo::create<TMS340MachineFunctionInfo>(Allocator,
+                                                                      F, STI);
+}
 
 const TMS340Subtarget *
 TMS340TargetMachine::getSubtargetImpl(const Function &F) const {

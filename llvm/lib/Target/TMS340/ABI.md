@@ -205,8 +205,9 @@ clarifies the shared family field-state convention.
 - Integer and pointer results use A8. Ordinary calls preserve
   A0-A7 and A9-A13. If a call saved STK, the callee reloads it from
   the system stack before restoring registers and executes `RETS 2`.
-  A callee without arguments or a stack result undoes its local
-  allocation and returns with `RETS 0`.
+  Every variadic call saves STK, including a C23 call with zero
+  arguments. A fixed-signature callee without arguments or a stack
+  result undoes its local allocation and returns with `RETS 0`.
   The project preserves B0-B14 across ordinary calls. Documented
   graphics interfaces can declare B-register or I/O state changes.
 - Field 1 is 32 bits and zero-extended at ordinary call boundaries.
@@ -244,13 +245,16 @@ clarifies the shared family field-state convention.
   Clang represents the argument as `byval` and the result as
   `sret`. The backend redirects a zero destination to local stack
   storage. See SPVU005A section 5.3.5.
-- Use the family 5.01 `stdarg.h` rule for the initial scalar
-  implementation. The cursor starts at the last named argument and
-  moves toward smaller bit addresses. Promoted integers and
-  pointers consume 32 bits, and double values consume 64 bits.
-  `float` in an ellipsis uses the default promotion to double.
-  Establish aggregate variadic behavior before exposing it.
+- The family 5.01 `stdarg.h` represents `va_list` as a `char *`.
+  `va_start` stores the native bit address of the last named
+  argument. In a C23 function with no named arguments the cursor
+  starts at the boundary just above the unnamed slots. For promoted
+  integers and pointers, `va_arg` retreats 32 bits before loading.
+  `va_copy` copies the cursor, and `va_end` needs no cleanup.
   See SPVU005A section 6.1.6 and the 5.01 header.
+- The family convention uses 64 bits for a variadic double and
+  promotes floats to double. Variadic floating-point values and
+  records await their ABI lowering.
 - Reserve a caller-owned 32-bit slot for a float result and a
   64-bit slot for a double result. The ordinary callee writes the
   reserved slot and restores the post-reservation program stack

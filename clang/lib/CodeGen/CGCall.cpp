@@ -23,6 +23,7 @@
 #include "CodeGenModule.h"
 #include "CodeGenPGO.h"
 #include "QualTypeMapper.h"
+#include "TMS340Address.h"
 #include "TargetInfo.h"
 #include "clang/AST/Attr.h"
 #include "clang/AST/Decl.h"
@@ -7054,6 +7055,22 @@ RValue CodeGenFunction::EmitVAArg(VAArgExpr *VE, Address &VAListAddr,
     return CGM.getABIInfo().EmitMSVAArg(*this, VAListAddr, Ty, Slot);
   if (VE->isZOSABI())
     return CGM.getABIInfo().EmitZOSVAArg(*this, VAListAddr, Ty, Slot);
+  if (CGM.getTriple().getArch() == llvm::Triple::tms340) {
+    if ((!Ty->isIntegerType() && !Ty->isPointerType()) ||
+        getContext().getTypeSize(Ty) > 32) {
+      ErrorUnsupported(VE, "TMS340 va_arg type");
+      return GetUndefRValue(Ty);
+    }
+    // The list stores a native bit address. Retreat one 32-bit stack slot
+    // before loading the next promoted scalar.
+    Address Cursor = VAListAddr.withElementType(Int32Ty);
+    llvm::Value *Next =
+        Builder.CreateSub(Builder.CreateLoad(Cursor), Builder.getInt32(32));
+    Builder.CreateStore(Next, Cursor);
+    llvm::Value *Ptr = emitTMS340BytePointer(Builder, Next, VoidPtrTy);
+    Address Arg(Ptr, ConvertTypeForMem(Ty), CharUnits::fromQuantity(4));
+    return EmitLoadOfAnyValue(MakeAddrLValue(Arg, Ty), Slot, VE->getExprLoc());
+  }
   return CGM.getABIInfo().EmitVAArg(*this, VAListAddr, Ty, Slot);
 }
 

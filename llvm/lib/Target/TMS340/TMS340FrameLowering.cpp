@@ -143,7 +143,8 @@ void TMS340FrameLowering::emitEpilogue(MachineFunction &MF,
   while (Where != MBB.begin() &&
          std::prev(Where)->getFlag(MachineInstr::FrameDestroy))
     --Where;
-  if (!MF.getFunction().arg_empty()) {
+  const Function &F = MF.getFunction();
+  if (F.isVarArg() || !F.arg_empty()) {
     // Before the CSR restores, SP points below the saves, return PC, and
     // saved incoming program-stack pointer, in that order.
     unsigned SavedSTKOffset = 32 * (MFI.getCalleeSavedInfo().size() + 1);
