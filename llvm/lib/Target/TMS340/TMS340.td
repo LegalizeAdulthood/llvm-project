@@ -43,6 +43,11 @@ foreach I = 0-14 in {
 
 def B15 : TMS340Reg<"B15", 31>;
 
+// Track the arithmetic condition bits in ST separately from allocatable GPRs.
+def ST : Register<"ST"> {
+  let Namespace = "TMS340";
+}
+
 // Both encodings refer to the stack pointer. Keep them distinct in MC
 // instructions so disassembling and reassembling preserves the bank bit.
 def SP : TMS340Reg<"SP", 15> {
@@ -130,12 +135,14 @@ def CMPK : CompactImmInst<0b001101, "CMPK", (outs),
                            (ins GR32:$dst, CompactImm:$imm)> {
   let Predicates = [HasTMS34020];
   let hasSideEffects = 1; // Updates status flags.
+  let Defs = [ST];
 }
 
 def ADDK : CompactArithInst<0b000100, "ADDK">;
 def AddKImm : ImmLeaf<i32, [{ return Imm >= 1 && Imm <= 32; }]>;
 def : Pat<(add i32:$src, AddKImm:$imm), (ADDK $src, (i32 imm:$imm))>;
 def SUBK : CompactArithInst<0b000101, "SUBK">;
+def : Pat<(sub i32:$src, AddKImm:$imm), (SUBK $src, (i32 imm:$imm))>;
 
 def ComplementedBitIndex : Operand<i32> {
   let EncoderMethod = "encodeComplementedImmediate";
@@ -177,6 +184,7 @@ def MOVErr : Instruction {
   let mayLoad = 0;
   let mayStore = 0;
   let hasSideEffects = 1; // Updates status flags.
+  let Defs = [ST];
 
   let Inst{15-10} = 0b010011;
   let Inst{9} = dst{4}; // M: source and destination are in different files.
@@ -223,6 +231,7 @@ class SameFileRRBase<bits<7> Opcode, string Mnemonic, dag Outs, dag Ins,
   let mayLoad = 0;
   let mayStore = 0;
   let hasSideEffects = 1; // Updates status flags.
+  let Defs = [ST];
 
   let RegWord{15-9} = Opcode;
   let RegWord{8-5} = src;
@@ -245,6 +254,7 @@ def ADDrr : ArithRR<0b0100000, "ADD">;
 def : Pat<(add GR32:$lhs, GR32:$rhs), (ADDrr $lhs, $rhs)>;
 def ADDCrr : ArithRR<0b0100001, "ADDC">;
 def SUBrr : ArithRR<0b0100010, "SUB">;
+def : Pat<(sub GR32:$lhs, GR32:$rhs), (SUBrr $lhs, $rhs)>;
 def SUBBrr : ArithRR<0b0100011, "SUBB">;
 def CMPrr : SameFileRR<0b0100100, "CMP", (outs),
                       (ins GR32:$dst, GR32:$src)>;
@@ -253,9 +263,12 @@ def BTSTrr : SameFileRR<0b0100101, "BTST", (outs),
                        (ins GR32:$dst, GR32:$src)>;
 
 def ANDrr : ArithRR<0b0101000, "AND">;
+def : Pat<(and GR32:$lhs, GR32:$rhs), (ANDrr $lhs, $rhs)>;
 def ANDNrr : ArithRR<0b0101001, "ANDN">;
 def ORrr : ArithRR<0b0101010, "OR">;
+def : Pat<(or GR32:$lhs, GR32:$rhs), (ORrr $lhs, $rhs)>;
 def XORrr : ArithRR<0b0101011, "XOR">;
+def : Pat<(xor GR32:$lhs, GR32:$rhs), (XORrr $lhs, $rhs)>;
 
 // An even destination reads and writes a dividend/quotient-remainder pair.
 def DIVSrr : ArithRR<0b0101100, "DIVS">;
@@ -987,6 +1000,7 @@ class FieldMoveUpdateSrc<bits<6> Opcode, string Operands>
   let Constraints = "$oldSrc = $src";
   let DecoderMethod = "decodeSameFileWithField<false, true>";
   let mayLoad = 1;
+  let Defs = [ST];
 }
 
 class FieldMoveUpdateBoth<bits<6> Opcode, string Operands>
@@ -1106,6 +1120,7 @@ def MOVEmor : FieldMoveOffset<0b101101, (outs GR32:$dst),
     (ins GR32:$src, WordImm:$offset, i32imm:$selector)> {
   let AsmString = "MOVE\t*$src($offset), $dst, $selector";
   let mayLoad = 1;
+  let Defs = [ST];
 }
 
 def FrameSlot : ComplexPattern<i32, 1, "selectFrameSlot", [frameindex]>;
@@ -1224,7 +1239,7 @@ def CALLA : SubroutineCall<6, (ins BitAddress:$target), "CALLA\t$target"> {
   let Inst{15-0} = 0x0d5f;
   let Inst{47-16} = target;
   let Uses = [SP, A14];
-  let Defs = [SP, A14, A8];
+  let Defs = [SP, A14, A8, ST];
   let Pattern = [(TMS340Call tglobaladdr:$target)];
 }
 
@@ -1238,6 +1253,7 @@ class DirectJump<bits<4> Condition, int Bytes, Operand Target, string Assembly>
   let isBranch = 1;
   let isTerminator = 1;
   let isBarrier = !eq(Condition, 0);
+  let Uses = !if(!eq(Condition, 0), [], [ST]);
   let mayLoad = 0;
   let mayStore = 0;
   let hasSideEffects = 0;
@@ -1414,6 +1430,7 @@ def MOVEar : FieldMoveAbsolute<0x02d, (outs GR32:$dst),
     (ins BitAddress:$imm, i32imm:$selector)> {
   let AsmString = "MOVE\t@$imm, $dst, $selector";
   let mayLoad = 1;
+  let Defs = [ST];
 }
 
 // The TI C ABI keeps field 1 at 32 bits at ordinary call boundaries.
@@ -1501,6 +1518,7 @@ def ADDXYI : LongImmInst<0x060, "ADDXYI", (outs GR32:$dst),
   let Constraints = "$oldDst = $dst";
 }
 
+let Defs = [ST] in {
 def MOVIW : WordImmInst<0x04e, "MOVI", (outs GR32:$dst), (ins WordImm:$imm)>;
 def MOVIL : LongImmInst<0x04f, "MOVI", (outs LongImmReg:$dst),
                         (ins LongImm:$imm)>;
@@ -1512,3 +1530,17 @@ def CMPIW : WordImmInst<0x05a, "CMPI", (outs),
                         (ins GR32:$dst, ComplementedWordImm:$imm)>;
 def CMPIL : LongImmInst<0x05b, "CMPI", (outs),
                         (ins LongImmReg:$dst, ComplementedLongImm:$imm)>;
+} // Defs = [ST]
+
+def SelectCC : Instruction {
+  let Namespace = "TMS340";
+  let isPseudo = 1;
+  let isCodeGenOnly = 1;
+  let usesCustomInserter = 1;
+  let OutOperandList = (outs GR32:$dst);
+  let InOperandList = (ins GR32:$ifTrue, GR32:$ifFalse, i32imm:$condition);
+  let Uses = [ST];
+  let mayLoad = 0;
+  let mayStore = 0;
+  let hasSideEffects = 0;
+}

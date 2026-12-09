@@ -1,0 +1,9 @@
+# REQUIRES: tms340-registered-target, tms340-mame
+# RUN: %clang --target=tms340-unknown-none -mcpu=tms34020 -ffreestanding -mllvm -verify-machineinstrs -O0 -S %S/loop.c -o %t.o0.s
+# RUN: %python %S/Inputs/run-answer.py tms34020 llvm-mc %t.o0.s
+# RUN: %clang --target=tms340-unknown-none -mcpu=tms34020 -ffreestanding -mllvm -verify-machineinstrs -O2 -S %S/loop.c -o %t.o2.s
+# RUN: %python %S/Inputs/run-answer.py tms34020 llvm-mc %t.o2.s
+# RUN: %clang --target=tms340-unknown-none -mcpu=tms34020 -ffreestanding -mllvm -verify-machineinstrs -O3 -S %S/loop.c -o %t.o3.s
+# RUN: %python %S/Inputs/run-answer.py tms34020 llvm-mc %t.o3.s
+# RUN: %clang --target=tms340-unknown-none -mcpu=tms34020 -ffreestanding -mllvm -verify-machineinstrs -O0 -S %S/loop-long.c -o %t.long.s
+# RUN: %python %S/Inputs/run-answer.py tms34020 llvm-mc %t.long.s

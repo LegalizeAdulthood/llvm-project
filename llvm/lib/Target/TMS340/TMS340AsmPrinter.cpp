@@ -69,6 +69,9 @@ void TMS340AsmPrinter::emitInstruction(const MachineInstr *MI) {
       Inst.addOperand(MCOperand::createReg(MO.getReg()));
     else if (MO.isImm())
       Inst.addOperand(MCOperand::createImm(MO.getImm()));
+    else if (MO.isMBB())
+      Inst.addOperand(MCOperand::createExpr(
+          MCSymbolRefExpr::create(MO.getMBB()->getSymbol(), OutContext)));
     else if (MO.isGlobal() && !MO.getOffset())
       Inst.addOperand(MCOperand::createExpr(
           MCSymbolRefExpr::create(getSymbol(MO.getGlobal()), OutContext)));
