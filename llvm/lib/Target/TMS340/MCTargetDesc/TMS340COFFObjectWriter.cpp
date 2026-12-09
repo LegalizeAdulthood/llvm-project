@@ -8,6 +8,7 @@
 
 #include "MCTargetDesc/TMS340MCTargetDesc.h"
 #include "llvm/ADT/DenseMap.h"
+#include "llvm/ADT/DenseSet.h"
 #include "llvm/ADT/STLExtras.h"
 #include "llvm/ADT/SmallString.h"
 #include "llvm/ADT/SmallVector.h"
@@ -74,6 +75,7 @@ class TMS340COFFObjectWriter final : public MCObjectWriter {
   support::endian::Writer W;
   const uint16_t FileFlags;
   DenseMap<const MCSymbol *, int8_t> SymbolBitOffsets;
+  DenseSet<const MCSymbol *> OptionalImports;
 
   uint64_t toBitAddress(const MCSymbol &Sym, uint64_t Offset) const;
   DenseMap<const MCSection *, SmallVector<Relocation, 4>> Relocations;
@@ -98,6 +100,7 @@ public:
                         MCValue Target, uint64_t &FixedValue) override;
   void reset() override;
   void setSymbolBitOffset(const MCSymbol &Sym, int8_t Offset);
+  void setOptionalImport(const MCSymbol &Sym);
   uint64_t writeObject() override;
 };
 } // namespace
@@ -169,6 +172,7 @@ void TMS340COFFObjectWriter::recordRelocation(const MCFragment &F,
       return;
     }
   }
+  OptionalImports.erase(Symbol);
   Relocations[Section].push_back(
       {Symbol, Fixup.getLoc(), static_cast<uint32_t>(Offset * 8), Type, 0});
 }
@@ -176,6 +180,7 @@ void TMS340COFFObjectWriter::recordRelocation(const MCFragment &F,
 void TMS340COFFObjectWriter::reset() {
   Relocations.clear();
   SymbolBitOffsets.clear();
+  OptionalImports.clear();
   MCObjectWriter::reset();
 }
 
@@ -279,7 +284,8 @@ bool TMS340COFFObjectWriter::collectSymbols(ArrayRef<Section> Sections,
   for (const MCSymbol &Base : Asm->symbols()) {
     const auto &Sym = static_cast<const MCSymbolELF &>(Base);
     // The COFF section records already describe these symbols.
-    if (Sym.isTemporary() || Sym.getType() == ELF::STT_SECTION)
+    if (Sym.isTemporary() || Sym.getType() == ELF::STT_SECTION ||
+        OptionalImports.contains(&Sym))
       continue;
     const unsigned Binding = Sym.getBinding();
     if ((Binding != ELF::STB_LOCAL && Binding != ELF::STB_GLOBAL) ||
@@ -460,6 +466,15 @@ uint64_t TMS340COFFObjectWriter::toBitAddress(const MCSymbol &Sym,
 void TMS340COFFObjectWriter::setSymbolBitOffset(const MCSymbol &Sym,
                                                 int8_t Offset) {
   SymbolBitOffsets[&Sym] = Offset;
+}
+
+void TMS340COFFObjectWriter::setOptionalImport(const MCSymbol &Sym) {
+  OptionalImports.insert(&Sym);
+}
+
+void llvm::setTMS340COFFOptionalImport(MCObjectWriter &Writer,
+                                       const MCSymbol &Sym) {
+  static_cast<TMS340COFFObjectWriter &>(Writer).setOptionalImport(Sym);
 }
 
 void llvm::setTMS340COFFSymbolBitOffset(MCObjectWriter &Writer,

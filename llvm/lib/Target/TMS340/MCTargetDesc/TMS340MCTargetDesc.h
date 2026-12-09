@@ -32,6 +32,7 @@ std::unique_ptr<MCObjectWriter>
 createTMS340COFFObjectWriter(raw_pwrite_stream &OS, bool IsTMS34020);
 void setTMS340COFFSymbolBitOffset(MCObjectWriter &Writer, const MCSymbol &Sym,
                                   int8_t Offset);
+void setTMS340COFFOptionalImport(MCObjectWriter &Writer, const MCSymbol &Sym);
 } // namespace llvm
 
 namespace llvm::TMS340 {

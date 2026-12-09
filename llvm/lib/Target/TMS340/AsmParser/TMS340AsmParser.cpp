@@ -157,6 +157,14 @@ private:
                               OperandVector &Operands);
   void appendCoprocessorImmediates(OperandVector &Operands,
                                    ArrayRef<CoprocessorOperand> Fields);
+  enum class ExternalKind { Global, Def, Ref };
+  struct ExternalDecl {
+    ExternalKind Kind;
+    SMLoc Loc;
+  };
+  DenseMap<MCSymbol *, ExternalDecl> ExternalDeclarations;
+  bool parseExternal(ExternalKind Kind);
+  void onEndOfFile() override;
   bool parseBSS();
   bool parseSection();
   bool parseUsect(StringRef Name, SMLoc Loc);
@@ -1539,7 +1547,52 @@ ParseStatus TMS340AsmParser::parseLabeledDirective(StringRef Label, SMLoc Loc) {
   return parseUsect(Label, Loc);
 }
 
+bool TMS340AsmParser::parseExternal(ExternalKind Kind) {
+  MCAsmParser &Parser = getParser();
+  MCStreamer &Out = Parser.getStreamer();
+  do {
+    const SMLoc Loc = Parser.getTok().getLoc();
+    StringRef Name;
+    if (Parser.parseIdentifier(Name))
+      return Error(Loc, "expected an external symbol name");
+    MCSymbol *Sym = Out.getContext().getOrCreateSymbol(Name);
+    auto [It, Inserted] =
+        ExternalDeclarations.try_emplace(Sym, ExternalDecl{Kind, Loc});
+    if (!Inserted && Kind != ExternalKind::Global) {
+      if (It->second.Kind != ExternalKind::Global && It->second.Kind != Kind)
+        return Error(Loc, "symbol declared with both .def and .ref");
+      It->second = {Kind, Loc};
+    }
+    if (!Out.emitSymbolAttribute(Sym, MCSA_Global))
+      return Error(Loc, "invalid external symbol");
+  } while (parseOptionalToken(AsmToken::Comma));
+  return Parser.parseEOL();
+}
+
+void TMS340AsmParser::onEndOfFile() {
+  MCAssembler *Asm = getParser().getStreamer().getAssemblerPtr();
+  for (const auto &[Sym, Decl] : ExternalDeclarations) {
+    if (Decl.Kind == ExternalKind::Def && Sym->isUndefined())
+      Error(Decl.Loc,
+            Twine("symbol declared with .def is undefined: ") + Sym->getName());
+    if (Decl.Kind == ExternalKind::Ref && !Sym->isUndefined())
+      Error(Decl.Loc,
+            Twine("symbol declared with .ref is defined: ") + Sym->getName());
+    if (Decl.Kind == ExternalKind::Global && Asm && Sym->isUndefined())
+      setTMS340COFFOptionalImport(Asm->getWriter(), *Sym);
+  }
+}
+
 ParseStatus TMS340AsmParser::parseDirective(AsmToken DirectiveID) {
+  if (getSTI().hasFeature(TMS340::FeatureTICOFF)) {
+    StringRef Name = DirectiveID.getIdentifier();
+    if (Name.equals_insensitive(".global"))
+      return parseExternal(ExternalKind::Global);
+    if (Name.equals_insensitive(".def"))
+      return parseExternal(ExternalKind::Def);
+    if (Name.equals_insensitive(".ref"))
+      return parseExternal(ExternalKind::Ref);
+  }
   if (getSTI().hasFeature(TMS340::FeatureTICOFF) &&
       DirectiveID.getIdentifier().equals_insensitive(".sect"))
     return parseSection();
