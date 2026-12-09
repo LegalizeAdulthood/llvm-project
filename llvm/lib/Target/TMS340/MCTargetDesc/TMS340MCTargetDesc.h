@@ -11,6 +11,7 @@
 #define LLVM_LIB_TARGET_TMS340_MCTARGETDESC_TMS340MCTARGETDESC_H
 
 #include "llvm/MC/MCRegister.h"
+#include <memory>
 
 #define GET_REGINFO_ENUM
 #include "TMS340GenRegisterInfo.inc"
@@ -20,6 +21,14 @@
 
 #define GET_SUBTARGETINFO_ENUM
 #include "TMS340GenSubtargetInfo.inc"
+
+namespace llvm {
+class MCObjectWriter;
+class raw_pwrite_stream;
+
+std::unique_ptr<MCObjectWriter>
+createTMS340COFFObjectWriter(raw_pwrite_stream &OS);
+} // namespace llvm
 
 namespace llvm::TMS340 {
 inline constexpr unsigned AbsoluteJumpOpcodes[] = {

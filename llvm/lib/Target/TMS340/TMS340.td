@@ -14,6 +14,10 @@ def TMS340 : Target {
   let InstructionSet = TMS340InstrInfo;
 }
 
+def FeatureTICOFF
+    : SubtargetFeature<"ti-coff", "UseTICOFF", "true",
+                       "Emit TI TMS340 COFF object files">;
+
 def FeatureTMS34020
     : SubtargetFeature<"tms34020", "HasTMS34020", "true",
                        "Enable TMS34020 instructions">;

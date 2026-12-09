@@ -23,6 +23,7 @@
 #include "llvm/MC/MCInst.h"
 #include "llvm/MC/MCInstPrinter.h"
 #include "llvm/MC/MCInstrInfo.h"
+#include "llvm/MC/MCObjectWriter.h"
 #include "llvm/MC/MCRegisterInfo.h"
 #include "llvm/MC/MCSubtargetInfo.h"
 #include "llvm/MC/MCSymbol.h"
@@ -135,9 +136,14 @@ public:
 };
 
 class TMS340AsmBackend : public MCAsmBackend {
-public:
-  TMS340AsmBackend() : MCAsmBackend(llvm::endianness::little) {}
+  const bool UseTICOFF;
 
+public:
+  explicit TMS340AsmBackend(bool UseTICOFF)
+      : MCAsmBackend(llvm::endianness::little), UseTICOFF(UseTICOFF) {}
+
+  std::unique_ptr<MCObjectWriter>
+  createObjectWriter(raw_pwrite_stream &OS) const override;
   std::unique_ptr<MCObjectTargetWriter>
   createObjectTargetWriter() const override;
   MCFixupKindInfo getFixupKindInfo(MCFixupKind Kind) const override;
@@ -355,6 +361,13 @@ bool TMS340ELFObjectWriter::needsRelocateWithSymbol(const MCValue &,
                                                     unsigned Type) const {
   // Rebasing onto a section symbol would add a byte offset to a bit addend.
   return Type == R_TMS340_BIT32;
+}
+
+std::unique_ptr<MCObjectWriter>
+TMS340AsmBackend::createObjectWriter(raw_pwrite_stream &OS) const {
+  if (UseTICOFF)
+    return createTMS340COFFObjectWriter(OS);
+  return MCAsmBackend::createObjectWriter(OS);
 }
 
 std::unique_ptr<MCObjectTargetWriter>
@@ -576,7 +589,7 @@ static MCAsmBackend *createTMS340AsmBackend(const Target &,
                                             const MCTargetOptions &) {
   if (!STI.getTargetTriple().isOSBinFormatELF())
     return nullptr;
-  return new TMS340AsmBackend();
+  return new TMS340AsmBackend(STI.hasFeature(TMS340::FeatureTICOFF));
 }
 
 extern "C" LLVM_EXTERNAL_VISIBILITY void LLVMInitializeTMS340TargetMC() {
