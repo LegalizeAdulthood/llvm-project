@@ -104,7 +104,18 @@ clarifies the shared family field-state convention.
   Field 0 and arithmetic flags are volatile. SPVU005A p. 5-10 names
   FE0 in its return rule. SPVU027 pp. 3-16-3-17 explicitly requires
   FE1/FS1 and leaves FE0/FS0 to the callee. The 5.01 reference code
-  also leaves its last signed field-0 access in effect.
+  also leaves its last signed field-0 access in effect. Compiler
+  byte stores and signed byte loads use fixed-width MOVB. Unsigned
+  byte loads and halfword accesses set and consume field 0 together.
+  These sequences leave field 1 at 32 bits across memory accesses,
+  calls, system-stack saves, and return.
+
+  Morton's archived `crt0.g` initializes field 0 to signed 16 bits
+  and field 1 to unsigned 32 bits. His `dm.c` restores the signed
+  16-bit field 0 after temporary byte accesses. The archived
+  description reverses the field sizes. The [Morton sources][morton]
+  are historical references. The call-boundary rule above follows TI
+  SPVU027 and the two GSPCL 5.01 modes.
 - Prefix external C function and object names with an underscore
   in TI COFF. Handwritten assembly can use `.global` or the
   corresponding `.def` and `.ref` directives.
@@ -155,7 +166,9 @@ clarifies the shared family field-state convention.
   containing the 16-bit count 2, a 32-bit destination bit address,
   and the 32-bit value. The scalar load and store use field 1.
   The C test startup clears the global, then processes the ROM-model
-  table supplied by TI GSPLNK `-c`.
+  table supplied by TI GSPLNK `-c`. Byte and halfword globals use
+  16-bit alignment, and a nonzero initializer occupies one word in
+  the table. For a byte the high eight bits of this word are padding.
 - Ordinary library routines use the public call convention. TI
   floating expression helpers use their own stack protocol. They
   consume operands and leave results on the program stack, with
@@ -206,3 +219,5 @@ saving each generated assembly listing before the next run.
 [debugger]: https://www.ti.com/lit/ug/spvu021a/spvu021a.pdf
 [isa-guides]: https://bitsavers.org/components/ti/TMS340xx/
 [tools]: https://bitsavers.org/components/ti/TMS340xx/TMS340_Tools_199011/
+[morton]:
+  https://git.wut.ee/arti/vt1200/src/branch/master/tools/tms34010-gcc-akpm

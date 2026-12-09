@@ -48,6 +48,12 @@ def ST : Register<"ST"> {
   let Namespace = "TMS340";
 }
 
+// FS and FE move together for each field. ST above tracks arithmetic flags.
+let Namespace = "TMS340" in {
+  def Field0 : Register<"F0">;
+  def Field1 : Register<"F1">;
+}
+
 // Both encodings refer to the stack pointer. Keep them distinct in MC
 // instructions so disassembling and reassembling preserves the bank bit.
 def SP : TMS340Reg<"SP", 15> {
@@ -60,7 +66,7 @@ def GR32 : RegisterClass<"TMS340", [i32], 32,
 
 def CSR_TMS340 : CalleeSavedRegs<
     (add (sequence "A%u", 0, 7), (sequence "A%u", 9, 14),
-         (sequence "B%u", 0, 14), SP)>;
+         (sequence "B%u", 0, 14), SP, Field1)>;
 
 def TMS340Ret : SDNode<"TMS340ISD::RET",
                       SDTypeProfile<0, 1, [SDTCisVT<0, i32>]>,
@@ -80,14 +86,14 @@ let Namespace = "TMS340", isPseudo = 1, isCodeGenOnly = 1, Size = 2,
     OutOperandList = (outs), mayStore = 1, mayLoad = 0, hasSideEffects = 1 in {
   def SaveProgramSP : Instruction {
     let InOperandList = (ins);
-    let Uses = [SP, A14];
+    let Uses = [SP, A14, Field1];
     let Defs = [SP];
     let Pattern = [(TMS340SaveProgramSP)];
   }
 
   def PushArgument : Instruction {
     let InOperandList = (ins GR32:$value);
-    let Uses = [A14];
+    let Uses = [A14, Field1];
     let Defs = [A14];
     let Pattern = [(TMS340PushArgument GR32:$value)];
   }
@@ -163,6 +169,9 @@ def SLAri : CompactArithInst<0b001000, "SLA", i32imm>;
 def SLLri : CompactArithInst<0b001001, "SLL", i32imm>;
 def SRAri : CompactArithInst<0b001010, "SRA", NegatedShiftCount>;
 def SRLri : CompactArithInst<0b001011, "SRL", NegatedShiftCount>;
+def : Pat<(shl GR32:$src, AddKImm:$imm), (SLLri $src, (i32 imm:$imm))>;
+def : Pat<(sra GR32:$src, AddKImm:$imm), (SRAri $src, (i32 imm:$imm))>;
+def : Pat<(srl GR32:$src, AddKImm:$imm), (SRLri $src, (i32 imm:$imm))>;
 
 def RLri : CompactArithInst<0b001100, "RL", i32imm>;
 
@@ -989,6 +998,7 @@ class FieldMoveUpdateDst<bits<6> Opcode, string Operands>
   let AsmString = "MOVE\t"#Operands#", $selector";
   let Constraints = "$oldDst = $dst";
   let DecoderMethod = "decodeSameFileWithField<true, false>";
+  let Uses = [Field1];
   let mayStore = 1;
   let hasSideEffects = 0;
 }
@@ -999,6 +1009,7 @@ class FieldMoveUpdateSrc<bits<6> Opcode, string Operands>
   let AsmString = "MOVE\t"#Operands#", $selector";
   let Constraints = "$oldSrc = $src";
   let DecoderMethod = "decodeSameFileWithField<false, true>";
+  let Uses = [Field1];
   let mayLoad = 1;
   let Defs = [ST];
 }
@@ -1112,6 +1123,7 @@ class FieldMoveOffset<bits<6> Opcode, dag Outs, dag Ins>
 def MOVErmo : FieldMoveOffset<0b101100, (outs),
     (ins GR32:$dst, GR32:$src, WordImm:$offset, i32imm:$selector)> {
   let AsmString = "MOVE\t$src, *$dst($offset), $selector";
+  let Uses = [Field1];
   let mayStore = 1;
   let hasSideEffects = 0;
 }
@@ -1119,6 +1131,7 @@ def MOVErmo : FieldMoveOffset<0b101100, (outs),
 def MOVEmor : FieldMoveOffset<0b101101, (outs GR32:$dst),
     (ins GR32:$src, WordImm:$offset, i32imm:$selector)> {
   let AsmString = "MOVE\t*$src($offset), $dst, $selector";
+  let Uses = [Field1];
   let mayLoad = 1;
   let Defs = [ST];
 }
@@ -1238,8 +1251,8 @@ def CALLA : SubroutineCall<6, (ins BitAddress:$target), "CALLA\t$target"> {
   bits<32> target;
   let Inst{15-0} = 0x0d5f;
   let Inst{47-16} = target;
-  let Uses = [SP, A14];
-  let Defs = [SP, A14, A8, ST];
+  let Uses = [SP, A14, Field1];
+  let Defs = [SP, A14, A8, ST, Field0];
   let Pattern = [(TMS340Call tglobaladdr:$target)];
 }
 
@@ -1422,6 +1435,7 @@ def MOVEra : FieldMoveAbsolute<0x02c, (outs),
   bits<5> src;
   let Inst{4-0} = src;
   let AsmString = "MOVE\t$src, @$imm, $selector";
+  let Uses = [Field1];
   let mayStore = 1;
   let hasSideEffects = 0;
 }
@@ -1429,6 +1443,7 @@ def MOVEra : FieldMoveAbsolute<0x02c, (outs),
 def MOVEar : FieldMoveAbsolute<0x02d, (outs GR32:$dst),
     (ins BitAddress:$imm, i32imm:$selector)> {
   let AsmString = "MOVE\t@$imm, $dst, $selector";
+  let Uses = [Field1];
   let mayLoad = 1;
   let Defs = [ST];
 }
@@ -1460,7 +1475,59 @@ def MOVBar : LongImmInst<0x03f, "MOVB", (outs GR32:$dst),
                          (ins BitAddress:$imm)> {
   let AsmString = "MOVB\t@$imm, $dst";
   let mayLoad = 1;
+  let Defs = [ST];
 }
+
+// The printer expands each custom-width access to a field-0 SETF followed
+// immediately by MOVE. It is a single scheduling unit that clobbers F0.
+class NarrowAccess<dag Outs, dag Ins, int Bytes> : Instruction {
+  let Namespace = "TMS340";
+  let isPseudo = 1;
+  let isCodeGenOnly = 1;
+  let Size = Bytes;
+  let OutOperandList = Outs;
+  let InOperandList = Ins;
+}
+
+let mayLoad = 1, mayStore = 0, hasSideEffects = 0, Defs = [Field0, ST] in {
+  def LoadNarrowGlobal : NarrowAccess<(outs GR32:$dst),
+      (ins BitAddress:$addr, i32imm:$width, i32imm:$extend), 8>;
+  def LoadNarrowFrame : NarrowAccess<(outs GR32:$dst),
+      (ins GR32:$base, WordImm:$offset, i32imm:$width, i32imm:$extend), 6>;
+}
+
+let mayLoad = 0, mayStore = 1, hasSideEffects = 0, Defs = [Field0] in {
+  def StoreNarrowGlobal : NarrowAccess<(outs),
+      (ins BitAddress:$addr, GR32:$src, i32imm:$width, i32imm:$extend), 8>;
+  def StoreNarrowFrame : NarrowAccess<(outs),
+      (ins GR32:$base, GR32:$src, WordImm:$offset, i32imm:$width, i32imm:$extend), 6>;
+}
+
+multiclass LoadNarrowField<PatFrag Load, int Width, int Extend> {
+  def : Pat<(i32 (Load AbsoluteGlobal:$addr)),
+            (LoadNarrowGlobal $addr, Width, Extend)>;
+  def : Pat<(i32 (Load FrameSlot:$base)),
+            (LoadNarrowFrame $base, 0, Width, Extend)>;
+}
+
+multiclass LoadSignedByte<PatFrag Load> {
+  def : Pat<(i32 (Load AbsoluteGlobal:$addr)), (MOVBar $addr)>;
+  def : Pat<(i32 (Load FrameSlot:$base)), (MOVBmor $base, 0)>;
+}
+
+defm : LoadSignedByte<sextloadi8>;
+defm : LoadSignedByte<extloadi8>;
+defm : LoadNarrowField<zextloadi8, 8, 0>;
+defm : LoadNarrowField<sextloadi16, 16, 1>;
+defm : LoadNarrowField<zextloadi16, 16, 0>;
+defm : LoadNarrowField<extloadi16, 16, 0>;
+
+def : Pat<(truncstorei8 i32:$src, AbsoluteGlobal:$addr), (MOVBra $addr, $src)>;
+def : Pat<(truncstorei8 i32:$src, FrameSlot:$base), (MOVBrmo $base, $src, 0)>;
+def : Pat<(truncstorei16 i32:$src, AbsoluteGlobal:$addr),
+          (StoreNarrowGlobal $addr, $src, 16, 0)>;
+def : Pat<(truncstorei16 i32:$src, FrameSlot:$base),
+          (StoreNarrowFrame $base, $src, 0, 16, 0)>;
 
 class AbsoluteMoveCopy<bits<16> Opcode, string Mnemonic, dag Ins>
     : Instruction {
@@ -1532,15 +1599,29 @@ def CMPIL : LongImmInst<0x05b, "CMPI", (outs),
                         (ins LongImmReg:$dst, ComplementedLongImm:$imm)>;
 } // Defs = [ST]
 
-def SelectCC : Instruction {
-  let Namespace = "TMS340";
-  let isPseudo = 1;
-  let isCodeGenOnly = 1;
-  let usesCustomInserter = 1;
-  let OutOperandList = (outs GR32:$dst);
-  let InOperandList = (ins GR32:$ifTrue, GR32:$ifFalse, i32imm:$condition);
-  let Uses = [ST];
-  let mayLoad = 0;
-  let mayStore = 0;
-  let hasSideEffects = 0;
+// Keep the compare and branch together until emission: PHI elimination
+// may insert a flag-setting register copy before the branch.
+multiclass CompareBranch<dag CompareOps, int CompareSize> {
+  let Namespace = "TMS340", isPseudo = 1, isCodeGenOnly = 1,
+      mayLoad = 0, mayStore = 0, hasSideEffects = 0 in {
+    def Branch : Instruction {
+      let Size = !add(CompareSize, 2);
+      let isBranch = 1;
+      let isTerminator = 1;
+      let OutOperandList = (outs);
+      let InOperandList = !con((ins ShortJumpTarget:$target,
+                                  i32imm:$condition), CompareOps);
+      let Defs = [ST];
+    }
+    def Select : Instruction {
+      let usesCustomInserter = 1;
+      let OutOperandList = (outs GR32:$dst);
+      let InOperandList = !con((ins GR32:$ifTrue, GR32:$ifFalse,
+                                  i32imm:$condition), CompareOps);
+    }
+  }
 }
+
+defm CmpReg : CompareBranch<(ins GR32:$lhs, GR32:$rhs), 2>;
+defm CmpWord : CompareBranch<(ins GR32:$lhs, i32imm:$rhs), 4>;
+defm CmpLong : CompareBranch<(ins GR32:$lhs, i32imm:$rhs), 6>;

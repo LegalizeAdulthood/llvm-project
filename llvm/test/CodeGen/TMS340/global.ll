@@ -4,9 +4,9 @@
 ; RUN: %python %S/../../MC/TMS340/Inputs/print-ti-coff.py %t.obj | FileCheck %s --check-prefix=COFF
 
 ; MIR-LABEL: name: answer
-; MIR:       [[OLD:%[0-9]+]]:gr32 = MOVEar @counter, 1, implicit-def{{( dead)?}} $st :: (volatile {{(dereferenceable )?}}load (s32) from @counter)
+; MIR:       [[OLD:%[0-9]+]]:gr32 = MOVEar @counter, 1, implicit-def{{( dead)?}} $st, implicit $field1 :: (volatile {{(dereferenceable )?}}load (s32) from @counter)
 ; MIR-NEXT:  [[NEXT:%[0-9]+]]:gr32 = {{(nsw )?}}ADDK [[OLD]], 1
-; MIR-NEXT:  MOVEra @counter, [[NEXT]], 1 :: (volatile store (s32) into @counter)
+; MIR-NEXT:  MOVEra @counter, [[NEXT]], 1, implicit $field1 :: (volatile store (s32) into @counter)
 
 ; COFF:      .text paddr=0 vaddr=0 bits=128 {{.*}} reloc={{[0-9]+}}/2
 ; COFF-NEXT:   data a8070000000028108807000000006009

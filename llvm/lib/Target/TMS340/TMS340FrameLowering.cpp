@@ -38,6 +38,7 @@ void TMS340FrameLowering::determineCalleeSaves(MachineFunction &MF,
   SavedRegs.reset(TMS340::SP);
   SavedRegs.reset(TMS340::B15);
   SavedRegs.reset(TMS340::A14);
+  SavedRegs.reset(TMS340::Field1);
   if (hasFP(MF))
     SavedRegs.set(TMS340::A13);
 }

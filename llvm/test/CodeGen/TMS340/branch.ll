@@ -5,8 +5,7 @@
 
 define i32 @signed_boundary(i32 %value) {
 ; CHECK-LABEL: name: signed_boundary
-; CHECK: CMPIL {{.*}}, -32769, implicit-def $st
-; CHECK-NEXT: JRGT %bb.{{[0-9]+}}, implicit $st
+; CHECK: CmpLongBranch %bb.{{[0-9]+}}, 7, {{.*}}, -32769, implicit-def dead $st
   %cond = icmp slt i32 %value, -32768
   br i1 %cond, label %read, label %exit
 
@@ -20,8 +19,7 @@ exit:
 
 define i32 @unsigned_boundary(i32 %value) {
 ; CHECK-LABEL: name: unsigned_boundary
-; CHECK: CMPIW {{.*}}, 32767, implicit-def $st
-; CHECK-NEXT: JRHI %bb.{{[0-9]+}}, implicit $st
+; CHECK: CmpWordBranch %bb.{{[0-9]+}}, 3, {{.*}}, 32767, implicit-def dead $st
   %cond = icmp ult i32 %value, 32768
   br i1 %cond, label %read, label %exit
 

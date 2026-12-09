@@ -41,7 +41,7 @@ def read_gspsim_state(dosbox, work, simulator, image, registers, addresses):
     state = outputs["smsfil.030"].read_text(encoding="ascii").splitlines()
     pc = int(state[0].split()[1], 16)
     words = [int(word, 16) for word in state[1].split()]
-    regs = {"PC": pc, "SP": words[15]}
+    regs = {"PC": pc, "SP": words[15], "ST": int(state[0].split()[0], 16)}
     regs.update((f"A{i}", value) for i, value in enumerate(words[:15]))
     regs.update((f"B{i}", value) for i, value in enumerate(words[16:]))
     values = []
@@ -55,14 +55,14 @@ def read_gspsim_state(dosbox, work, simulator, image, registers, addresses):
     return (*(regs[name] for name in registers), *values)
 
 
-def main(cpu, mc, answer, global_result=None, callee=None):
+def main(cpu, mc, answer, global_result=None, callee=None, narrow=False):
     inputs = Path(__file__).resolve().parent
     tools = Path(os.environ["TMS340_TI_TOOLS"]).resolve()
     dosbox = Path(os.environ["TMS340_DOSBOX"]).resolve()
     fixture = "answer"
     layout = "answer"
     link_options = "-e START"
-    if global_result is not None:
+    if global_result is not None or narrow:
         fixture = layout = "global"
         link_options = "-c"
     elif callee is not None:
@@ -70,6 +70,8 @@ def main(cpu, mc, answer, global_result=None, callee=None):
     sources = [(inputs / f"{fixture}-start.s", "start"), (answer, "answer")]
     if callee is not None:
         sources.append((callee, "callee"))
+    if narrow:
+        sources.append((inputs / "narrow-check.s", "probe"))
     with tempfile.TemporaryDirectory(prefix="tms340-answer-", dir=answer.parent) as folder:
         work = Path(folder)
         for src, name in sources:
@@ -102,6 +104,15 @@ def main(cpu, mc, answer, global_result=None, callee=None):
             registers += ("A0", "A1", "A2", "A7", "A9", "B0", "B7", "B14")
             expected += (8, 9, 10, 11, 12, 13, 14, 15)
             addresses.extend(symbols[name] for name in ("TOASM", "TWICE", "ORDER"))
+        memory = (result,) * len(addresses)
+        if narrow:
+            names = ("_schar", "_uchar", "_sshort", "_ushort")
+            if any(symbols[name] % 16 for name in names):
+                raise RuntimeError("Unaligned TI byte or halfword global")
+            addresses.extend(symbols[name] for name in (*names, "_counter", "MID_F1"))
+            memory += (0xA581, 0xA501, 0x8001, 1, 18, 0)
+            registers += ("ST",)
+            expected += (0,)
         if cpu == "tms34010":
             simulator = Path(os.environ["TMS340_GSPSIM"]).resolve()
             state = read_gspsim_state(dosbox, work, simulator, image, registers, addresses)
@@ -109,7 +120,15 @@ def main(cpu, mc, answer, global_result=None, callee=None):
             mame = Path(os.environ["TMS340_MAME"]).resolve()
             state = run_mame_image(mame, work, image, registers, addresses)
 
-        expected += (result,) * len(addresses)
+        if narrow:
+            # The low six status bits are volatile field 0. Check FS1/FE1
+            # and the low word of each narrow value, including byte padding.
+            status_index = len(registers) - 1
+            reg_state, values = state[:status_index], state[status_index + 1:]
+            state = (*reg_state, state[status_index] & 0xFC0,
+                     values[0], *(value & 0xFFFF for value in values[1:5]),
+                     *values[5:])
+        expected += memory
         if state != expected:
             raise RuntimeError(f"Unexpected {cpu} answer state: {state} != {expected}")
 
@@ -121,4 +140,5 @@ if __name__ == "__main__":
     parser.add_argument("answer", type=lambda name: Path(name).resolve())
     parser.add_argument("global_result", nargs="?", type=int)
     parser.add_argument("--callee", type=lambda name: Path(name).resolve())
+    parser.add_argument("--narrow", action="store_true")
     main(**vars(parser.parse_args()))

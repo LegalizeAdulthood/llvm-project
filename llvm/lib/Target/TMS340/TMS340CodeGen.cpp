@@ -51,7 +51,6 @@ enum NodeType : unsigned {
   CALL,
   SAVE_PROGRAM_SP,
   PUSH_ARGUMENT,
-  CMP,
   BR_CC,
   SELECT_CC,
 };
@@ -231,6 +230,8 @@ BitVector TMS340RegisterInfo::getReservedRegs(const MachineFunction &) const {
   BitVector Reserved(getNumRegs());
   markSuperRegs(Reserved, TMS340::SP);
   markSuperRegs(Reserved, TMS340::ST);
+  markSuperRegs(Reserved, TMS340::Field0);
+  markSuperRegs(Reserved, TMS340::Field1);
   // Indexed stack accesses and register arithmetic use the A register bank.
   for (MCPhysReg Reg : TMS340::GR32RegClass)
     if (getEncodingValue(Reg) & 0x10)
@@ -245,12 +246,22 @@ bool TMS340RegisterInfo::eliminateFrameIndex(MachineBasicBlock::iterator Where,
                                              RegScavenger *) const {
   MachineInstr &MI = *Where;
   const MachineFrameInfo &MFI = MI.getMF()->getFrameInfo();
-  if (SPAdj ||
-      (MI.getOpcode() != TMS340::MOVEmor && MI.getOpcode() != TMS340::MOVErmo))
+  if (SPAdj)
+    reportFatalUsageError("unsupported TMS340 stack adjustment at frame index");
+  switch (MI.getOpcode()) {
+  case TMS340::MOVEmor:
+  case TMS340::MOVErmo:
+  case TMS340::MOVBmor:
+  case TMS340::MOVBrmo:
+  case TMS340::LoadNarrowFrame:
+  case TMS340::StoreNarrowFrame:
+    break;
+  default:
     reportFatalUsageError("unsupported TMS340 frame-index instruction");
+  }
 
   MachineOperand &Base = MI.getOperand(FIOperand);
-  MachineOperand &Disp = MI.getOperand(MI.getNumExplicitOperands() - 2);
+  MachineOperand &Disp = MI.getOperand(2);
   int64_t Offset = MFI.getObjectOffset(Base.getIndex()) * 8 + Disp.getImm();
   if (!isInt<16>(Offset))
     reportFatalUsageError("TMS340 program-stack displacement exceeds 16 bits");
@@ -347,12 +358,24 @@ enum JumpCondition : unsigned {
   JumpNE
 };
 
+static unsigned getCompareBranchOpcode(const MachineOperand &RHS) {
+  if (RHS.isReg())
+    return TMS340::CmpRegBranch;
+  return isInt<16>(RHS.getImm()) ? TMS340::CmpWordBranch
+                                 : TMS340::CmpLongBranch;
+}
+
 static std::optional<unsigned> getBranchCondition(const MachineInstr &MI) {
-  ArrayRef<unsigned> Opcodes = TMS340::ShortJumpOpcodes;
-  auto It = llvm::find(Opcodes, MI.getOpcode());
-  if (It == Opcodes.end() || !MI.getOperand(0).isMBB())
+  if (MI.getOpcode() == TMS340::JRUC && MI.getOperand(0).isMBB())
+    return JumpAlways;
+  switch (MI.getOpcode()) {
+  case TMS340::CmpRegBranch:
+  case TMS340::CmpWordBranch:
+  case TMS340::CmpLongBranch:
+    return MI.getOperand(1).getImm();
+  default:
     return std::nullopt;
-  return It - Opcodes.begin();
+  }
 }
 
 bool TMS340InstrInfo::analyzeBranch(MachineBasicBlock &MBB,
@@ -377,7 +400,7 @@ bool TMS340InstrInfo::analyzeBranch(MachineBasicBlock &MBB,
       if (TBB || *Code < JumpLS)
         return true;
       TBB = Dest;
-      Cond.push_back(MachineOperand::CreateImm(*Code));
+      Cond.append({MI.getOperand(1), MI.getOperand(2), MI.getOperand(3)});
     }
   }
 
@@ -392,14 +415,18 @@ bool TMS340InstrInfo::analyzeBranch(MachineBasicBlock &MBB,
 unsigned TMS340InstrInfo::insertBranch(
     MachineBasicBlock &MBB, MachineBasicBlock *TBB, MachineBasicBlock *FBB,
     ArrayRef<MachineOperand> Cond, const DebugLoc &DL, int *BytesAdded) const {
-  assert(TBB && Cond.size() <= 1 && (!FBB || !Cond.empty()));
-  unsigned Code = Cond.empty() ? JumpAlways : Cond.front().getImm();
-  BuildMI(&MBB, DL, get(TMS340::ShortJumpOpcodes[Code])).addMBB(TBB);
+  assert(TBB && (Cond.empty() ? !FBB : Cond.size() == 3));
+  unsigned Opcode =
+      Cond.empty() ? TMS340::JRUC : getCompareBranchOpcode(Cond.back());
+  auto Branch = BuildMI(&MBB, DL, get(Opcode)).addMBB(TBB);
+  for (const auto &Op : Cond)
+    Branch.add(Op);
   if (FBB)
     BuildMI(&MBB, DL, get(TMS340::JRUC)).addMBB(FBB);
   unsigned Count = FBB ? 2 : 1;
   if (BytesAdded)
-    *BytesAdded = Count * get(TMS340::JRUC).getSize();
+    *BytesAdded =
+        get(Opcode).getSize() + (FBB ? get(TMS340::JRUC).getSize() : 0);
   return Count;
 }
 
@@ -421,7 +448,7 @@ unsigned TMS340InstrInfo::removeBranch(MachineBasicBlock &MBB,
 
 bool TMS340InstrInfo::reverseBranchCondition(
     SmallVectorImpl<MachineOperand> &Cond) const {
-  if (Cond.size() != 1 || Cond.front().getImm() < JumpLS)
+  if (Cond.size() != 3 || Cond.front().getImm() < JumpLS)
     return true;
   Cond.front().setImm(Cond.front().getImm() ^ 1);
   return false;
@@ -443,6 +470,12 @@ TMS340TargetLowering::TMS340TargetLowering(const TargetMachine &TM,
   setOperationAction(ISD::SELECT, MVT::i32, Expand);
   setOperationAction(ISD::SELECT_CC, MVT::i32, Custom);
   setOperationAction(ISD::SETCC, MVT::i32, Custom);
+  for (MVT Width : {MVT::i8, MVT::i16}) {
+    for (ISD::LoadExtType Ext : {ISD::EXTLOAD, ISD::SEXTLOAD, ISD::ZEXTLOAD})
+      setLoadExtAction(Ext, MVT::i32, Width, Legal);
+    setTruncStoreAction(MVT::i32, Width, Legal);
+    setOperationAction(ISD::SIGN_EXTEND_INREG, Width, Expand);
+  }
 }
 
 EVT TMS340TargetLowering::getSetCCResultType(const DataLayout &DL,
@@ -484,12 +517,10 @@ SDValue TMS340TargetLowering::LowerOperation(SDValue Op,
                                              SelectionDAG &DAG) const {
   SDLoc DL(Op);
   if (Op.getOpcode() == ISD::BR_CC) {
-    SDValue Flags = DAG.getNode(TMS340ISD::CMP, DL, MVT::Glue, Op.getOperand(2),
-                                Op.getOperand(3));
     SDValue Code = DAG.getTargetConstant(
         getJumpCondition(Op.getOperandCondCode(1)), DL, MVT::i32);
-    return DAG.getNode(TMS340ISD::BR_CC, DL, MVT::Other, Op.getOperand(0),
-                       Op.getOperand(4), Code, Flags);
+    return DAG.getNode(TMS340ISD::BR_CC, DL, MVT::Other, Op.getOperand(4), Code,
+                       Op.getOperand(2), Op.getOperand(3), Op.getOperand(0));
   }
 
   assert((Op.getOpcode() == ISD::SELECT_CC || Op.getOpcode() == ISD::SETCC) &&
@@ -499,15 +530,12 @@ SDValue TMS340TargetLowering::LowerOperation(SDValue Op,
   SDValue False = IsSetCC ? DAG.getConstant(0, DL, MVT::i32) : Op.getOperand(3);
   SDValue Code = DAG.getTargetConstant(
       getJumpCondition(Op.getOperandCondCode(IsSetCC ? 2 : 4)), DL, MVT::i32);
-  SDValue Flags = DAG.getNode(TMS340ISD::CMP, DL, MVT::Glue, Op.getOperand(0),
-                              Op.getOperand(1));
   return DAG.getNode(TMS340ISD::SELECT_CC, DL, MVT::i32, True, False, Code,
-                     Flags);
+                     Op.getOperand(0), Op.getOperand(1));
 }
 
 MachineBasicBlock *TMS340TargetLowering::EmitInstrWithCustomInserter(
     MachineInstr &MI, MachineBasicBlock *MBB) const {
-  assert(MI.getOpcode() == TMS340::SelectCC);
   MachineFunction &MF = *MBB->getParent();
   const auto &TII = *MF.getSubtarget().getInstrInfo();
   auto *False = MF.CreateMachineBasicBlock(MBB->getBasicBlock());
@@ -524,9 +552,9 @@ MachineBasicBlock *TMS340TargetLowering::EmitInstrWithCustomInserter(
   False->addSuccessor(Join);
   True->addSuccessor(Join);
 
-  // Put both PHI copies after the branch, since a register MOVE can change ST.
   const DebugLoc &DL = MI.getDebugLoc();
-  TII.insertBranch(*MBB, True, nullptr, {MI.getOperand(3)}, DL);
+  TII.insertBranch(*MBB, True, nullptr,
+                   {MI.getOperand(3), MI.getOperand(4), MI.getOperand(5)}, DL);
   TII.insertUnconditionalBranch(*False, Join, DL);
   BuildMI(*Join, Join->begin(), DL, TII.get(TargetOpcode::PHI),
           MI.getOperand(0).getReg())
@@ -666,8 +694,6 @@ const char *TMS340TargetLowering::getTargetNodeName(unsigned Opcode) const {
     return "TMS340ISD::SAVE_PROGRAM_SP";
   case TMS340ISD::PUSH_ARGUMENT:
     return "TMS340ISD::PUSH_ARGUMENT";
-  case TMS340ISD::CMP:
-    return "TMS340ISD::CMP";
   case TMS340ISD::BR_CC:
     return "TMS340ISD::BR_CC";
   case TMS340ISD::SELECT_CC:
@@ -781,29 +807,21 @@ void TMS340ISel::Select(SDNode *Node) {
     return;
   }
   switch (Node->getOpcode()) {
-  case TMS340ISD::CMP: {
-    SDValue LHS = Node->getOperand(0);
-    SDValue RHS = Node->getOperand(1);
-    unsigned Opcode = TMS340::CMPrr;
-    if (auto *Imm = dyn_cast<ConstantSDNode>(RHS)) {
-      Opcode = isInt<16>(Imm->getSExtValue()) ? TMS340::CMPIW : TMS340::CMPIL;
-      RHS = CurDAG->getTargetConstant(Imm->getAPIntValue(), SDLoc(Node),
-                                      MVT::i32);
-    }
-    CurDAG->SelectNodeTo(Node, Opcode, MVT::Glue, LHS, RHS);
-    return;
-  }
-  case TMS340ISD::BR_CC: {
-    unsigned Code = Node->getConstantOperandVal(2);
-    CurDAG->SelectNodeTo(Node, TMS340::ShortJumpOpcodes[Code], MVT::Other,
-                         Node->getOperand(1), Node->getOperand(0),
-                         Node->getOperand(3));
-    return;
-  }
+  case TMS340ISD::BR_CC:
   case TMS340ISD::SELECT_CC: {
-    const SDValue Ops[] = {Node->getOperand(0), Node->getOperand(1),
-                           Node->getOperand(2), Node->getOperand(3)};
-    CurDAG->SelectNodeTo(Node, TMS340::SelectCC, MVT::i32, Ops);
+    bool IsBranch = Node->getOpcode() == TMS340ISD::BR_CC;
+    unsigned RHSIndex = IsBranch ? 3 : 4;
+    SmallVector<SDValue, 5> Ops(Node->op_begin(), Node->op_end());
+    unsigned Opcode = IsBranch ? TMS340::CmpRegBranch : TMS340::CmpRegSelect;
+    if (auto *Imm = dyn_cast<ConstantSDNode>(Ops[RHSIndex])) {
+      if (isInt<16>(Imm->getSExtValue()))
+        Opcode = IsBranch ? TMS340::CmpWordBranch : TMS340::CmpWordSelect;
+      else
+        Opcode = IsBranch ? TMS340::CmpLongBranch : TMS340::CmpLongSelect;
+      Ops[RHSIndex] = CurDAG->getTargetConstant(Imm->getAPIntValue(),
+                                                SDLoc(Node), MVT::i32);
+    }
+    CurDAG->SelectNodeTo(Node, Opcode, Node->getValueType(0), Ops);
     return;
   }
   case ISD::BR:

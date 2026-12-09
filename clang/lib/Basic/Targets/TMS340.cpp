@@ -24,6 +24,7 @@ TMS340TargetInfo::TMS340TargetInfo(const llvm::Triple &Triple,
   LongDoubleWidth = DoubleWidth;
   LongDoubleFormat = DoubleFormat;
   SuitableAlign = 32;
+  MinGlobalAlign = 16;
   SizeType = UnsignedInt;
   IntPtrType = PtrDiffType = SignedInt;
   resetDataLayout();

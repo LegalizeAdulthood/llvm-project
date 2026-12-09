@@ -1,8 +1,8 @@
 MEMORY
 {
-    CODE : origin = 01000h, length = 01000h
-    DATA : origin = 02000h, length = 00200h
-    BSS  : origin = 02200h, length = 00200h
+    CODE : origin = 01000h, length = 02000h
+    DATA : origin = 03000h, length = 00200h
+    BSS  : origin = 03200h, length = 00200h
 }
 
 SECTIONS

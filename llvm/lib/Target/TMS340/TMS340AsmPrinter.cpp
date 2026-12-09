@@ -26,7 +26,9 @@
 #include "llvm/MC/MCSymbol.h"
 #include "llvm/MC/TargetRegistry.h"
 #include "llvm/Support/ErrorHandling.h"
+#include "llvm/Support/MathExtras.h"
 #include "llvm/Target/TargetLoweringObjectFile.h"
+#include <algorithm>
 
 using namespace llvm;
 
@@ -57,14 +59,74 @@ void TMS340AsmPrinter::emitStartOfAsmFile(Module &M) {
   for (const Function &F : M)
     if (F.isDeclaration() && !F.isIntrinsic() && !F.use_empty())
       OutStreamer->emitSymbolAttribute(getSymbol(&F), MCSA_Global);
+  for (const GlobalVariable &GV : M.globals())
+    if (GV.isDeclaration() && !GV.use_empty())
+      OutStreamer->emitSymbolAttribute(getSymbol(&GV), MCSA_Global);
+}
+
+static unsigned getFieldMoveOpcode(unsigned Opcode) {
+  switch (Opcode) {
+  case TMS340::LoadNarrowGlobal:
+    return TMS340::MOVEar;
+  case TMS340::StoreNarrowGlobal:
+    return TMS340::MOVEra;
+  case TMS340::LoadNarrowFrame:
+    return TMS340::MOVEmor;
+  case TMS340::StoreNarrowFrame:
+    return TMS340::MOVErmo;
+  default:
+    return Opcode;
+  }
+}
+
+static unsigned getCompareOpcode(unsigned Opcode) {
+  switch (Opcode) {
+  case TMS340::CmpRegBranch:
+    return TMS340::CMPrr;
+  case TMS340::CmpWordBranch:
+    return TMS340::CMPIW;
+  case TMS340::CmpLongBranch:
+    return TMS340::CMPIL;
+  default:
+    return 0;
+  }
 }
 
 void TMS340AsmPrinter::emitInstruction(const MachineInstr *MI) {
   TMS340_MC::verifyInstructionPredicates(MI->getOpcode(),
                                          getSubtargetInfo().getFeatureBits());
+  unsigned Opcode = getFieldMoveOpcode(MI->getOpcode());
+  bool UsesField0 = Opcode != MI->getOpcode();
+  unsigned NumOperands = MI->getNumExplicitOperands();
+  if (unsigned Compare = getCompareOpcode(Opcode)) {
+    MCInst Cmp;
+    Cmp.setOpcode(Compare);
+    Cmp.addOperand(MCOperand::createReg(MI->getOperand(2).getReg()));
+    const MachineOperand &RHS = MI->getOperand(3);
+    Cmp.addOperand(RHS.isReg() ? MCOperand::createReg(RHS.getReg())
+                               : MCOperand::createImm(RHS.getImm()));
+    EmitToStreamer(*OutStreamer, Cmp);
+    Opcode = TMS340::ShortJumpOpcodes[MI->getOperand(1).getImm()];
+    NumOperands = 1;
+  }
+  if (UsesField0) {
+    // Keeping SETF and MOVE together avoids carrying a field-0 setting
+    // across scheduling, a call, or another narrow access.
+    NumOperands -= 2;
+    MCInst SetField;
+    SetField.setOpcode(TMS340::SETF);
+    SetField.addOperand(
+        MCOperand::createImm(MI->getOperand(NumOperands).getImm()));
+    SetField.addOperand(
+        MCOperand::createImm(MI->getOperand(NumOperands + 1).getImm()));
+    SetField.addOperand(MCOperand::createImm(0));
+    EmitToStreamer(*OutStreamer, SetField);
+  }
+
   MCInst Inst;
-  Inst.setOpcode(MI->getOpcode());
-  for (const MachineOperand &MO : MI->explicit_operands()) {
+  Inst.setOpcode(Opcode);
+  for (unsigned I = 0; I < NumOperands; ++I) {
+    const MachineOperand &MO = MI->getOperand(I);
     if (MO.isReg())
       Inst.addOperand(MCOperand::createReg(MO.getReg()));
     else if (MO.isImm())
@@ -78,6 +140,8 @@ void TMS340AsmPrinter::emitInstruction(const MachineInstr *MI) {
     else if (!MO.isRegMask())
       reportFatalUsageError("unsupported TMS340 machine operand");
   }
+  if (UsesField0)
+    Inst.addOperand(MCOperand::createImm(0));
   EmitToStreamer(*OutStreamer, Inst);
 }
 
@@ -86,24 +150,29 @@ void TMS340AsmPrinter::emitGlobalVariable(const GlobalVariable *GV) {
     return;
 
   const auto *Init = dyn_cast<ConstantInt>(GV->getInitializer());
-  if (!Init || !GV->getValueType()->isIntegerTy(32) || GV->isConstant() ||
-      GV->hasSection() || GV->getAddressSpace() || GV->isThreadLocal() ||
+  unsigned Bits = Init ? Init->getBitWidth() : 0;
+  if (Bits != 8 && Bits != 16 && Bits != 32)
+    reportFatalUsageError("unsupported TMS340 integer global width");
+  Align Requested = getGVAlignment(GV, GV->getDataLayout());
+  if (GV->isConstant() || GV->hasSection() || GV->getAddressSpace() ||
+      GV->isThreadLocal() ||
       (!GV->hasExternalLinkage() && !GV->hasLocalLinkage()) ||
-      getGVAlignment(GV, GV->getDataLayout()) != Align(4))
-    reportFatalUsageError("TMS340 code generation requires writable, "
-                          "32-bit aligned integer globals");
+      Requested > Align(4))
+    reportFatalUsageError("unsupported TMS340 integer global attributes");
+
+  Align Alignment = std::max(Requested, Bits == 32 ? Align(4) : Align(2));
 
   MCSymbol *Symbol = getSymbol(GV);
   emitLinkage(GV, Symbol);
   if (OutStreamer->hasRawTextSupport()) {
-    OutStreamer->emitRawText(Twine("\t.bss\t") + Symbol->getName() +
-                             ", 32, 32");
+    OutStreamer->emitRawText(Twine("\t.bss\t") + Symbol->getName() + ", " +
+                             Twine(Bits) + ", " + Twine(Alignment.value() * 8));
   } else {
     OutStreamer->pushSection();
     OutStreamer->switchSection(getObjFileLowering().getBSSSection());
-    OutStreamer->emitValueToAlignment(Align(4));
+    OutStreamer->emitValueToAlignment(Alignment);
     OutStreamer->emitLabel(Symbol);
-    OutStreamer->emitZeros(4);
+    OutStreamer->emitZeros(Bits / 8);
     OutStreamer->popSection();
   }
 
@@ -114,9 +183,10 @@ void TMS340AsmPrinter::emitGlobalVariable(const GlobalVariable *GV) {
   // a 32-bit destination bit address and the initial value.
   OutStreamer->switchSection(OutContext.getELFSection(
       ".cinit", ELF::SHT_PROGBITS, ELF::SHF_ALLOC | ELF::SHF_WRITE));
-  OutStreamer->emitInt16(2);
+  unsigned Words = divideCeil(Bits, 16);
+  OutStreamer->emitInt16(Words);
   OutStreamer->emitValue(MCSymbolRefExpr::create(Symbol, OutContext), 4);
-  OutStreamer->emitInt32(Init->getZExtValue());
+  OutStreamer->emitIntValue(Init->getZExtValue(), Words * 2);
 }
 
 char TMS340AsmPrinter::ID = 0;
