@@ -1676,6 +1676,23 @@ are 4, 8, 16, and 32 bits.
 [vram-block]: ../../../test/MC/TMS340/vram-block.s
 [vram-block-invalid]: ../../../test/MC/TMS340/vram-block-invalid.s
 
+## TMS34020 scalar and system extensions
+
+### Compact constant comparison
+
+[`CMPK K, Rd`][td] subtracts K from Rd for the condition flags
+and preserves Rd. K accepts 1 through 32. The five-bit field
+in bits 9-5 encodes 32 as zero. Bits 4-0 encode Rd. The base
+word is `0x3400`.
+
+[Round trips and CPU gating][compact-compare] and
+[operand diagnostics][compact-compare-invalid] cover this form.
+See TMS34020 p. 13-83. [TI manuals][guides]
+
+[compact-compare]: ../../../test/MC/TMS340/compact-compare.s
+[compact-compare-invalid]:
+  ../../../test/MC/TMS340/compact-compare-invalid.s
+
 [guides]: https://bitsavers.org/components/ti/TMS340xx/
 [td]: TMS340.td
 [round-trip]: ../../../test/MC/TMS340/movk.s

@@ -87,6 +87,12 @@ class CompactArithInst<bits<6> Opcode, string Mnemonic,
   let hasSideEffects = 1; // Updates status flags.
 }
 
+def CMPK : CompactImmInst<0b001101, "CMPK", (outs),
+                           (ins GR32:$dst, CompactImm:$imm)> {
+  let Predicates = [HasTMS34020];
+  let hasSideEffects = 1; // Updates status flags.
+}
+
 def ADDK : CompactArithInst<0b000100, "ADDK">;
 def SUBK : CompactArithInst<0b000101, "SUBK">;
 
