@@ -1,5 +1,5 @@
-; RUN: llvm-mc -triple=tms340 -mcpu=tms34010 -filetype=obj %s -o %t.o
-; RUN: llvm-mc -triple=tms340 -mcpu=tms34020 -filetype=obj %s -o %t.20.o
+; RUN: llvm-mc -triple=tms340 -mcpu=tms34010 -mattr=-ti-coff -filetype=obj %s -o %t.o
+; RUN: llvm-mc -triple=tms340 -mcpu=tms34020 -mattr=-ti-coff -filetype=obj %s -o %t.20.o
 ; RUN: diff %t.o %t.20.o
 ; RUN: llvm-readobj --file-header --sections %t.o | FileCheck %s --check-prefix=OBJ
 ; RUN: llvm-objcopy --change-section-address=.text=0x200 %t.o %t.placed.o

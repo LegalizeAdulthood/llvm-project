@@ -2,8 +2,8 @@
 ; RUN: %python %S/Inputs/print-ti-coff.py %t.obj | FileCheck %s
 
 ; The .bss reservation has a padded size of 32 bits and no file payload.
-; CHECK:      magic=0090 sections=4 timestamp=0 symbols=186 count=8 optional=0 flags=0044
-; CHECK-NEXT: .text paddr=0 vaddr=0 bits=16 raw=180 reloc=0/0 line=0/0 flags=0020 reserved=0 page=0
+; CHECK:      magic=0090 sections=4 timestamp=0 symbols=186 count=8 optional=0 flags=0110
+; CHECK-NEXT: .text paddr=0 vaddr=0 bits=16 raw=180 reloc=0/0 line=0/0 flags=0420 reserved=0 page=0
 ; CHECK-NEXT:   data 0003
 ; CHECK-NEXT: .data paddr=0 vaddr=0 bits=16 raw=182 reloc=0/0 line=0/0 flags=0040 reserved=0 page=0
 ; CHECK-NEXT:   data 5555

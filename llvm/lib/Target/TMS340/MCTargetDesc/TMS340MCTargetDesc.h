@@ -28,7 +28,7 @@ class MCObjectWriter;
 class raw_pwrite_stream;
 
 std::unique_ptr<MCObjectWriter>
-createTMS340COFFObjectWriter(raw_pwrite_stream &OS);
+createTMS340COFFObjectWriter(raw_pwrite_stream &OS, bool IsTMS34020);
 } // namespace llvm
 
 namespace llvm::TMS340 {

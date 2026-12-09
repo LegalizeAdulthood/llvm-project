@@ -1,6 +1,6 @@
-; RUN: llvm-mc -triple=tms340 -mcpu=tms34010 -filetype=obj %s -o %t
+; RUN: llvm-mc -triple=tms340 -mcpu=tms34010 -mattr=-ti-coff -filetype=obj %s -o %t
 ; RUN: llvm-readobj --relocations --expand-relocs --hex-dump=.text %t | FileCheck %s
-; RUN: llvm-mc -triple=tms340 -mcpu=tms34020 -filetype=obj %s -o %t
+; RUN: llvm-mc -triple=tms340 -mcpu=tms34020 -mattr=-ti-coff -filetype=obj %s -o %t
 ; RUN: llvm-readobj --relocations --expand-relocs --hex-dump=.text %t | FileCheck %s
 
         JAUC external+16

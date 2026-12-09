@@ -28,8 +28,8 @@ def NoTMS34020 : Predicate<"!Subtarget->hasTMS34020()">,
                  AssemblerPredicate<(all_of (not FeatureTMS34020)),
                                     "TMS34010">;
 
-def : Processor<"tms34010", NoItineraries, []>;
-def : Processor<"tms34020", NoItineraries, [FeatureTMS34020]>;
+def : Processor<"tms34010", NoItineraries, [FeatureTICOFF]>;
+def : Processor<"tms34020", NoItineraries, [FeatureTMS34020, FeatureTICOFF]>;
 
 class TMS340Reg<string Name, bits<5> Encoding> : Register<Name> {
   let Namespace = "TMS340";

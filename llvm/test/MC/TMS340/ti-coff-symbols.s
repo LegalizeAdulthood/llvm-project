@@ -1,7 +1,7 @@
 ; RUN: llvm-mc -triple=tms340 -mattr=+ti-coff -filetype=obj %s -o %t.obj
 ; RUN: %python %S/Inputs/print-ti-coff.py %t.obj | FileCheck %s
 
-; CHECK:      magic=0090 sections=1 timestamp=0 symbols=66 count=8 optional=0 flags=0044
+; CHECK:      magic=0090 sections=1 timestamp=0 symbols=66 count=8 optional=0 flags=0110
 ; CHECK:      symbol 0 .file value=0 section=-2 type=0 storage=103 aux=1
 ; CHECK-NEXT:   aux 6c61796f75742e7300000000000000000000
 ; CHECK-NEXT: symbol 2 .text value=0 section=1 type=0 storage=3 aux=1

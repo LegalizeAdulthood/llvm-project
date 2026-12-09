@@ -138,10 +138,12 @@ public:
 
 class TMS340AsmBackend : public MCAsmBackend {
   const bool UseTICOFF;
+  const bool IsTMS34020;
 
 public:
-  explicit TMS340AsmBackend(bool UseTICOFF)
-      : MCAsmBackend(llvm::endianness::little), UseTICOFF(UseTICOFF) {}
+  TMS340AsmBackend(bool UseTICOFF, bool IsTMS34020)
+      : MCAsmBackend(llvm::endianness::little), UseTICOFF(UseTICOFF),
+        IsTMS34020(IsTMS34020) {}
 
   std::unique_ptr<MCObjectWriter>
   createObjectWriter(raw_pwrite_stream &OS) const override;
@@ -377,7 +379,7 @@ bool TMS340ELFObjectWriter::needsRelocateWithSymbol(const MCValue &,
 std::unique_ptr<MCObjectWriter>
 TMS340AsmBackend::createObjectWriter(raw_pwrite_stream &OS) const {
   if (UseTICOFF)
-    return createTMS340COFFObjectWriter(OS);
+    return createTMS340COFFObjectWriter(OS, IsTMS34020);
   return MCAsmBackend::createObjectWriter(OS);
 }
 
@@ -631,7 +633,8 @@ static MCAsmBackend *createTMS340AsmBackend(const Target &,
                                             const MCTargetOptions &) {
   if (!STI.getTargetTriple().isOSBinFormatELF())
     return nullptr;
-  return new TMS340AsmBackend(STI.hasFeature(TMS340::FeatureTICOFF));
+  return new TMS340AsmBackend(STI.hasFeature(TMS340::FeatureTICOFF),
+                              STI.hasFeature(TMS340::FeatureTMS34020));
 }
 
 extern "C" LLVM_EXTERNAL_VISIBILITY void LLVMInitializeTMS340TargetMC() {

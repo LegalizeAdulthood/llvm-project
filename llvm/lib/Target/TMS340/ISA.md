@@ -1923,6 +1923,38 @@ cover the TMS34020 operand added to the existing mnemonic.
 | VBLT B, L and VFILL L | VBLTBL, VFILLL | [Fixture][vram-block] |
 | VLCOL | VLCOL | [Fixture][vram-block] |
 
+## TI COFF object files
+
+`llvm-mc -triple=tms340 -filetype=obj` emits little-endian TI COFF
+relocatable objects. Use `-mcpu=tms34010` or `-mcpu=tms34020` to set
+the CPU flags. `-mattr=-ti-coff` selects the earlier ELF object writer.
+
+The writer uses Appendix A of TI SPVU004 for the headers, sections,
+symbols, and relocations. Sections and symbol values use native bit
+addresses. File pointers use bytes. PC-relative relocations patch
+signed displacements in 16-bit words. Ordinary assembly objects
+leave the optional header and line-number tables empty.
+[TI manuals][guides]
+
+[TI GSPA and GSPLNK 5.01][ti-reference-tools] provide reference objects
+and mixed-object links for both CPUs. The file magic is `0x0090`.
+GSPA `-v10` uses file flags `0x0110` and `-v20` uses `0x0120`. Both
+use code-section flags `0x0420`. GSPLNK 5.01 uses the file flags to
+interpret relocation addends. The writer records used sections and uses
+zero pointers for absent relocation and line-number tables.
+The GSPA reference objects include the three standard sections.
+
+The [interoperability fixture][ti-coff-interop] checks the object
+payloads and relocations from a caller that references `EXT` and
+`DAT`. The mixed link puts `.text` at bit address `0x1000` and `.data`
+at `0x2000`. A second object defines `EXT` on a `RETS` and `DAT`
+on one long word. GSPLNK produces the same placed bytes with the
+LLVM caller or callee as with two TI objects.
+
+[ti-reference-tools]:
+  https://bitsavers.org/components/ti/TMS340xx/TMS340_Tools_199011/
+[ti-coff-interop]: ../../../test/MC/TMS340/ti-coff-interop.s
+
 [guides]: https://bitsavers.org/components/ti/TMS340xx/
 [td]: TMS340.td
 [round-trip]: ../../../test/MC/TMS340/movk.s

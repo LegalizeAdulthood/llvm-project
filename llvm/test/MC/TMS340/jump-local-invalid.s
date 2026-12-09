@@ -1,5 +1,5 @@
-; RUN: not llvm-mc -triple=tms340 -mcpu=tms34010 -filetype=obj %s -o %t 2>&1 | FileCheck %s
-; RUN: not llvm-mc -triple=tms340 -mcpu=tms34020 -filetype=obj %s -o %t 2>&1 | FileCheck %s
+; RUN: not llvm-mc -triple=tms340 -mcpu=tms34010 -mattr=-ti-coff -filetype=obj %s -o %t 2>&1 | FileCheck %s
+; RUN: not llvm-mc -triple=tms340 -mcpu=tms34020 -mattr=-ti-coff -filetype=obj %s -o %t 2>&1 | FileCheck %s
 
 here:
         JRUC external

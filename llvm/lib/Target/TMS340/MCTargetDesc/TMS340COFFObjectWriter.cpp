@@ -25,9 +25,10 @@ using namespace llvm;
 
 namespace {
 constexpr uint16_t FileMagic = 0x0090;
-constexpr uint16_t NoLineNumbers = 0x0004;
-constexpr uint16_t LittleEndianWords = 0x0040;
-constexpr uint16_t TextSection = 0x0020;
+// File and code-section flags emitted by TI GSPA 5.01.
+constexpr uint16_t FileFlags34010 = 0x0110;
+constexpr uint16_t FileFlags34020 = 0x0120;
+constexpr uint16_t TextSection = 0x0420;
 constexpr uint16_t DataSection = 0x0040;
 constexpr uint16_t BSSSection = 0x0080;
 constexpr uint32_t FileHeaderSize = 20;
@@ -71,6 +72,7 @@ class TMS340COFFObjectWriter final : public MCObjectWriter {
 
   raw_pwrite_stream &OS;
   support::endian::Writer W;
+  const uint16_t FileFlags;
   DenseMap<const MCSection *, SmallVector<Relocation, 4>> Relocations;
 
   bool collectSymbols(ArrayRef<Section> Sections,
@@ -85,8 +87,9 @@ class TMS340COFFObjectWriter final : public MCObjectWriter {
                     StringRef Strings);
 
 public:
-  explicit TMS340COFFObjectWriter(raw_pwrite_stream &OS)
-      : OS(OS), W(OS, llvm::endianness::little) {}
+  TMS340COFFObjectWriter(raw_pwrite_stream &OS, bool IsTMS34020)
+      : OS(OS), W(OS, llvm::endianness::little),
+        FileFlags(IsTMS34020 ? FileFlags34020 : FileFlags34010) {}
 
   void recordRelocation(const MCFragment &F, const MCFixup &Fixup,
                         MCValue Target, uint64_t &FixedValue) override;
@@ -247,7 +250,7 @@ uint64_t TMS340COFFObjectWriter::writeObject() {
   W.write<uint32_t>(NumSymbols ? Offset : 0);
   W.write<uint32_t>(NumSymbols);
   W.write<uint16_t>(0); // Relocatable objects omit the optional header.
-  W.write<uint16_t>(NoLineNumbers | LittleEndianWords);
+  W.write<uint16_t>(FileFlags);
 
   for (const Section &Sec : Sections)
     writeSectionHeader(Sec);
@@ -445,6 +448,6 @@ void TMS340COFFObjectWriter::writeSectionHeader(const Section &Sec) {
 }
 
 std::unique_ptr<MCObjectWriter>
-llvm::createTMS340COFFObjectWriter(raw_pwrite_stream &OS) {
-  return std::make_unique<TMS340COFFObjectWriter>(OS);
+llvm::createTMS340COFFObjectWriter(raw_pwrite_stream &OS, bool IsTMS34020) {
+  return std::make_unique<TMS340COFFObjectWriter>(OS, IsTMS34020);
 }
