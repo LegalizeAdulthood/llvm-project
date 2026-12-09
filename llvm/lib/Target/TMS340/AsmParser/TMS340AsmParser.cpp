@@ -95,6 +95,7 @@ private:
   bool parseRegisterTransfer(StringRef Name, SMLoc NameLoc, unsigned Opcode,
                              OperandVector &Operands);
   bool parseTrap(StringRef Name, SMLoc NameLoc, OperandVector &Operands);
+  bool parseEmulation(StringRef Name, SMLoc NameLoc, OperandVector &Operands);
   bool parseSubroutineReturn(StringRef Name, SMLoc NameLoc,
                              OperandVector &Operands);
   bool parseControlRegister(StringRef Name, SMLoc NameLoc, unsigned Opcode,
@@ -581,6 +582,30 @@ bool TMS340AsmParser::parseTrap(StringRef Name, SMLoc NameLoc,
   return false;
 }
 
+bool TMS340AsmParser::parseEmulation(StringRef Name, SMLoc NameLoc,
+                                     OperandVector &Operands) {
+  MCAsmParser &Parser = getParser();
+  const bool HasCount = getSTI().hasFeature(TMS340::FeatureTMS34020);
+  SMLoc Start = Parser.getTok().getLoc();
+  int64_t Count;
+  if (HasCount) {
+    if (Parser.parseAbsoluteExpression(Count))
+      return true;
+    if (!isUInt<5>(Count))
+      return Error(Start, "emulation count must be between 0 and 31");
+  }
+  SMLoc End = Parser.getTok().getLoc();
+  if (Parser.parseEOL())
+    return true;
+
+  const unsigned Opcode = HasCount ? TMS340::EMU20 : TMS340::EMU10;
+  Operands.push_back(std::make_unique<TMS340Operand>(Name, NameLoc, Opcode));
+  if (HasCount)
+    Operands.push_back(std::make_unique<TMS340Operand>(
+        MCOperand::createImm(Count), Start, End));
+  return false;
+}
+
 bool TMS340AsmParser::parseSubroutineReturn(StringRef Name, SMLoc NameLoc,
                                             OperandVector &Operands) {
   MCAsmParser &Parser = getParser();
@@ -830,6 +855,8 @@ bool TMS340AsmParser::parseInstruction(ParseInstructionInfo &, StringRef Name,
     return parseSubroutineReturn(Name, NameLoc, Operands);
   if (Name.equals_insensitive("TRAP"))
     return parseTrap(Name, NameLoc, Operands);
+  if (Name.equals_insensitive("EMU"))
+    return parseEmulation(Name, NameLoc, Operands);
   if (Name.equals_insensitive("MMTM"))
     return parseRegisterTransfer(Name, NameLoc, TMS340::MMTM, Operands);
   if (Name.equals_insensitive("MMFM"))
@@ -866,9 +893,10 @@ bool TMS340AsmParser::parseInstruction(ParseInstructionInfo &, StringRef Name,
                                        .CaseLower("SETC", TMS340::SETC)
                                        .CaseLower("RETI", TMS340::RETI)
                                        .CaseLower("RETM", TMS340::RETM)
+                                       .CaseLower("IDLE", TMS340::IDLE)
                                        .Default(0);
   if (NoOperandOpcode) {
-    if (NoOperandOpcode == TMS340::RETM &&
+    if ((NoOperandOpcode == TMS340::RETM || NoOperandOpcode == TMS340::IDLE) &&
         !getSTI().hasFeature(TMS340::FeatureTMS34020))
       return Error(NameLoc, "instruction requires: TMS34020");
     if (getParser().parseEOL())

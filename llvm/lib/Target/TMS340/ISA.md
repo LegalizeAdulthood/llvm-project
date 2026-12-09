@@ -1130,6 +1130,26 @@ the instruction on TMS34010. [TI manuals][guides]
 [interrupt-return]: ../../../test/MC/TMS340/interrupt-return.s
 [monitor-return]: ../../../test/MC/TMS340/monitor-return.s
 
+### Emulation and processor control instructions
+
+TMS34010 encodes operandless `EMU` as `0x0100`. TMS34020 requires
+`EMU count`, with an unsigned count in bits 4-0, so the same word
+prints `EMU 0` on that CPU. TMS34020 also defines operandless
+`IDLE` (`0x0040`), which waits for an enabled interrupt.
+
+| Form | Base word | TMS34010 page | TMS34020 page |
+| --- | --- | --- | --- |
+| [`EMU`][td] | `0x0100` | 12-77 | - |
+| [`EMU count`][td] | `0x0100` | - | 13-110 |
+| [`IDLE`][td] | `0x0040` | - | 13-133 |
+
+[TMS34010 tests][emulation-34010] and
+[TMS34020 tests][emulation-34020] cover round trips and diagnostics.
+[TI manuals][guides]
+
+[emulation-34010]: ../../../test/MC/TMS340/emulation-34010.s
+[emulation-34020]: ../../../test/MC/TMS340/emulation-34020.s
+
 [guides]: https://bitsavers.org/components/ti/TMS340xx/
 [td]: TMS340.td
 [round-trip]: ../../../test/MC/TMS340/movk.s

@@ -20,6 +20,10 @@ def FeatureTMS34020
 def HasTMS34020 : Predicate<"Subtarget->hasTMS34020()">,
                   AssemblerPredicate<(all_of FeatureTMS34020), "TMS34020">;
 
+def NoTMS34020 : Predicate<"!Subtarget->hasTMS34020()">,
+                 AssemblerPredicate<(all_of (not FeatureTMS34020)),
+                                    "TMS34010">;
+
 def : Processor<"tms34010", NoItineraries, []>;
 def : Processor<"tms34020", NoItineraries, [FeatureTMS34020]>;
 
@@ -387,6 +391,30 @@ def CLRC : FixedSystemInst<0x0320, "CLRC">;
 def DINT : FixedSystemInst<0x0360, "DINT">;
 def EINT : FixedSystemInst<0x0d60, "EINT">;
 def SETC : FixedSystemInst<0x0de0, "SETC">;
+
+def EMU10 : FixedSystemInst<0x0100, "EMU"> {
+  let Predicates = [NoTMS34020];
+}
+
+def EMU20 : Instruction {
+  bits<16> Inst;
+  bits<5> count;
+  let Namespace = "TMS340";
+  let Size = 2;
+  let OutOperandList = (outs);
+  let InOperandList = (ins i32imm:$count);
+  let AsmString = "EMU\t$count";
+  let Predicates = [HasTMS34020];
+  let mayLoad = 0;
+  let mayStore = 0;
+  let hasSideEffects = 1;
+  let Inst{15-5} = 0x008;
+  let Inst{4-0} = count;
+}
+
+def IDLE : FixedSystemInst<0x0040, "IDLE"> {
+  let Predicates = [HasTMS34020];
+}
 
 class InterruptReturn<bits<16> Word, string Mnemonic>
     : FixedSystemInst<Word, Mnemonic> {
