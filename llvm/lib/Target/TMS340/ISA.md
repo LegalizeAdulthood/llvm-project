@@ -876,6 +876,25 @@ and the numeric and symbolic target forms on both CPUs.
 
 [jump-relaxation]: ../../../test/MC/TMS340/jump-relaxation.s
 
+## Subroutines and the stack
+
+### `CALL Rs`
+
+The register-indirect call uses the word `00001001001 R SSSS`.
+Both register files are available. It pushes the return PC, decrements
+SP by 32 bits, and jumps to the word-aligned address in the source
+register. Calling through SP uses its original value. LLVM record
+[`CALL`][td] has implicit SP use and definition.
+
+See the Call Subroutine - Indirect entry in both processor manuals,
+including TMS34010 p. 12-48. [TI manuals][guides]
+
+[Round trips][call-register] and [diagnostics][call-register-invalid]
+cover both CPUs.
+
+[call-register]: ../../../test/MC/TMS340/call-register.s
+[call-register-invalid]: ../../../test/MC/TMS340/call-register-invalid.s
+
 [guides]: https://bitsavers.org/components/ti/TMS340xx/
 [td]: TMS340.td
 [round-trip]: ../../../test/MC/TMS340/movk.s

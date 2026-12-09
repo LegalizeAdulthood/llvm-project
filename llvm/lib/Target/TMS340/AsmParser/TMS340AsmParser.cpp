@@ -85,8 +85,8 @@ private:
                          OperandVector &Operands);
   bool parseAbsoluteJump(StringRef Name, SMLoc NameLoc,
                          OperandVector &Operands);
-  bool parseJumpRegister(StringRef Name, SMLoc NameLoc,
-                         OperandVector &Operands);
+  bool parseControlRegister(StringRef Name, SMLoc NameLoc, unsigned Opcode,
+                            OperandVector &Operands);
   bool parseSetField(StringRef Name, SMLoc NameLoc, OperandVector &Operands);
   bool parseFieldRegister(StringRef Name, SMLoc NameLoc, unsigned Opcode,
                           OperandVector &Operands);
@@ -441,14 +441,14 @@ bool TMS340AsmParser::parseAbsoluteJump(StringRef Name, SMLoc NameLoc,
   return false;
 }
 
-bool TMS340AsmParser::parseJumpRegister(StringRef Name, SMLoc NameLoc,
-                                        OperandVector &Operands) {
+bool TMS340AsmParser::parseControlRegister(StringRef Name, SMLoc NameLoc,
+                                           unsigned Opcode,
+                                           OperandVector &Operands) {
   MCRegister Reg;
   SMLoc Start, End;
   if (parseRegister(Reg, Start, End) || getParser().parseEOL())
     return true;
-  Operands.push_back(
-      std::make_unique<TMS340Operand>(Name, NameLoc, TMS340::JUMP));
+  Operands.push_back(std::make_unique<TMS340Operand>(Name, NameLoc, Opcode));
   Operands.push_back(
       std::make_unique<TMS340Operand>(MCOperand::createReg(Reg), Start, End));
   return false;
@@ -657,7 +657,9 @@ bool TMS340AsmParser::parseInstruction(ParseInstructionInfo &, StringRef Name,
   if (Name.equals_insensitive("MOVB") || Name.equals_insensitive("MOVE"))
     return parseMove(Name, NameLoc, Operands);
   if (Name.equals_insensitive("JUMP"))
-    return parseJumpRegister(Name, NameLoc, Operands);
+    return parseControlRegister(Name, NameLoc, TMS340::JUMP, Operands);
+  if (Name.equals_insensitive("CALL"))
+    return parseControlRegister(Name, NameLoc, TMS340::CALL, Operands);
   if (Name.starts_with_insensitive("JA"))
     return parseAbsoluteJump(Name, NameLoc, Operands);
   if (Name.starts_with_insensitive("JR"))

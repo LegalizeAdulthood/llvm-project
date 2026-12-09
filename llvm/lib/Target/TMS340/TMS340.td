@@ -250,6 +250,27 @@ def JUMP : Instruction {
   let Inst{4-0} = src;
 }
 
+class SubroutineCall<int Bytes, dag Ins, string Assembly> : Instruction {
+  let Namespace = "TMS340";
+  let Size = Bytes;
+  let OutOperandList = (outs);
+  let InOperandList = Ins;
+  let AsmString = Assembly;
+  let Uses = [SP];
+  let Defs = [SP];
+  let isCall = 1;
+  let mayLoad = 0;
+  let mayStore = 1;
+  let hasSideEffects = 1;
+}
+
+def CALL : SubroutineCall<2, (ins GR32:$src), "CALL\t$src"> {
+  bits<16> Inst;
+  bits<5> src;
+  let Inst{15-5} = 0x049;
+  let Inst{4-0} = src;
+}
+
 def SETF : Instruction {
   bits<16> Inst;
   bits<5> fieldSize;
