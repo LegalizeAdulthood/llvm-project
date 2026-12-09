@@ -465,6 +465,20 @@ def CLIP : FixedSystemInst<0x08f2, "CLIP"> {
   let Defs = [B2, B7];
 }
 
+let Predicates = [HasTMS34020] in {
+  def SETCDP : FixedSystemInst<0x0273, "SETCDP"> {
+    let Uses = [B3];
+  }
+
+  def SETCSP : FixedSystemInst<0x0251, "SETCSP"> {
+    let Uses = [B1];
+  }
+
+  def SETCMP : FixedSystemInst<0x02fb, "SETCMP"> {
+    let Uses = [B11];
+  }
+}
+
 class InterruptReturn<bits<16> Word, string Mnemonic>
     : FixedSystemInst<Word, Mnemonic> {
   let Uses = [SP];

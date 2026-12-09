@@ -1319,6 +1319,24 @@ cover both forms. [TI manuals][guides]
 [coordinate-convert-source-mask-invalid]:
   ../../../test/MC/TMS340/coordinate-convert-source-mask-invalid.s
 
+### Pitch conversion setup
+
+These TMS34020 instructions take no operands. Each reads an
+implicit B-file pitch register and writes the corresponding I/O
+conversion factor. TI specifies an `MWAIT` before using the
+updated factor.
+
+| Form | Word | Pitch input | Conversion factor | TMS34020 page |
+| --- | --- | --- | --- | --- |
+| [`SETCDP`][td] | `0x0273` | B3 (DPTCH) | CONVDP | 13-227 |
+| [`SETCSP`][td] | `0x0251` | B1 (SPTCH) | CONVSP | 13-229 |
+| [`SETCMP`][td] | `0x02fb` | B11 (MPTCH) | CONVMP | 13-228 |
+
+[Round trips and diagnostics][coordinate-pitch] cover all three
+forms and CPU gating. [TI manuals][guides]
+
+[coordinate-pitch]: ../../../test/MC/TMS340/coordinate-pitch.s
+
 [guides]: https://bitsavers.org/components/ti/TMS340xx/
 [td]: TMS340.td
 [round-trip]: ../../../test/MC/TMS340/movk.s
