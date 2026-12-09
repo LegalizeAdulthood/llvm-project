@@ -1,0 +1,9 @@
+# REQUIRES: tms340-registered-target, tms340-gspsim
+# RUN: %clang --target=tms340-unknown-none -mcpu=tms34010 -ffreestanding -O0 -S %S/global.c -o %t.init0.s
+# RUN: %python %S/Inputs/run-answer.py tms34010 llvm-mc %t.init0.s 42
+# RUN: %clang --target=tms340-unknown-none -mcpu=tms34010 -ffreestanding -O2 -S %S/global.c -o %t.init2.s
+# RUN: %python %S/Inputs/run-answer.py tms34010 llvm-mc %t.init2.s 42
+# RUN: %clang --target=tms340-unknown-none -mcpu=tms34010 -ffreestanding -O0 -DZERO_INITIALIZED -S %S/global.c -o %t.zero0.s
+# RUN: %python %S/Inputs/run-answer.py tms34010 llvm-mc %t.zero0.s 1
+# RUN: %clang --target=tms340-unknown-none -mcpu=tms34010 -ffreestanding -O2 -DZERO_INITIALIZED -S %S/global.c -o %t.zero2.s
+# RUN: %python %S/Inputs/run-answer.py tms34010 llvm-mc %t.zero2.s 1

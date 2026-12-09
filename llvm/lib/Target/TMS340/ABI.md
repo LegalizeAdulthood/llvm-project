@@ -150,6 +150,12 @@ clarifies the shared family field-state convention.
   describe data to copy to RAM, with a size in words and a
   destination bit address. The project startup must also implement
   C zero initialization. See SPVU005A sections 5.1.4 and 5.8.
+  For a writable 32-bit integer, both modes of GSPCL 5.01 reserve
+  `.bss symbol,32,32`. A nonzero initializer adds a `.cinit` record
+  containing the 16-bit count 2, a 32-bit destination bit address,
+  and the 32-bit value. The scalar load and store use field 1.
+  The C test startup clears the global, then processes the ROM-model
+  table supplied by TI GSPLNK `-c`.
 - Ordinary library routines use the public call convention. TI
   floating expression helpers use their own stack protocol. They
   consume operands and leave results on the program stack, with

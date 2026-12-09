@@ -9,14 +9,22 @@
 
 #include "MCTargetDesc/TMS340MCTargetDesc.h"
 #include "TargetInfo/TMS340TargetInfo.h"
+#include "llvm/BinaryFormat/ELF.h"
 #include "llvm/CodeGen/AsmPrinter.h"
 #include "llvm/CodeGen/MachineInstr.h"
+#include "llvm/IR/Constants.h"
+#include "llvm/IR/GlobalVariable.h"
 #include "llvm/InitializePasses.h"
+#include "llvm/MC/MCContext.h"
+#include "llvm/MC/MCExpr.h"
 #include "llvm/MC/MCInst.h"
+#include "llvm/MC/MCSectionELF.h"
 #include "llvm/MC/MCStreamer.h"
 #include "llvm/MC/MCSubtargetInfo.h"
+#include "llvm/MC/MCSymbol.h"
 #include "llvm/MC/TargetRegistry.h"
 #include "llvm/Support/ErrorHandling.h"
+#include "llvm/Target/TargetLoweringObjectFile.h"
 
 using namespace llvm;
 
@@ -33,6 +41,7 @@ public:
 
   StringRef getPassName() const override { return "TMS340 Assembly Printer"; }
   void emitInstruction(const MachineInstr *MI) override;
+  void emitGlobalVariable(const GlobalVariable *GV) override;
 };
 
 } // namespace
@@ -47,10 +56,51 @@ void TMS340AsmPrinter::emitInstruction(const MachineInstr *MI) {
       Inst.addOperand(MCOperand::createReg(MO.getReg()));
     else if (MO.isImm())
       Inst.addOperand(MCOperand::createImm(MO.getImm()));
+    else if (MO.isGlobal() && !MO.getOffset())
+      Inst.addOperand(MCOperand::createExpr(
+          MCSymbolRefExpr::create(getSymbol(MO.getGlobal()), OutContext)));
     else
       reportFatalUsageError("unsupported TMS340 machine operand");
   }
   EmitToStreamer(*OutStreamer, Inst);
+}
+
+void TMS340AsmPrinter::emitGlobalVariable(const GlobalVariable *GV) {
+  if (!GV->hasInitializer() || emitSpecialLLVMGlobal(GV))
+    return;
+
+  const auto *Init = dyn_cast<ConstantInt>(GV->getInitializer());
+  if (!Init || !GV->getValueType()->isIntegerTy(32) || GV->isConstant() ||
+      GV->hasSection() || GV->getAddressSpace() || GV->isThreadLocal() ||
+      (!GV->hasExternalLinkage() && !GV->hasLocalLinkage()) ||
+      getGVAlignment(GV, GV->getDataLayout()) != Align(4))
+    reportFatalUsageError("TMS340 code generation requires writable, "
+                          "32-bit aligned integer globals");
+
+  MCSymbol *Symbol = getSymbol(GV);
+  emitLinkage(GV, Symbol);
+  if (OutStreamer->hasRawTextSupport()) {
+    OutStreamer->emitRawText(Twine("\t.bss\t") + Symbol->getName() +
+                             ", 32, 32");
+  } else {
+    OutStreamer->pushSection();
+    OutStreamer->switchSection(getObjFileLowering().getBSSSection());
+    OutStreamer->emitValueToAlignment(Align(4));
+    OutStreamer->emitLabel(Symbol);
+    OutStreamer->emitZeros(4);
+    OutStreamer->popSection();
+  }
+
+  if (Init->isZero())
+    return;
+
+  // TI's ROM-model record contains a size in 16-bit words followed by
+  // a 32-bit destination bit address and the initial value.
+  OutStreamer->switchSection(OutContext.getELFSection(
+      ".cinit", ELF::SHT_PROGBITS, ELF::SHF_ALLOC | ELF::SHF_WRITE));
+  OutStreamer->emitInt16(2);
+  OutStreamer->emitValue(MCSymbolRefExpr::create(Symbol, OutContext), 4);
+  OutStreamer->emitInt32(Init->getZExtValue());
 }
 
 char TMS340AsmPrinter::ID = 0;

@@ -256,6 +256,8 @@ uint64_t TMS340COFFObjectWriter::writeObject() {
     uint16_t Flags = IsBSS          ? BSSSection
                      : Sec.isText() ? TextSection
                                     : DataSection;
+    if (IsBSS && Sec.getAlign() == Align(4))
+      Flags |= 0x0500; // TI COFF alignment for a 32-bit BSS boundary.
     if (CacheAlignedSections.contains(&Sec)) {
       // 0x0800 requests blocking; 0x0100/0x0200 encodes the CPU cache size.
       const bool IsTMS34020 = FileFlags == FileFlags34020;

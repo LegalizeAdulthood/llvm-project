@@ -196,6 +196,7 @@ TMS340MCAsmInfo::TMS340MCAsmInfo(const Triple &, const MCTargetOptions &Options)
   MaxInstLength = 10;
   CommentString = ";";
   GlobalDirective = "\t.global\t";
+  Data16bitsDirective = "\t.word\t";
   PrintSwitchToSectionFn = [](const MCAsmInfo &, const MCSection &Section,
                               uint32_t, const Triple &, raw_ostream &OS) {
     StringRef Name = Section.getName();

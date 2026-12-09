@@ -106,6 +106,8 @@ def CMPK : CompactImmInst<0b001101, "CMPK", (outs),
 }
 
 def ADDK : CompactArithInst<0b000100, "ADDK">;
+def AddKImm : ImmLeaf<i32, [{ return Imm >= 1 && Imm <= 32; }]>;
+def : Pat<(add i32:$src, AddKImm:$imm), (ADDK $src, (i32 imm:$imm))>;
 def SUBK : CompactArithInst<0b000101, "SUBK">;
 
 def ComplementedBitIndex : Operand<i32> {
@@ -1378,6 +1380,11 @@ def MOVEar : FieldMoveAbsolute<0x02d, (outs GR32:$dst),
   let AsmString = "MOVE\t@$imm, $dst, $selector";
   let mayLoad = 1;
 }
+
+// The TI C ABI keeps field 1 at 32 bits at ordinary call boundaries.
+def AbsoluteGlobal : ComplexPattern<i32, 1, "selectAbsoluteGlobal", [globaladdr]>;
+def : Pat<(i32 (load AbsoluteGlobal:$addr)), (MOVEar $addr, 1)>;
+def : Pat<(store i32:$src, AbsoluteGlobal:$addr), (MOVEra $addr, $src, 1)>;
 
 def MOVEamp : FieldMoveAbsolute<0x6a0, (outs GR32:$dst),
     (ins GR32:$oldDst, BitAddress:$imm, i32imm:$selector)> {

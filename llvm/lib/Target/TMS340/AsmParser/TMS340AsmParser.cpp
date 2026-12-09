@@ -210,7 +210,7 @@ private:
   MCSectionELF *getTISection(StringRef Name, unsigned Type, SMLoc Loc);
   ParseStatus parseLabeledDirective(StringRef Label, SMLoc Loc) override;
   bool reserveStorage(MCSection &Section, StringRef Name, SMLoc Loc,
-                      uint64_t Bits, bool AlignWord);
+                      uint64_t Bits, Align Alignment);
   ParseStatus parseDirective(AsmToken DirectiveID) override;
   bool parseImmediateWidth(StringRef Name, SMLoc ImmLoc, int64_t &Imm,
                            unsigned LongOpcode, unsigned &Opcode,
@@ -1873,15 +1873,16 @@ bool TMS340AsmParser::parseBitReservation(bool LabelAtEnd, StringRef Label,
 }
 
 bool TMS340AsmParser::reserveStorage(MCSection &Section, StringRef Name,
-                                     SMLoc Loc, uint64_t Bits, bool AlignWord) {
+                                     SMLoc Loc, uint64_t Bits,
+                                     Align Alignment) {
   MCStreamer &Out = getParser().getStreamer();
   MCSymbol *Sym = getNewTILabel(Name, Loc);
   if (!Sym)
     return true;
   Out.pushSection();
   Out.switchSection(&Section);
-  if (AlignWord)
-    Out.emitValueToAlignment(Align(2));
+  if (Alignment > Align(1))
+    Out.emitValueToAlignment(Alignment);
   Out.emitLabel(Sym, Loc);
   onLabelParsed(Sym);
   if (Out.getAssemblerPtr())
@@ -1926,7 +1927,10 @@ bool TMS340AsmParser::parseStorageSize(StringRef Name, SMLoc Loc,
                       "\", " + Twine(Bits) + ", " + Twine(WordAlignment));
     return false;
   }
-  return reserveStorage(Section, Name, Loc, Bits, WordAlignment != 0);
+  // TI GSPCL 5.01 requests 32-bit alignment for C integers. Keep the
+  // legacy word-alignment flag for existing assembly sources.
+  Align Alignment(WordAlignment == 32 ? 4 : WordAlignment ? 2 : 1);
+  return reserveStorage(Section, Name, Loc, Bits, Alignment);
 }
 
 MCSectionELF *TMS340AsmParser::getTISection(StringRef Name, unsigned Type,

@@ -22,6 +22,7 @@
 #include "llvm/CodeGen/TargetPassConfig.h"
 #include "llvm/CodeGen/TargetSubtargetInfo.h"
 #include "llvm/IR/Function.h"
+#include "llvm/IR/GlobalVariable.h"
 #include "llvm/InitializePasses.h"
 #include "llvm/MC/TargetRegistry.h"
 #include "llvm/Support/ErrorHandling.h"
@@ -151,6 +152,7 @@ public:
   void Select(SDNode *Node) override;
 
 private:
+  bool selectAbsoluteGlobal(SDValue Address, SDValue &Symbol);
 #include "TMS340GenDAGISel.inc"
 };
 
@@ -323,6 +325,19 @@ TargetPassConfig *TMS340TargetMachine::createPassConfig(PassManagerBase &PM) {
 bool TMS340PassConfig::addInstSelector() {
   addPass(new TMS340ISelLegacy(getTM<TMS340TargetMachine>(), getOptLevel()));
   return false;
+}
+
+bool TMS340ISel::selectAbsoluteGlobal(SDValue Address, SDValue &Symbol) {
+  const auto *Global = dyn_cast<GlobalAddressSDNode>(Address);
+  if (!Global || Global->getOffset() || Global->getAddressSpace() ||
+      !isa<GlobalVariable>(Global->getGlobal()))
+    return false;
+
+  // This address is the symbol's native bit address. No LLVM byte addend
+  // is carried to the relocation.
+  Symbol = CurDAG->getTargetGlobalAddress(Global->getGlobal(), SDLoc(Address),
+                                          MVT::i32);
+  return true;
 }
 
 void TMS340ISel::Select(SDNode *Node) {
