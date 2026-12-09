@@ -33,16 +33,29 @@ constexpr uint16_t BSSSection = 0x0080;
 constexpr uint32_t FileHeaderSize = 20;
 constexpr uint32_t SectionHeaderSize = 40;
 constexpr uint32_t SymbolSize = 18;
+constexpr uint32_t RelocationSize = 10;
+constexpr uint16_t RelWord = 0x0010;
+constexpr uint16_t RelLong = 0x0011;
+constexpr uint16_t InternalRelocation = 0xffff;
 constexpr uint8_t ExternalSymbol = 2;
 constexpr uint8_t StaticSymbol = 3;
 constexpr uint8_t FileSymbol = 103;
 
 class TMS340COFFObjectWriter final : public MCObjectWriter {
+  struct Relocation {
+    const MCSymbol *Target;
+    SMLoc Loc;
+    uint32_t Address;
+    uint16_t Type;
+    uint16_t SymbolIndex;
+  };
+
   struct Section {
     const MCSection *MC;
     uint32_t Size;
     uint32_t FileOffset;
     uint16_t Flags;
+    uint32_t RelocationOffset = 0;
   };
 
   struct Symbol {
@@ -51,15 +64,20 @@ class TMS340COFFObjectWriter final : public MCObjectWriter {
     uint32_t Value;
     int16_t SectionNumber;
     uint8_t Storage;
+    const MCSymbol *MC = nullptr;
   };
 
   raw_pwrite_stream &OS;
   support::endian::Writer W;
+  DenseMap<const MCSection *, SmallVector<Relocation, 4>> Relocations;
 
   bool collectSymbols(ArrayRef<Section> Sections,
                       SmallVectorImpl<Symbol> &Symbols,
                       SmallString<128> &Strings) const;
+  bool bindRelocations(MutableArrayRef<Section> Sections,
+                       ArrayRef<Symbol> Symbols, uint64_t &Offset);
   void writeSectionHeader(const Section &Sec);
+  void writeRelocations(ArrayRef<Section> Sections);
   void writeSymbol(const Symbol &Sym, bool HasAux);
   void writeSymbols(ArrayRef<Section> Sections, ArrayRef<Symbol> Symbols,
                     StringRef Strings);
@@ -70,14 +88,60 @@ public:
 
   void recordRelocation(const MCFragment &F, const MCFixup &Fixup,
                         MCValue Target, uint64_t &FixedValue) override;
+  void reset() override;
   uint64_t writeObject() override;
 };
 } // namespace
 
-void TMS340COFFObjectWriter::recordRelocation(const MCFragment &,
-                                            const MCFixup &Fixup, MCValue,
-                                            uint64_t &) {
-  Asm->reportError(Fixup.getLoc(), "TI COFF relocation is unsupported");
+void TMS340COFFObjectWriter::recordRelocation(const MCFragment &F,
+                                              const MCFixup &Fixup,
+                                              MCValue Target,
+                                              uint64_t &FixedValue) {
+  const MCFixupKind Kind = Fixup.getKind();
+  uint16_t Type;
+  switch (Kind) {
+  case FK_Data_2:
+    Type = RelWord;
+    break;
+  case FK_Data_4:
+  case TMS340::fixup_tms340_bitaddr32:
+    Type = RelLong;
+    break;
+  default:
+    Asm->reportError(Fixup.getLoc(), "TI COFF relocation is unsupported");
+    return;
+  }
+  const MCSymbol *Symbol = Target.getAddSym();
+  const MCSection *Section = F.getParent();
+  if (!Symbol || Target.getSubSym() || Target.getSpecifier()) {
+    Asm->reportError(Fixup.getLoc(),
+                     "TI COFF relocation requires one symbol and an addend");
+    return;
+  }
+  const uint64_t Offset = Asm->getFragmentOffset(F) + Fixup.getOffset();
+  if (Offset > UINT32_MAX / 8) {
+    Asm->reportError(Fixup.getLoc(),
+                     "TI COFF relocation address exceeds 32 bits");
+    return;
+  }
+
+  FixedValue = Target.getConstant();
+  if (Symbol->isInSection())
+    FixedValue += Asm->getSymbolOffset(*Symbol) * 8;
+  const unsigned Width = Type == RelWord ? 16 : 32;
+  if (!isUIntN(Width, FixedValue) &&
+      !isIntN(Width, static_cast<int64_t>(FixedValue))) {
+    Asm->reportError(Fixup.getLoc(),
+                     "TI COFF relocation addend is out of range");
+    return;
+  }
+  Relocations[Section].push_back(
+      {Symbol, Fixup.getLoc(), static_cast<uint32_t>(Offset * 8), Type, 0});
+}
+
+void TMS340COFFObjectWriter::reset() {
+  Relocations.clear();
+  MCObjectWriter::reset();
 }
 
 uint64_t TMS340COFFObjectWriter::writeObject() {
@@ -135,7 +199,8 @@ uint64_t TMS340COFFObjectWriter::writeObject() {
   }
   SmallVector<Symbol, 16> Symbols;
   SmallString<128> Strings;
-  if (!collectSymbols(Sections, Symbols, Strings))
+  if (!collectSymbols(Sections, Symbols, Strings) ||
+      !bindRelocations(Sections, Symbols, Offset))
     return 0;
 
   const uint64_t NumSymbols =
@@ -165,6 +230,7 @@ uint64_t TMS340COFFObjectWriter::writeObject() {
     Asm->writeSectionData(OS, Sec.MC);
     OS.write_zeros(Sec.Size - Asm->getSectionFileSize(*Sec.MC));
   }
+  writeRelocations(Sections);
   writeSymbols(Sections, Symbols, Strings);
   return OS.tell() - Start;
 }
@@ -223,8 +289,8 @@ bool TMS340COFFObjectWriter::collectSymbols(ArrayRef<Section> Sections,
     uint8_t Storage = Binding == ELF::STB_GLOBAL || Sym.isUndefined()
                           ? ExternalSymbol
                           : StaticSymbol;
-    Symbols.push_back(
-        {Name, StringOffset, static_cast<uint32_t>(Value), Number, Storage});
+    Symbols.push_back({Name, StringOffset, static_cast<uint32_t>(Value), Number,
+                       Storage, &Sym});
   }
   std::stable_partition(Symbols.begin(), Symbols.end(), [](const Symbol &Sym) {
     return Sym.Storage == StaticSymbol;
@@ -263,13 +329,76 @@ void TMS340COFFObjectWriter::writeSymbols(ArrayRef<Section> Sections,
                  StaticSymbol},
                 true);
     W.write<uint32_t>(Sec.Size * 8);
-    OS.write_zeros(SymbolSize - 4);
+    W.write<uint16_t>(Relocations[Sec.MC].size());
+    OS.write_zeros(SymbolSize - 6);
   }
   for (const Symbol &Sym : Symbols)
     writeSymbol(Sym, false);
   if (!Strings.empty()) {
     W.write<uint32_t>(4 + Strings.size());
     OS << Strings;
+  }
+}
+
+bool TMS340COFFObjectWriter::bindRelocations(MutableArrayRef<Section> Sections,
+                                             ArrayRef<Symbol> Symbols,
+                                             uint64_t &Offset) {
+  if (Relocations.empty())
+    return true;
+  DenseMap<const MCSection *, uint32_t> SectionIndices;
+  uint32_t Next = 2 * FileNames.size();
+  for (const Section &Sec : Sections) {
+    SectionIndices[Sec.MC] = Next;
+    Next += 2;
+  }
+  DenseMap<const MCSymbol *, uint32_t> SymbolIndices;
+  for (const Symbol &Sym : Symbols)
+    SymbolIndices[Sym.MC] = Next++;
+
+  for (Section &Sec : Sections) {
+    auto &Entries = Relocations[Sec.MC];
+    if (Entries.empty())
+      continue;
+    if (Entries.size() > UINT16_MAX ||
+        Offset + RelocationSize * Entries.size() > UINT32_MAX) {
+      Asm->reportError(SMLoc(),
+                       "TI COFF relocation table exceeds its size limit");
+      return false;
+    }
+    Sec.RelocationOffset = Offset;
+    Offset += RelocationSize * Entries.size();
+    for (Relocation &R : Entries) {
+      const auto &Sym = static_cast<const MCSymbolELF &>(*R.Target);
+      uint32_t Index = UINT32_MAX;
+      if (Sym.isInSection() && Sym.getBinding() == ELF::STB_LOCAL) {
+        if (&Sym.getSection() == Sec.MC) {
+          R.SymbolIndex = InternalRelocation;
+          continue;
+        }
+        Index = SectionIndices.lookup(&Sym.getSection());
+      } else if (auto Entry = SymbolIndices.find(&Sym);
+                 Entry != SymbolIndices.end()) {
+        Index = Entry->second;
+      }
+      if (Index >= InternalRelocation) {
+        Asm->reportError(R.Loc,
+                         "TI COFF relocation symbol index is out of range");
+        return false;
+      }
+      R.SymbolIndex = Index;
+    }
+  }
+  return true;
+}
+
+void TMS340COFFObjectWriter::writeRelocations(ArrayRef<Section> Sections) {
+  for (const Section &Sec : Sections) {
+    for (const Relocation &R : Relocations[Sec.MC]) {
+      W.write<uint32_t>(R.Address);
+      W.write<uint16_t>(R.SymbolIndex);
+      W.write<uint16_t>(0); // Reserved.
+      W.write<uint16_t>(R.Type);
+    }
   }
 }
 
@@ -280,7 +409,10 @@ void TMS340COFFObjectWriter::writeSectionHeader(const Section &Sec) {
   OS.write_zeros(8); // Physical and virtual addresses.
   W.write<uint32_t>(Sec.Size * 8);
   W.write<uint32_t>(Sec.FileOffset);
-  OS.write_zeros(12); // Relocation and line-number pointers and counts.
+  W.write<uint32_t>(Sec.RelocationOffset);
+  W.write<uint32_t>(0); // Line-number table pointer.
+  W.write<uint16_t>(Relocations[Sec.MC].size());
+  W.write<uint16_t>(0); // Line count.
   W.write<uint16_t>(Sec.Flags);
   OS.write_zeros(2); // Reserved byte and memory page.
 }

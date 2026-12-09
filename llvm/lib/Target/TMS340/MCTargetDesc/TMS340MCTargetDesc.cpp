@@ -45,11 +45,11 @@
 using namespace llvm;
 
 namespace {
-constexpr MCFixupKind fixup_tms340_bitaddr32 = FirstTargetFixupKind;
-constexpr MCFixupKind fixup_tms340_rel16 = FirstTargetFixupKind + 1;
-constexpr MCFixupKind fixup_tms340_dsjs = FirstTargetFixupKind + 2;
-constexpr MCFixupKind fixup_tms340_rel8 = FirstTargetFixupKind + 3;
-constexpr MCFixupKind fixup_tms340_rel16_relax = FirstTargetFixupKind + 4;
+using TMS340::fixup_tms340_bitaddr32;
+using TMS340::fixup_tms340_dsjs;
+using TMS340::fixup_tms340_rel16;
+using TMS340::fixup_tms340_rel16_relax;
+using TMS340::fixup_tms340_rel8;
 constexpr unsigned RelaxedRelativeJump = 1;
 constexpr unsigned R_TMS340_BIT32 = 1;
 
@@ -473,6 +473,15 @@ void TMS340AsmBackend::applyFixup(const MCFragment &F, const MCFixup &Fixup,
                                   uint64_t Value, bool IsResolved) {
   if (isRelativeBranchFixup(Fixup.getKind())) {
     applyRelativeBranchFixup(Fixup, Target, Data, Value, IsResolved);
+    return;
+  }
+  if (UseTICOFF &&
+      (Fixup.getKind() == FK_Data_2 || Fixup.getKind() == FK_Data_4)) {
+    maybeAddReloc(F, Fixup, Target, Value, IsResolved);
+    if (Fixup.getKind() == FK_Data_2)
+      support::endian::write16le(Data, Value);
+    else
+      support::endian::write32le(Data, Value);
     return;
   }
   if (Fixup.getKind() != fixup_tms340_bitaddr32) {

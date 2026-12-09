@@ -20,6 +20,9 @@ for i in range(count):
           f"flags={secflags:04x} reserved={reserved} page={page}")
     if raw:
         print(f"  data {data[raw:raw + bits // 8].hex()}")
+    for j in range(nrel):
+        address, index, zero, kind = struct.unpack_from("<IHHH", data, rel + 10 * j)
+        print(f"  reloc address={address} symbol={index} reserved={zero} type={kind:04x}")
 if nsyms:
     symbol_entry = struct.Struct("<8sIhHBB")
     strings = symbols + nsyms * symbol_entry.size

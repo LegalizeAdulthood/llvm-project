@@ -10,6 +10,7 @@
 #ifndef LLVM_LIB_TARGET_TMS340_MCTARGETDESC_TMS340MCTARGETDESC_H
 #define LLVM_LIB_TARGET_TMS340_MCTARGETDESC_TMS340MCTARGETDESC_H
 
+#include "llvm/MC/MCFixup.h"
 #include "llvm/MC/MCRegister.h"
 #include <memory>
 
@@ -31,6 +32,14 @@ createTMS340COFFObjectWriter(raw_pwrite_stream &OS);
 } // namespace llvm
 
 namespace llvm::TMS340 {
+enum FixupKind : MCFixupKind {
+  fixup_tms340_bitaddr32 = FirstTargetFixupKind,
+  fixup_tms340_rel16,
+  fixup_tms340_dsjs,
+  fixup_tms340_rel8,
+  fixup_tms340_rel16_relax,
+};
+
 inline constexpr unsigned AbsoluteJumpOpcodes[] = {
     JAUC, JAP,  JALS, JAHI, JALT, JAGE, JALE, JAGT,
     JALO, JAHS, JAEQ, JANE, JAV,  JANV, JAN,  JANN};
