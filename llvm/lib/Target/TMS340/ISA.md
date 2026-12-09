@@ -1963,6 +1963,23 @@ Set `TMS340_TI_TOOLS` to the directory containing `gsplnk.exe` and
 Run the TMS340 MC tests with both variables in the test environment.
 The link test runs both CPUs when these paths are supplied.
 
+The [debug linkage test][ti-coff-debug] uses the same TI tools to check
+file records, functions, source lines, block scopes, and typed symbols
+after linking. It covers register and stack locations, structure
+bit-fields, unions, and enumerators. The tests compare the record
+layout with GSPA 5.01 output and Appendix B of the TI assembly tools
+guide. The TI C source debugger uses a development board or emulator
+hardware, as described in the [TI debugger manual][ti-debugger].
+For a TMS34010 instruction-step and memory check, set
+`TMS340_GSPSIM` to the IBM PC `GSPSIM.EXE` from disk 1604811-1602
+in the [1987 TI assembly tools archive][ti-simulator]. The test loads
+the linked image, steps from its entry address, and checks the saved
+PC, A0, and the pixel word.
+
+[ti-simulator]:
+  https://bitsavers.trailing-edge.com/components/ti/TMS340xx/
+[ti-coff-debug]: ../../../test/MC/TMS340/ti-coff-debug-linked.test
+[ti-debugger]: https://www.ti.com/lit/ug/spvu021a/spvu021a.pdf
 [ti-coff-link]: ../../../test/MC/TMS340/ti-coff-link.test
 [dosbox-x]: https://dosbox-x.com/
 [ti-reference-tools]:

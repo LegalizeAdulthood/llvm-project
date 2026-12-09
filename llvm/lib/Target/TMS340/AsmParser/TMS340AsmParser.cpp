@@ -7,6 +7,7 @@
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 //===----------------------------------------------------------------------===//
 
+#include "MCTargetDesc/TMS340COFFDebug.h"
 #include "MCTargetDesc/TMS340MCTargetDesc.h"
 #include "TargetInfo/TMS340TargetInfo.h"
 #include "llvm/ADT/APFloat.h"
@@ -178,6 +179,14 @@ private:
   DenseMap<MCSymbol *, ExternalDecl> ExternalDeclarations;
   bool parseExternal(ExternalKind Kind);
   void onEndOfFile() override;
+  SmallVector<TMS340::COFFDebugRecord, 0> DebugRecords;
+  std::optional<size_t> PendingFunction, DebugFunction, DebugTag;
+  SmallVector<size_t, 4> DebugBlocks;
+  const MCExpr *getDebugLocation(SMLoc Loc);
+  bool parseDebugNumber(uint16_t &Value, uint16_t Max = UINT16_MAX);
+  bool parseDebugSymbol(TMS340::COFFDebugRecord &Record);
+  bool parseDebugScope(TMS340::COFFDebugRecord &Record);
+  ParseStatus parseDebugDirective(AsmToken Directive);
   bool parseEquate(StringRef Name);
   bool parseTIIntegerData(unsigned Size, StringRef Label = {}, SMLoc Loc = {});
   bool parseTIFloat(unsigned Size, StringRef Label = {}, SMLoc Loc = {});
@@ -2056,8 +2065,223 @@ bool TMS340AsmParser::parseExternal(ExternalKind Kind) {
   return Parser.parseEOL();
 }
 
+const MCExpr *TMS340AsmParser::getDebugLocation(SMLoc Loc) {
+  MCStreamer &Out = getParser().getStreamer();
+  MCSymbol *Sym = Out.getContext().createTempSymbol();
+  Out.emitLabel(Sym, Loc);
+  onLabelParsed(Sym);
+  return MCSymbolRefExpr::create(Sym, Out.getContext(), Loc);
+}
+
+bool TMS340AsmParser::parseDebugNumber(uint16_t &Value, uint16_t Max) {
+  MCAsmParser &Parser = getParser();
+  const SMLoc Loc = Parser.getTok().getLoc();
+  int64_t Number;
+  if (Parser.parseAbsoluteExpression(Number))
+    return true;
+  if (Number < 0 || Number > Max)
+    return Error(Loc, "TI debug operand is out of range");
+  Value = Number;
+  return false;
+}
+
+bool TMS340AsmParser::parseDebugSymbol(TMS340::COFFDebugRecord &Record) {
+  using namespace TMS340;
+  MCAsmParser &Parser = getParser();
+  if (Parser.parseIdentifier(Record.Name))
+    return Error(Parser.getTok().getLoc(), "expected a TI debug symbol name");
+  if (Parser.parseComma() || Parser.parseExpression(Record.Value))
+    return true;
+
+  auto ParseOptional = [&](uint16_t &Value, uint16_t Max = UINT16_MAX) {
+    return parseOptionalToken(AsmToken::Comma) &&
+           Parser.getTok().isNot(AsmToken::Comma) &&
+           Parser.getTok().isNot(AsmToken::EndOfStatement) &&
+           parseDebugNumber(Value, Max);
+  };
+  uint16_t Storage = 0;
+  if (ParseOptional(Record.Type) || ParseOptional(Storage, UINT8_MAX) ||
+      ParseOptional(Record.Size))
+    return true;
+  Record.Storage = Storage;
+  if (parseOptionalToken(AsmToken::Comma) &&
+      Parser.getTok().isNot(AsmToken::Comma) &&
+      Parser.getTok().isNot(AsmToken::EndOfStatement) &&
+      Parser.parseIdentifier(Record.TagName))
+    return Error(Parser.getTok().getLoc(), "expected a TI debug tag name");
+  while (parseOptionalToken(AsmToken::Comma)) {
+    if (Record.Dimensions.size() == 4)
+      return Error(Record.Loc,
+                   "TI debug records support up to four dimensions");
+    uint16_t Dimension = 0;
+    if (Parser.getTok().isNot(AsmToken::Comma) &&
+        Parser.getTok().isNot(AsmToken::EndOfStatement) &&
+        parseDebugNumber(Dimension))
+      return true;
+    Record.Dimensions.push_back(Dimension);
+  }
+
+  if (Parser.parseEOL())
+    return true;
+  if (Record.RecordKind == COFFDebugRecord::Member)
+    return false;
+
+  MCStreamer &Out = Parser.getStreamer();
+  Out.visitUsedExpr(*Record.Value);
+  if (Record.Storage == C_EXT)
+    if (const auto *Ref = dyn_cast<MCSymbolRefExpr>(Record.Value))
+      if (Ref->getSymbol().getName() == Record.Name)
+        Out.emitSymbolAttribute(&const_cast<MCSymbol &>(Ref->getSymbol()),
+                                MCSA_Global);
+  if (isCOFFFunction(Record.Type))
+    PendingFunction = DebugRecords.size();
+  return false;
+}
+
+bool TMS340AsmParser::parseDebugScope(TMS340::COFFDebugRecord &Record) {
+  using namespace TMS340;
+  using Kind = COFFDebugRecord::Kind;
+  MCAsmParser &Parser = getParser();
+  if (Parser.getTok().isNot(AsmToken::EndOfStatement) &&
+      parseDebugNumber(Record.LineNumber))
+    return true;
+  if (Parser.checkForValidSection() || Parser.parseEOL())
+    return true;
+  Record.Value = getDebugLocation(Record.Loc);
+  switch (Record.RecordKind) {
+  case Kind::FunctionBegin:
+    if (DebugFunction)
+      return Error(Record.Loc, "nested TI debug functions are unsupported");
+    if (!PendingFunction)
+      return Error(Record.Loc, ".func requires a preceding function .sym");
+    Record.Related = *PendingFunction;
+    PendingFunction.reset();
+    DebugFunction = DebugRecords.size();
+    return false;
+  case Kind::FunctionEnd:
+    if (!DebugFunction)
+      return Error(Record.Loc, ".endfunc without .func");
+    if (!DebugBlocks.empty())
+      return Error(Record.Loc, ".endfunc before closing a TI debug block");
+    Record.Related = *DebugFunction;
+    DebugFunction.reset();
+    return false;
+  case Kind::BlockBegin:
+    if (!DebugFunction)
+      return Error(Record.Loc, ".block outside a TI debug function");
+    DebugBlocks.push_back(DebugRecords.size());
+    return false;
+  case Kind::BlockEnd:
+    if (DebugBlocks.empty())
+      return Error(Record.Loc, ".endblock without .block");
+    Record.Related = DebugBlocks.pop_back_val();
+    return false;
+  default:
+    llvm_unreachable("expected a TI debug scope directive");
+  }
+}
+
+ParseStatus TMS340AsmParser::parseDebugDirective(AsmToken Directive) {
+  using namespace TMS340;
+  using Kind = COFFDebugRecord::Kind;
+  StringRef Name = Directive.getIdentifier();
+  auto RecordKind = StringSwitch<std::optional<Kind>>(Name.lower())
+                        .Case(".sym", Kind::Symbol)
+                        .Case(".func", Kind::FunctionBegin)
+                        .Case(".endfunc", Kind::FunctionEnd)
+                        .Case(".line", Kind::Line)
+                        .Case(".block", Kind::BlockBegin)
+                        .Case(".endblock", Kind::BlockEnd)
+                        .Case(".stag", Kind::Tag)
+                        .Case(".utag", Kind::Tag)
+                        .Case(".etag", Kind::Tag)
+                        .Case(".member", Kind::Member)
+                        .Case(".eos", Kind::EndTag)
+                        .Default(std::nullopt);
+  if (!RecordKind)
+    return ParseStatus::NoMatch;
+
+  MCAsmParser &Parser = getParser();
+  MCStreamer &Out = Parser.getStreamer();
+  if (Out.hasRawTextSupport()) {
+    StringRef Operands = Parser.parseStringToEndOfStatement();
+    Out.emitRawText(Twine("\t") + Name + " " + Operands);
+    return Parser.parseEOL();
+  }
+
+  COFFDebugRecord Record{*RecordKind, Directive.getLoc(), {}};
+  if (DebugTag && *RecordKind != Kind::Member && *RecordKind != Kind::EndTag)
+    return Error(Record.Loc, "TI debug tag must end with .eos");
+
+  switch (*RecordKind) {
+  case Kind::Symbol:
+  case Kind::Member:
+    if (*RecordKind == Kind::Member && !DebugTag)
+      return Error(Record.Loc, ".member outside a TI debug tag");
+    if (parseDebugSymbol(Record))
+      return ParseStatus::Failure;
+    break;
+  case Kind::FunctionBegin:
+  case Kind::FunctionEnd:
+  case Kind::BlockBegin:
+  case Kind::BlockEnd:
+    if (parseDebugScope(Record))
+      return ParseStatus::Failure;
+    break;
+  case Kind::Line:
+    if (!DebugFunction)
+      return Error(Record.Loc, ".line outside a TI debug function");
+    if (parseDebugNumber(Record.LineNumber))
+      return ParseStatus::Failure;
+    if (!Record.LineNumber)
+      return Error(Record.Loc, "TI .line number must be positive");
+    if (parseOptionalToken(AsmToken::Comma)) {
+      if (Parser.parseExpression(Record.Value))
+        return ParseStatus::Failure;
+      Out.visitUsedExpr(*Record.Value);
+    }
+    if (Parser.parseEOL())
+      return ParseStatus::Failure;
+    if (!Record.Value)
+      Record.Value = getDebugLocation(Record.Loc);
+    Record.Related = *DebugFunction;
+    break;
+  case Kind::Tag:
+    if (Parser.parseIdentifier(Record.Name))
+      return Error(Parser.getTok().getLoc(), "expected a TI debug tag name");
+    if ((parseOptionalToken(AsmToken::Comma) &&
+         parseDebugNumber(Record.Size)) ||
+        Parser.parseEOL())
+      return ParseStatus::Failure;
+    Record.Type = Name.equals_insensitive(".stag")   ? T_STRUCT
+                  : Name.equals_insensitive(".utag") ? T_UNION
+                                                     : T_ENUM;
+    Record.Storage = Record.Type == T_STRUCT  ? C_STRTAG
+                     : Record.Type == T_UNION ? C_UNTAG
+                                              : C_ENTAG;
+    DebugTag = DebugRecords.size();
+    break;
+  case Kind::EndTag:
+    if (!DebugTag)
+      return Error(Record.Loc, ".eos without a TI debug tag");
+    if (Parser.parseEOL())
+      return ParseStatus::Failure;
+    Record.Related = *DebugTag;
+    DebugTag.reset();
+    break;
+  }
+  DebugRecords.push_back(std::move(Record));
+  return ParseStatus::Success;
+}
+
 void TMS340AsmParser::onEndOfFile() {
+  if (DebugFunction)
+    Error(DebugRecords[*DebugFunction].Loc, "unterminated TI debug function");
+  if (DebugTag)
+    Error(DebugRecords[*DebugTag].Loc, "unterminated TI debug tag");
   MCAssembler *Asm = getParser().getStreamer().getAssemblerPtr();
+  if (Asm && !DebugRecords.empty())
+    TMS340::setCOFFDebugRecords(Asm->getWriter(), DebugRecords);
   for (const auto &[Sym, Decl] : ExternalDeclarations) {
     if (Decl.Kind == ExternalKind::Def && Sym->isUndefined())
       Error(Decl.Loc,
@@ -2072,7 +2296,18 @@ void TMS340AsmParser::onEndOfFile() {
 
 ParseStatus TMS340AsmParser::parseDirective(AsmToken DirectiveID) {
   if (getSTI().hasFeature(TMS340::FeatureTICOFF)) {
+    ParseStatus Debug = parseDebugDirective(DirectiveID);
+    if (!Debug.isNoMatch())
+      return Debug;
     StringRef Name = DirectiveID.getIdentifier();
+    if (Name.equals_insensitive(".file") &&
+        getParser().getTok().is(AsmToken::String)) {
+      std::string Filename;
+      if (parseTIStringLiteral(Filename) || getParser().parseEOL())
+        return ParseStatus::Failure;
+      getParser().getStreamer().emitFileDirective(Filename);
+      return ParseStatus::Success;
+    }
     if (Name.equals_insensitive(".global"))
       return parseExternal(ExternalKind::Global);
     if (Name.equals_insensitive(".def"))

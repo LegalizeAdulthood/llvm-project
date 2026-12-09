@@ -6,6 +6,7 @@
 //
 //===----------------------------------------------------------------------===//
 
+#include "MCTargetDesc/TMS340COFFDebug.h"
 #include "MCTargetDesc/TMS340MCTargetDesc.h"
 #include "llvm/ADT/DenseMap.h"
 #include "llvm/ADT/DenseSet.h"
@@ -21,7 +22,9 @@
 #include "llvm/MC/MCValue.h"
 #include "llvm/Support/EndianStream.h"
 #include "llvm/Support/MathExtras.h"
+#include "llvm/Support/Path.h"
 #include <algorithm>
+#include <array>
 
 using namespace llvm;
 
@@ -37,6 +40,7 @@ constexpr uint32_t FileHeaderSize = 20;
 constexpr uint32_t SectionHeaderSize = 40;
 constexpr uint32_t SymbolSize = 18;
 constexpr uint32_t RelocationSize = 10;
+constexpr uint32_t LineNumberSize = 6;
 constexpr uint16_t RelWord = 0x0010;
 constexpr uint16_t RelLong = 0x0011;
 constexpr uint16_t OnesComplementLong = 0x0018;
@@ -55,12 +59,20 @@ class TMS340COFFObjectWriter final : public MCObjectWriter {
     uint16_t SymbolIndex;
   };
 
+  struct LineNumber {
+    uint32_t Value;
+    uint16_t Number;
+    size_t Function = 0;
+  };
+
   struct Section {
     const MCSection *MC;
     uint32_t Size;
     uint32_t FileOffset;
     uint16_t Flags;
     uint32_t RelocationOffset = 0;
+    uint32_t LineOffset = 0;
+    SmallVector<LineNumber, 0> Lines;
   };
 
   struct Symbol {
@@ -70,6 +82,8 @@ class TMS340COFFObjectWriter final : public MCObjectWriter {
     int16_t SectionNumber;
     uint8_t Storage;
     const MCSymbol *MC = nullptr;
+    uint16_t Type = 0;
+    std::array<uint8_t, SymbolSize> Aux{};
   };
 
   raw_pwrite_stream &OS;
@@ -78,19 +92,30 @@ class TMS340COFFObjectWriter final : public MCObjectWriter {
   DenseMap<const MCSymbol *, int8_t> SymbolBitOffsets;
   DenseSet<const MCSymbol *> OptionalImports;
   DenseSet<const MCSection *> CacheAlignedSections;
+  SmallVector<TMS340::COFFDebugRecord, 0> DebugRecords;
 
   DenseMap<const MCSection *, SmallVector<Relocation, 4>> Relocations;
 
-  bool collectSymbols(ArrayRef<Section> Sections,
+  bool setStringOffset(Symbol &Sym, SmallString<128> &Strings) const;
+  bool resolveDebugValue(const TMS340::COFFDebugRecord &Record,
+                         ArrayRef<Section> Sections, Symbol &Sym) const;
+  bool collectDebugSymbols(MutableArrayRef<Section> Sections,
+                           SmallVectorImpl<Symbol> &Symbols,
+                           SmallString<128> &Strings) const;
+  bool collectSymbols(ArrayRef<Section> Sections, ArrayRef<Symbol> Debug,
                       SmallVectorImpl<Symbol> &Symbols,
                       SmallString<128> &Strings) const;
   bool bindRelocations(MutableArrayRef<Section> Sections,
-                       ArrayRef<Symbol> Symbols, uint64_t &Offset);
+                       ArrayRef<Symbol> Debug, ArrayRef<Symbol> Symbols,
+                       uint64_t &Offset);
+  bool bindLineNumbers(MutableArrayRef<Section> Sections,
+                       MutableArrayRef<Symbol> Debug, uint64_t &Offset);
+  void writeLineNumbers(ArrayRef<Section> Sections);
   void writeSectionHeader(const Section &Sec);
   void writeRelocations(ArrayRef<Section> Sections);
   void writeSymbol(const Symbol &Sym, bool HasAux);
-  void writeSymbols(ArrayRef<Section> Sections, ArrayRef<Symbol> Symbols,
-                    StringRef Strings);
+  void writeSymbols(ArrayRef<Section> Sections, ArrayRef<Symbol> Debug,
+                    ArrayRef<Symbol> Symbols, StringRef Strings);
 
 public:
   TMS340COFFObjectWriter(raw_pwrite_stream &OS, bool IsTMS34020)
@@ -104,6 +129,7 @@ public:
   void setSymbolBitOffset(const MCSymbol &Sym, int8_t Offset);
   void setOptionalImport(const MCSymbol &Sym);
   void setCacheAlignment(const MCSection &Sec);
+  void setDebugRecords(ArrayRef<TMS340::COFFDebugRecord> Records);
   int64_t getAddressDifference(int64_t ByteDifference, const MCSymbol &A,
                                const MCSymbol &B) const override;
   uint64_t writeObject() override;
@@ -203,6 +229,7 @@ void TMS340COFFObjectWriter::reset() {
   SymbolBitOffsets.clear();
   OptionalImports.clear();
   CacheAlignedSections.clear();
+  DebugRecords.clear();
   MCObjectWriter::reset();
 }
 
@@ -265,13 +292,16 @@ uint64_t TMS340COFFObjectWriter::writeObject() {
     }
   }
   SmallVector<Symbol, 16> Symbols;
+  SmallVector<Symbol, 0> Debug;
   SmallString<128> Strings;
-  if (!collectSymbols(Sections, Symbols, Strings) ||
-      !bindRelocations(Sections, Symbols, Offset))
+  if (!collectDebugSymbols(Sections, Debug, Strings) ||
+      !collectSymbols(Sections, Debug, Symbols, Strings) ||
+      !bindRelocations(Sections, Debug, Symbols, Offset) ||
+      !bindLineNumbers(Sections, Debug, Offset))
     return 0;
 
   const uint64_t NumSymbols =
-      2 * (Sections.size() + FileNames.size()) + Symbols.size();
+      2 * (Sections.size() + FileNames.size() + Debug.size()) + Symbols.size();
   const uint64_t StringSize = Strings.empty() ? 0 : 4 + Strings.size();
   if (Offset + NumSymbols * SymbolSize + StringSize > UINT32_MAX) {
     Asm->reportError(SMLoc(),
@@ -298,13 +328,212 @@ uint64_t TMS340COFFObjectWriter::writeObject() {
     OS.write_zeros(Sec.Size - Asm->getSectionFileSize(*Sec.MC));
   }
   writeRelocations(Sections);
-  writeSymbols(Sections, Symbols, Strings);
+  writeLineNumbers(Sections);
+  writeSymbols(Sections, Debug, Symbols, Strings);
   return OS.tell() - Start;
 }
 
+bool TMS340COFFObjectWriter::setStringOffset(Symbol &Sym,
+                                             SmallString<128> &Strings) const {
+  if (Sym.Name.size() <= 8)
+    return true;
+  if (Strings.size() + Sym.Name.size() + 5 > UINT32_MAX) {
+    Asm->reportError(SMLoc(), "TI COFF string table exceeds 32 bits");
+    return false;
+  }
+  Sym.StringOffset = 4 + Strings.size();
+  Strings.append(Sym.Name);
+  Strings.push_back(0);
+  return true;
+}
+
+bool TMS340COFFObjectWriter::resolveDebugValue(
+    const TMS340::COFFDebugRecord &Record, ArrayRef<Section> Sections,
+    Symbol &Sym) const {
+  MCValue Value;
+  if (!Record.Value->evaluateAsValue(Value, *Asm) || Value.getSubSym() ||
+      Value.getSpecifier()) {
+    Asm->reportError(Record.Loc, "invalid TI COFF debug expression");
+    return false;
+  }
+
+  uint64_t Bits = Value.getConstant();
+  Sym.SectionNumber = -1;
+  if (const MCSymbol *Base = Value.getAddSym()) {
+    if (Base->isInSection()) {
+      auto Sec = llvm::find_if(Sections, [&](const Section &S) {
+        return S.MC == &Base->getSection();
+      });
+      auto Address = getSymbolBitAddress(*Base);
+      if (Sec == Sections.end() || !Address) {
+        Asm->reportError(Record.Loc, "invalid TI COFF debug symbol address");
+        return false;
+      }
+      Bits += *Address;
+      Sym.SectionNumber = std::distance(Sections.begin(), Sec) + 1;
+    } else if (Base->isUndefined()) {
+      Sym.SectionNumber = 0;
+    }
+    if (Sym.Name == Base->getName() &&
+        (Sym.Storage == TMS340::C_EXT || Sym.Storage == TMS340::C_STAT))
+      Sym.MC = Base;
+  }
+  if (!isUInt<32>(Bits) &&
+      (Sym.SectionNumber > 0 || !isInt<32>(static_cast<int64_t>(Bits)))) {
+    Asm->reportError(Record.Loc, "TI COFF debug value exceeds 32 bits");
+    return false;
+  }
+  Sym.Value = Bits;
+  return true;
+}
+
+bool TMS340COFFObjectWriter::collectDebugSymbols(
+    MutableArrayRef<Section> Sections, SmallVectorImpl<Symbol> &Symbols,
+    SmallString<128> &Strings) const {
+  using namespace TMS340;
+  using Kind = COFFDebugRecord::Kind;
+  if (DebugRecords.empty())
+    return true;
+
+  SmallVector<size_t> Positions(DebugRecords.size(), 0);
+  DenseMap<StringRef, size_t> Tags;
+  const size_t First = 2 * FileNames.size();
+  auto Index = [&](size_t Pos) { return First + 2 * Pos; };
+  for (auto [I, R] : llvm::enumerate(DebugRecords)) {
+    Positions[I] = Symbols.size();
+    if (R.RecordKind == Kind::Line)
+      continue;
+
+    Symbol Sym{R.Name, 0, 0, -2, R.Storage};
+    Sym.Type = R.Type;
+    if (R.Value && !resolveDebugValue(R, Sections, Sym))
+      return false;
+    if (R.RecordKind == Kind::Tag &&
+        !Tags.try_emplace(R.Name, Symbols.size()).second) {
+      Asm->reportError(R.Loc, Twine("duplicate TI COFF debug tag: ") + R.Name);
+      return false;
+    }
+    Symbols.push_back(Sym);
+  }
+
+  auto Get = [&](size_t I) -> Symbol & { return Symbols[Positions[I]]; };
+  for (auto [I, R] : llvm::enumerate(DebugRecords)) {
+    if (R.RecordKind == Kind::Line) {
+      const unsigned Number = Get(R.Related).SectionNumber;
+      Symbol Address{};
+      if (!resolveDebugValue(R, Sections, Address))
+        return false;
+      if (!Number || Number > Sections.size() ||
+          (Address.SectionNumber != -1 && Address.SectionNumber != Number)) {
+        Asm->reportError(
+            R.Loc, "TI COFF line address must be in its function section");
+        return false;
+      }
+      Sections[Number - 1].Lines.push_back({Address.Value, R.LineNumber});
+      uint8_t *Count = Get(R.Related).Aux.data() + 6;
+      support::endian::write16le(Count, support::endian::read16le(Count) + 1);
+      continue;
+    }
+
+    Symbol &Sym = Get(I);
+    uint8_t *Aux = Sym.Aux.data();
+    using support::endian::write16le;
+    using support::endian::write32le;
+    switch (R.RecordKind) {
+    case Kind::Symbol:
+    case Kind::Member:
+      if (!R.TagName.empty()) {
+        auto Tag = Tags.find(R.TagName);
+        if (Tag == Tags.end()) {
+          Asm->reportError(R.Loc,
+                           Twine("unknown TI COFF debug tag: ") + R.TagName);
+          return false;
+        }
+        write32le(Aux, Index(Tag->second));
+      }
+      write16le(Aux + 4, R.Size);
+      for (auto [D, Dimension] : llvm::enumerate(R.Dimensions))
+        write16le(Aux + 8 + 2 * D, Dimension);
+      break;
+    case Kind::FunctionBegin: {
+      Sym.Name = ".bf";
+      Sym.Storage = C_FCN;
+      write16le(Aux + 4, R.LineNumber);
+      Symbol &Function = Get(R.Related);
+      const unsigned Number = Function.SectionNumber;
+      if (!Number || Number > Sections.size() || Number != Sym.SectionNumber) {
+        Asm->reportError(R.Loc,
+                         "TI COFF function must be in its .func section");
+        return false;
+      }
+      Sections[Number - 1].Lines.push_back(
+          {static_cast<uint32_t>(Index(Positions[R.Related])), 0,
+           Positions[R.Related]});
+      break;
+    }
+    case Kind::FunctionEnd: {
+      Sym.Name = ".ef";
+      Sym.Storage = C_FCN;
+      Symbol &Begin = Get(R.Related);
+      Symbol &Function = Get(DebugRecords[R.Related].Related);
+      if (Sym.SectionNumber != Function.SectionNumber ||
+          Sym.Value < Function.Value) {
+        Asm->reportError(R.Loc, "invalid TI COFF debug function extent");
+        return false;
+      }
+      write16le(Aux + 4, R.LineNumber);
+      write32le(Function.Aux.data() + 4, Sym.Value - Function.Value);
+      write32le(Function.Aux.data() + 12, Index(Positions[I] + 1));
+      write32le(Begin.Aux.data() + 12, Index(Positions[I] + 1));
+      break;
+    }
+    case Kind::BlockBegin:
+      Sym.Name = ".bb";
+      Sym.Storage = C_BLOCK;
+      write16le(Aux + 4, R.LineNumber);
+      break;
+    case Kind::BlockEnd: {
+      Sym.Name = ".eb";
+      Sym.Storage = C_BLOCK;
+      Symbol &Begin = Get(R.Related);
+      if (Sym.SectionNumber != Begin.SectionNumber || Sym.Value < Begin.Value) {
+        Asm->reportError(R.Loc, "invalid TI COFF debug block extent");
+        return false;
+      }
+      write16le(Aux + 4, R.LineNumber);
+      write32le(Begin.Aux.data() + 12, Index(Positions[I] + 1));
+      break;
+    }
+    case Kind::Tag:
+      write16le(Aux + 4, R.Size);
+      break;
+    case Kind::EndTag: {
+      Sym.Name = ".eos";
+      Sym.Storage = C_EOS;
+      const auto &Tag = DebugRecords[R.Related];
+      Sym.Type = Tag.Type;
+      write32le(Aux, Index(Positions[R.Related]));
+      write16le(Aux + 4, Tag.Size);
+      write32le(Get(R.Related).Aux.data() + 12, Index(Positions[I] + 1));
+      break;
+    }
+    case Kind::Line:
+      llvm_unreachable("line records are stored in the section line table");
+    }
+    if (!setStringOffset(Sym, Strings))
+      return false;
+  }
+  return true;
+}
+
 bool TMS340COFFObjectWriter::collectSymbols(ArrayRef<Section> Sections,
+                                            ArrayRef<Symbol> Debug,
                                             SmallVectorImpl<Symbol> &Symbols,
                                             SmallString<128> &Strings) const {
+  DenseSet<const MCSymbol *> Described;
+  for (const Symbol &Sym : Debug)
+    if (Sym.MC)
+      Described.insert(Sym.MC);
   DenseMap<const MCSection *, int16_t> SectionNumbers;
   for (auto [Index, Sec] : llvm::enumerate(Sections))
     SectionNumbers[Sec.MC] = Index + 1;
@@ -312,7 +541,7 @@ bool TMS340COFFObjectWriter::collectSymbols(ArrayRef<Section> Sections,
     const auto &Sym = static_cast<const MCSymbolELF &>(Base);
     // The COFF section records already describe these symbols.
     if (Sym.isTemporary() || Sym.getType() == ELF::STT_SECTION ||
-        OptionalImports.contains(&Sym))
+        OptionalImports.contains(&Sym) || Described.contains(&Sym))
       continue;
     const unsigned Binding = Sym.getBinding();
     if ((Binding != ELF::STB_LOCAL && Binding != ELF::STB_GLOBAL) ||
@@ -343,22 +572,14 @@ bool TMS340COFFObjectWriter::collectSymbols(ArrayRef<Section> Sections,
       }
     }
 
-    StringRef Name = Sym.getName();
-    uint32_t StringOffset = 0;
-    if (Name.size() > 8) {
-      if (Strings.size() + Name.size() + 5 > UINT32_MAX) {
-        Asm->reportError(SMLoc(), "TI COFF string table exceeds 32 bits");
-        return false;
-      }
-      StringOffset = 4 + Strings.size();
-      Strings.append(Name);
-      Strings.push_back(0);
-    }
     uint8_t Storage = Binding == ELF::STB_GLOBAL || Sym.isUndefined()
                           ? ExternalSymbol
                           : StaticSymbol;
-    Symbols.push_back({Name, StringOffset, static_cast<uint32_t>(Value), Number,
-                       Storage, &Sym});
+    Symbol Entry{Sym.getName(), 0,       static_cast<uint32_t>(Value),
+                 Number,        Storage, &Sym};
+    if (!setStringOffset(Entry, Strings))
+      return false;
+    Symbols.push_back(Entry);
   }
   std::stable_partition(Symbols.begin(), Symbols.end(), [](const Symbol &Sym) {
     return Sym.Storage == StaticSymbol;
@@ -376,21 +597,28 @@ void TMS340COFFObjectWriter::writeSymbol(const Symbol &Sym, bool HasAux) {
   }
   W.write<uint32_t>(Sym.Value);
   W.write<int16_t>(Sym.SectionNumber);
-  W.write<uint16_t>(0); // No type information for an assembly symbol.
+  W.write<uint16_t>(Sym.Type);
   W.write<uint8_t>(Sym.Storage);
   W.write<uint8_t>(HasAux);
 }
 
 void TMS340COFFObjectWriter::writeSymbols(ArrayRef<Section> Sections,
+                                          ArrayRef<Symbol> Debug,
                                           ArrayRef<Symbol> Symbols,
                                           StringRef Strings) {
   for (auto [Index, Entry] : llvm::enumerate(FileNames)) {
     // A.7.5 links the file symbols into a circular list.
     uint32_t Next = Index + 1 == FileNames.size() ? 0 : (Index + 1) * 2;
     writeSymbol({".file", 0, Next, -2, FileSymbol}, true);
-    StringRef Name = StringRef(Entry.first).take_front(14);
+    StringRef Name =
+        sys::path::filename(Entry.first, sys::path::Style::windows_backslash)
+            .take_front(14);
     OS << Name;
     OS.write_zeros(SymbolSize - Name.size());
+  }
+  for (const Symbol &Sym : Debug) {
+    writeSymbol(Sym, true);
+    OS.write(reinterpret_cast<const char *>(Sym.Aux.data()), Sym.Aux.size());
   }
   for (auto [Index, Sec] : llvm::enumerate(Sections)) {
     writeSymbol({Sec.MC->getName(), 0, 0, static_cast<int16_t>(Index + 1),
@@ -398,7 +626,8 @@ void TMS340COFFObjectWriter::writeSymbols(ArrayRef<Section> Sections,
                 true);
     W.write<uint32_t>(Sec.Size * 8);
     W.write<uint16_t>(Relocations[Sec.MC].size());
-    OS.write_zeros(SymbolSize - 6);
+    W.write<uint16_t>(Sec.Lines.size());
+    OS.write_zeros(SymbolSize - 8);
   }
   for (const Symbol &Sym : Symbols)
     writeSymbol(Sym, false);
@@ -409,17 +638,23 @@ void TMS340COFFObjectWriter::writeSymbols(ArrayRef<Section> Sections,
 }
 
 bool TMS340COFFObjectWriter::bindRelocations(MutableArrayRef<Section> Sections,
+                                             ArrayRef<Symbol> Debug,
                                              ArrayRef<Symbol> Symbols,
                                              uint64_t &Offset) {
   if (Relocations.empty())
     return true;
   DenseMap<const MCSection *, uint32_t> SectionIndices;
+  DenseMap<const MCSymbol *, uint32_t> SymbolIndices;
   uint32_t Next = 2 * FileNames.size();
+  for (const Symbol &Sym : Debug) {
+    if (Sym.MC)
+      SymbolIndices[Sym.MC] = Next;
+    Next += 2;
+  }
   for (const Section &Sec : Sections) {
     SectionIndices[Sec.MC] = Next;
     Next += 2;
   }
-  DenseMap<const MCSymbol *, uint32_t> SymbolIndices;
   for (const Symbol &Sym : Symbols)
     SymbolIndices[Sym.MC] = Next++;
 
@@ -459,6 +694,36 @@ bool TMS340COFFObjectWriter::bindRelocations(MutableArrayRef<Section> Sections,
   return true;
 }
 
+bool TMS340COFFObjectWriter::bindLineNumbers(MutableArrayRef<Section> Sections,
+                                             MutableArrayRef<Symbol> Debug,
+                                             uint64_t &Offset) {
+  for (Section &Sec : Sections) {
+    if (Sec.Lines.empty())
+      continue;
+    if (Sec.Lines.size() > UINT16_MAX ||
+        Offset + LineNumberSize * Sec.Lines.size() > UINT32_MAX) {
+      Asm->reportError(SMLoc(), "TI COFF line table exceeds its size limit");
+      return false;
+    }
+    Sec.LineOffset = Offset;
+    for (const LineNumber &Line : Sec.Lines) {
+      if (!Line.Number)
+        support::endian::write32le(Debug[Line.Function].Aux.data() + 8, Offset);
+      Offset += LineNumberSize;
+    }
+  }
+  return true;
+}
+
+void TMS340COFFObjectWriter::writeLineNumbers(ArrayRef<Section> Sections) {
+  for (const Section &Sec : Sections) {
+    for (const LineNumber &Line : Sec.Lines) {
+      W.write<uint32_t>(Line.Value);
+      W.write<uint16_t>(Line.Number);
+    }
+  }
+}
+
 void TMS340COFFObjectWriter::writeRelocations(ArrayRef<Section> Sections) {
   for (const Section &Sec : Sections) {
     for (const Relocation &R : Relocations[Sec.MC]) {
@@ -478,9 +743,9 @@ void TMS340COFFObjectWriter::writeSectionHeader(const Section &Sec) {
   W.write<uint32_t>(Sec.Size * 8);
   W.write<uint32_t>(Sec.FileOffset);
   W.write<uint32_t>(Sec.RelocationOffset);
-  W.write<uint32_t>(0); // Line-number table pointer.
+  W.write<uint32_t>(Sec.LineOffset);
   W.write<uint16_t>(Relocations[Sec.MC].size());
-  W.write<uint16_t>(0); // Line count.
+  W.write<uint16_t>(Sec.Lines.size());
   W.write<uint16_t>(Sec.Flags);
   OS.write_zeros(2); // Reserved byte and memory page.
 }
@@ -549,6 +814,16 @@ void llvm::setTMS340COFFOptionalImport(MCObjectWriter &Writer,
 void llvm::setTMS340COFFSymbolBitOffset(MCObjectWriter &Writer,
                                         const MCSymbol &Sym, int8_t Offset) {
   static_cast<TMS340COFFObjectWriter &>(Writer).setSymbolBitOffset(Sym, Offset);
+}
+
+void TMS340COFFObjectWriter::setDebugRecords(
+    ArrayRef<TMS340::COFFDebugRecord> Records) {
+  DebugRecords.assign(Records.begin(), Records.end());
+}
+
+void llvm::TMS340::setCOFFDebugRecords(MCObjectWriter &Writer,
+                                       ArrayRef<COFFDebugRecord> Records) {
+  static_cast<TMS340COFFObjectWriter &>(Writer).setDebugRecords(Records);
 }
 
 std::unique_ptr<MCObjectWriter>

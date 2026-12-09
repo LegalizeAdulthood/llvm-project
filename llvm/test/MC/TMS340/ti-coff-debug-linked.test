@@ -1,0 +1,50 @@
+; REQUIRES: tms340-ti-linker
+; RUN: split-file %S/ti-coff-debug.s %t
+; RUN: cp %S/ti-coff-debug-file.s %t/pixel.s
+; RUN: %python %S/Inputs/run-ti-debug-link.py llvm-mc %t
+; RUN: %python %S/Inputs/print-ti-coff.py %t/10.pixel.out | FileCheck %s --check-prefix=FILE
+; RUN: %python %S/Inputs/print-ti-coff.py %t/20.pixel.out | FileCheck %s --check-prefix=FILE
+; RUN: %python %S/Inputs/print-ti-coff.py %t/10.types.out | FileCheck %s --check-prefix=TYPE
+; RUN: %python %S/Inputs/print-ti-coff.py %t/20.types.out | FileCheck %s --check-prefix=TYPE
+
+; FILE:      version=501 entry=4096
+; FILE:      .text paddr=4096 vaddr=4096 bits=96
+; FILE-NEXT:   data 60185005800500200000ffc0
+; FILE:      symbol 0 .file value={{[0-9]+}} section=-2 type=0 storage=103 aux=1
+; FILE-NEXT:   aux 706978656c2e730000000000000000000000
+; FILE-DAG:  START value=4096 section=1
+; FILE-DAG:  PIXEL value=8192 section=2
+
+; TYPE:      .text paddr=4096 vaddr=4096 bits=48 {{.*}} line={{[1-9][0-9]*}}/5
+; TYPE-NEXT:   data 000360090003
+; TYPE-NEXT:   line function=26
+; TYPE-NEXT:   line 2 address=4096
+; TYPE-NEXT:   line 3 address=4112
+; TYPE-NEXT:   line 4 address=4096
+; TYPE-NEXT:   line function=50
+; TYPE:      symbol 2 pixelpair value=0 section=-2 type=8 storage=10 aux=1
+; TYPE:      symbol 6 mode value=16 section=-1 type=14 storage=18 aux=1
+; TYPE-NEXT:   aux 000000000300000000000000000000000000
+; TYPE:      symbol 10 overlay value=0 section=-2 type=9 storage=12 aux=1
+; TYPE:      symbol 12 full value=0 section=-1 type=5 storage=11 aux=1
+; TYPE:      symbol 14 low value=0 section=-1 type=14 storage=11 aux=1
+; TYPE:      symbol 18 colors value=0 section=-2 type=10 storage=15 aux=1
+; TYPE:      symbol 22 blue value=4294967295 section=-1 type=11 storage=16 aux=1
+; TYPE:      symbol 26 entry value=4096 section=1 type=36 storage=2 aux=1
+; TYPE-NEXT:   aux 0000000020000000{{([0-9a-f]{8})}}320000000000
+; TYPE-NEXT: symbol 28 .bf value=4096 section=1 type=0 storage=101 aux=1
+; TYPE:      symbol 30 reg value=0 section=-1 type=4 storage=4 aux=1
+; TYPE:      symbol 32 slot value=4294967280 section=-1 type=4 storage=1 aux=1
+; TYPE:      symbol 34 p value=8192 section=2 type=8 storage=3 aux=1
+; TYPE-NEXT:   aux 020000001800000000000000000000000000
+; TYPE:      symbol 36 o value=8224 section=2 type=9 storage=3 aux=1
+; TYPE-NEXT:   aux 0a0000002000000000000000000000000000
+; TYPE:      symbol 38 color value=8256 section=2 type=10 storage=3 aux=1
+; TYPE-NEXT:   aux 120000001000000000000000000000000000
+; TYPE:      symbol 40 value value=0 section=-1 type=4 storage=4 aux=1
+; TYPE:      symbol 42 .bb value=4096 section=1 type=0 storage=100 aux=1
+; TYPE:      symbol 44 value value=4294967280 section=-1 type=4 storage=1 aux=1
+; TYPE:      symbol 46 .eb value=4112 section=1 type=0 storage=100 aux=1
+; TYPE:      symbol 48 .ef value=4128 section=1 type=0 storage=101 aux=1
+; TYPE:      symbol 50 second value=4128 section=1 type=36 storage=2 aux=1
+; TYPE:      symbol 54 .ef value=4144 section=1 type=0 storage=101 aux=1

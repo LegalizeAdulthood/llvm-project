@@ -6,6 +6,8 @@ import subprocess
 import sys
 import tempfile
 
+from ti_dosbox import run_dosbox
+
 
 def run_linker(mc, inputs, cpu, dosbox, tools):
     with tempfile.TemporaryDirectory(prefix="ti-link-", dir=inputs) as scratch:
@@ -21,8 +23,6 @@ def run_linker(mc, inputs, cpu, dosbox, tools):
         for name in ("gspar.exe", "gsplnk.exe"):
             shutil.copyfile(tools / name, work / name)
 
-        config = work / "dosbox.conf"
-        config.touch()
         commands = [
             "@echo off",
             "gspar -r parts.lib routine.obj unused.obj > ar.log",
@@ -33,16 +33,7 @@ def run_linker(mc, inputs, cpu, dosbox, tools):
             "gsplnk -o over.out overflow.obj overflow.cmd > over.log",
         ]
         (work / "run.bat").write_bytes(("\r\n".join(commands) + "\r\n").encode("ascii"))
-        subprocess.run(
-            [str(dosbox), "-conf", str(config), "-nogui", "-noconsole", "-silent",
-             "-fastlaunch", "-c", f'mount c "{work}"', "-c", "c:",
-             "-c", "run.bat", "-c", "exit"],
-            cwd=dosbox.parent,
-            env=dict(os.environ, SDL_AUDIODRIVER="dummy", SDL_VIDEODRIVER="dummy"),
-            creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
-            timeout=40,
-            check=True,
-        )
+        run_dosbox(dosbox, work)
 
         files = {path.name.lower(): path for path in work.iterdir()}
         for name in ("dupe.out", "undef.out"):

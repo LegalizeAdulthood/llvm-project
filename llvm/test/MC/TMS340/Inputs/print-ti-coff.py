@@ -40,6 +40,12 @@ for i in range(count):
     for j in range(nrel):
         address, index, zero, kind = struct.unpack_from("<IHHH", data, rel + 10 * j)
         print(f"  reloc address={address} symbol={index} reserved={zero} type={kind:04x}")
+    for j in range(nline):
+        value, number = struct.unpack_from("<IH", data, line + 6 * j)
+        if number:
+            print(f"  line {number} address={value}")
+        else:
+            print(f"  line function={value}")
 if args.section_hex:
     parser.error(f"section has no payload: {args.section_hex}")
 
