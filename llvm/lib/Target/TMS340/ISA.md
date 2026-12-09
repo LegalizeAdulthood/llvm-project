@@ -2,6 +2,8 @@
 
 Each form cites the processor manual and names the LLVM instruction
 record and MC tests. The TI encoding is the reference for the test bytes.
+The [C ABI](ABI.md) specifies the compiler conventions and assembly
+interoperability probes.
 
 The [machine-readable inventory][isa-forms] maps the instructions in
 SPVU001A chapter 12 and SPVU019 chapter 13 to TableGen records and

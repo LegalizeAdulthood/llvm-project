@@ -1,0 +1,16 @@
+; REQUIRES: tms340-ti-linker
+; RUN: split-file %S/ti-abi-probe.s %t
+; RUN: %python %S/Inputs/run-ti-abi-link.py llvm-mc %t
+; RUN: %python %S/Inputs/print-ti-coff.py %t/10.out | FileCheck %s -DCPU=1
+; RUN: %python %S/Inputs/print-ti-coff.py %t/20.out | FileCheck %s -DCPU=2
+
+; Check the packed data, the relocated function and record pointers,
+; and that the executable has no relocations left.
+; CHECK:      magic=0090 sections=2 {{.*}} optional=28 flags=01[[CPU]]3
+; CHECK-NEXT: version=501 entry=4096 text=1024 data=208 {{.*}} code=4096 data_start=8192
+; CHECK-NEXT: .text paddr=4096 vaddr=4096 bits=1024 {{.*}} reloc=0/0
+; CHECK:      .data paddr=8192 vaddr=8192 bits=208 {{.*}} reloc=0/0
+; CHECK-NEXT:   data 0100000060bb5515fe030000000000000000e013000025200000
+; CHECK-DAG:  DONE value=4592 section=1 type=0 storage=2
+; CHECK-DAG:  _combine value=4608 section=1 type=0 storage=2
+; CHECK-DAG:  _leaf value=5088 section=1 type=0 storage=2
