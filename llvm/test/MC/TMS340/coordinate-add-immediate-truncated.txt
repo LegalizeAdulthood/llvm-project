@@ -1,0 +1,7 @@
+; RUN: echo 00 0c | llvm-mc -triple=tms340 -mcpu=tms34020 -disassemble --hex 2>&1 | FileCheck %s
+; RUN: echo 00 0c 78 56 | llvm-mc -triple=tms340 -mcpu=tms34020 -disassemble --hex 2>&1 | FileCheck %s
+; RUN: echo 1f 0c 78 56 34 | llvm-mc -triple=tms340 -mcpu=tms34020 -disassemble --hex 2>&1 | FileCheck %s
+
+; CHECK-NOT: ADDXYI
+; CHECK: warning: invalid instruction encoding
+; CHECK-NOT: {{ADDXYI|invalid instruction encoding}}

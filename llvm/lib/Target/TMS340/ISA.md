@@ -1212,6 +1212,25 @@ forms require the explicit registers to share a file.
 [coordinate-arithmetic-invalid]:
   ../../../test/MC/TMS340/coordinate-arithmetic-invalid.s
 
+### Immediate coordinate addition
+
+[`ADDXYI IL, Rd`][td] is TMS34020-only. The opcode word `0x0c00`
+includes Rd in bits 4-0. The next words carry the X half and then
+the Y half of the immediate. Each is added independently to the
+corresponding half of Rd. The destination is tied to its input.
+
+[Round trips and CPU gating][coordinate-add-immediate],
+[operand diagnostics][coordinate-add-immediate-invalid], and
+[truncation checks][coordinate-add-immediate-truncated] cover this form.
+See TMS34020 p. 13-39. [TI manuals][guides]
+
+[coordinate-add-immediate]:
+  ../../../test/MC/TMS340/coordinate-add-immediate.s
+[coordinate-add-immediate-invalid]:
+  ../../../test/MC/TMS340/coordinate-add-immediate-invalid.s
+[coordinate-add-immediate-truncated]:
+  ../../../test/MC/TMS340/coordinate-add-immediate-truncated.txt
+
 [guides]: https://bitsavers.org/components/ti/TMS340xx/
 [td]: TMS340.td
 [round-trip]: ../../../test/MC/TMS340/movk.s

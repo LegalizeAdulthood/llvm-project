@@ -189,8 +189,12 @@ static DecodeStatus decodeShortLoopTarget(MCInst &Inst, uint64_t Encoding,
 #include "TMS340GenDisassemblerTables.inc"
 
 static unsigned getInstructionSize(uint16_t Word, const MCSubtargetInfo &STI) {
-  if (Word == 0x080f && STI.hasFeature(TMS340::FeatureTMS34020)) // TRAPL
-    return 4;
+  if (STI.hasFeature(TMS340::FeatureTMS34020)) {
+    if (Word == 0x080f) // TRAPL
+      return 4;
+    if ((Word & 0xffe0) == 0x0c00) // ADDXYI
+      return 6;
+  }
   if (Word == 0x0340 || (Word & 0xfdff) == 0x05c0) // MOVBaa, MOVEaa
     return 10;
   if ((Word & 0xf0ff) == 0xc080 || Word == 0x0d5f) // JAcc, CALLA

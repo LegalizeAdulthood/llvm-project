@@ -993,6 +993,7 @@ bool TMS340AsmParser::parseInstruction(ParseInstructionInfo &, StringRef Name,
           .CaseLower("MOVX", {TMS340::MOVXrr})
           .CaseLower("MOVY", {TMS340::MOVYrr})
           .CaseLower("ADDXY", {TMS340::ADDXYrr})
+          .CaseLower("ADDXYI", {TMS340::ADDXYI, SourceKind::LongImm})
           .CaseLower("SUBXY", {TMS340::SUBXYrr})
           .CaseLower("CMPXY", {TMS340::CMPXYrr})
           .CaseLower("MOVK", {TMS340::MOVK, SourceKind::CompactImm})
@@ -1002,7 +1003,8 @@ bool TMS340AsmParser::parseInstruction(ParseInstructionInfo &, StringRef Name,
   unsigned Opcode = DefaultOpcode;
   if (!Opcode)
     return Error(NameLoc, "unrecognized instruction mnemonic");
-  if (Opcode == TMS340::RMOrr && !getSTI().hasFeature(TMS340::FeatureTMS34020))
+  if ((Opcode == TMS340::RMOrr || Opcode == TMS340::ADDXYI) &&
+      !getSTI().hasFeature(TMS340::FeatureTMS34020))
     return Error(NameLoc, "instruction requires: TMS34020");
   const bool HasExplicitSource = Source != SourceKind::None &&
                                  Source != SourceKind::ImplicitOne &&

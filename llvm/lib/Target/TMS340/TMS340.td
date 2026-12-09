@@ -1030,6 +1030,12 @@ def ANDI : LogicImm<0x05c, "ANDI", ComplementedLongImm>;
 def ORI : LogicImm<0x05d, "ORI", LongImm>;
 def XORI : LogicImm<0x05e, "XORI", LongImm>;
 
+def ADDXYI : LongImmInst<0x060, "ADDXYI", (outs GR32:$dst),
+                         (ins GR32:$oldDst, LongImm:$imm)> {
+  let Predicates = [HasTMS34020];
+  let Constraints = "$oldDst = $dst";
+}
+
 def MOVIW : WordImmInst<0x04e, "MOVI", (outs GR32:$dst), (ins WordImm:$imm)>;
 def MOVIL : LongImmInst<0x04f, "MOVI", (outs LongImmReg:$dst),
                         (ins LongImm:$imm)>;
