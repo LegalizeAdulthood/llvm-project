@@ -271,6 +271,26 @@ def CALL : SubroutineCall<2, (ins GR32:$src), "CALL\t$src"> {
   let Inst{4-0} = src;
 }
 
+def RETS : Instruction {
+  bits<16> Inst;
+  bits<5> cleanup;
+  let Namespace = "TMS340";
+  let Size = 2;
+  let OutOperandList = (outs);
+  let InOperandList = (ins i32imm:$cleanup);
+  let AsmString = "RETS\t$cleanup";
+  let Uses = [SP];
+  let Defs = [SP];
+  let isReturn = 1;
+  let isTerminator = 1;
+  let isBarrier = 1;
+  let mayLoad = 1;
+  let mayStore = 0;
+  let hasSideEffects = 0;
+  let Inst{15-5} = 0x04b;
+  let Inst{4-0} = cleanup;
+}
+
 def SETF : Instruction {
   bits<16> Inst;
   bits<5> fieldSize;

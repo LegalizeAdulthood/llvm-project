@@ -89,6 +89,8 @@ private:
                             OperandVector &Operands);
   bool parseAbsoluteJump(StringRef Name, SMLoc NameLoc,
                          OperandVector &Operands);
+  bool parseSubroutineReturn(StringRef Name, SMLoc NameLoc,
+                             OperandVector &Operands);
   bool parseControlRegister(StringRef Name, SMLoc NameLoc, unsigned Opcode,
                             OperandVector &Operands);
   bool parseSetField(StringRef Name, SMLoc NameLoc, OperandVector &Operands);
@@ -471,6 +473,28 @@ bool TMS340AsmParser::parseAbsoluteControl(StringRef Name, SMLoc NameLoc,
   return false;
 }
 
+bool TMS340AsmParser::parseSubroutineReturn(StringRef Name, SMLoc NameLoc,
+                                            OperandVector &Operands) {
+  MCAsmParser &Parser = getParser();
+  SMLoc Start = Parser.getTok().getLoc();
+  int64_t Cleanup = 0;
+  if (Parser.getTok().isNot(AsmToken::EndOfStatement) &&
+      Parser.getTok().isNot(AsmToken::Eof) &&
+      Parser.parseAbsoluteExpression(Cleanup))
+    return true;
+  if (!isUInt<5>(Cleanup))
+    return Error(Start, "return cleanup count must be between 0 and 31 words");
+  SMLoc End = Parser.getTok().getLoc();
+  if (Parser.parseEOL())
+    return true;
+
+  Operands.push_back(
+      std::make_unique<TMS340Operand>(Name, NameLoc, TMS340::RETS));
+  Operands.push_back(std::make_unique<TMS340Operand>(
+      MCOperand::createImm(Cleanup), Start, End));
+  return false;
+}
+
 bool TMS340AsmParser::parseControlRegister(StringRef Name, SMLoc NameLoc,
                                            unsigned Opcode,
                                            OperandVector &Operands) {
@@ -694,6 +718,8 @@ bool TMS340AsmParser::parseInstruction(ParseInstructionInfo &, StringRef Name,
     return parseAbsoluteControl(Name, NameLoc, TMS340::CALLA, Operands);
   if (Name.equals_insensitive("CALLR"))
     return parseRelativeCall(Name, NameLoc, Operands);
+  if (Name.equals_insensitive("RETS"))
+    return parseSubroutineReturn(Name, NameLoc, Operands);
   if (Name.starts_with_insensitive("JA"))
     return parseAbsoluteJump(Name, NameLoc, Operands);
   if (Name.starts_with_insensitive("JR"))

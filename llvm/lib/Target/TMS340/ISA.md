@@ -936,6 +936,23 @@ See TMS34010 p. 12-50 and TMS34020 p. 13-50. [TI manuals][guides]
   ../../../test/MC/TMS340/call-relative-truncated.txt
 [call-relative-local]: ../../../test/MC/TMS340/call-relative-local.s
 
+### `RETS [N]`
+
+`RETS` pops the return PC and advances SP by `32 + 16*N` bits.
+The instruction word is `00001001011 NNNNN`. The cleanup count ranges
+from 0 to 31 words, matching the five-bit field and the TMS34020
+manual. The TMS34010 manual's prose lists 32 as the upper endpoint.
+The default is zero. The printer includes the count explicitly.
+
+See TMS34010 p. 12-232 and TMS34020 p. 13-220. [TI manuals][guides]
+
+[Round trips][return-subroutine] and
+[diagnostics][return-subroutine-invalid] cover both CPUs.
+
+[return-subroutine]: ../../../test/MC/TMS340/return-subroutine.s
+[return-subroutine-invalid]:
+  ../../../test/MC/TMS340/return-subroutine-invalid.s
+
 [guides]: https://bitsavers.org/components/ti/TMS340xx/
 [td]: TMS340.td
 [round-trip]: ../../../test/MC/TMS340/movk.s
