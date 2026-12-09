@@ -1,0 +1,10 @@
+; RUN: echo 81 0d | llvm-mc -triple=tms340 -mcpu=tms34010 -disassemble --hex 2>&1 | FileCheck %s
+; RUN: echo bc 0d 00 | llvm-mc -triple=tms340 -mcpu=tms34010 -disassemble --hex 2>&1 | FileCheck %s
+; RUN: echo cf 0d 00 | llvm-mc -triple=tms340 -mcpu=tms34010 -disassemble --hex 2>&1 | FileCheck %s
+; RUN: echo 81 0d | llvm-mc -triple=tms340 -mcpu=tms34020 -disassemble --hex 2>&1 | FileCheck %s
+; RUN: echo bc 0d 00 | llvm-mc -triple=tms340 -mcpu=tms34020 -disassemble --hex 2>&1 | FileCheck %s
+; RUN: echo cf 0d 00 | llvm-mc -triple=tms340 -mcpu=tms34020 -disassemble --hex 2>&1 | FileCheck %s
+
+; CHECK-NOT: DSJ
+; CHECK: warning: invalid instruction encoding
+; CHECK-NOT: {{DSJ|invalid instruction encoding}}

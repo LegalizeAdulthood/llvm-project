@@ -31,6 +31,8 @@ inline constexpr unsigned ShortJumpOpcodes[] = {
 inline constexpr unsigned LongJumpOpcodes[] = {
     JRUCL, JRPL,  JRLSL, JRHIL, JRLTL, JRGEL, JRLEL, JRGTL,
     JRLOL, JRHSL, JREQL, JRNEL, JRVL,  JRNVL, JRNL,  JRNNL};
+// A direction bit with zero magnitude has no signed integer equivalent.
+inline constexpr int DSJSBackwardZero = -32;
 } // namespace llvm::TMS340
 
 #endif

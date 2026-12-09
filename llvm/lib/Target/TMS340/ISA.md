@@ -818,6 +818,31 @@ and [truncation checks][jump-relative-truncated] cover both CPUs.
 [jump-relative-truncated]:
   ../../../test/MC/TMS340/jump-relative-truncated.txt
 
+### Decrement and skip jumps
+
+All four forms tie the counter input to its definition. `DSJEQ` updates
+the counter only when Z is set, and `DSJNE` only when Z is clear.
+When the counter is decremented, the branch is taken if it remains
+nonzero.
+
+`DSJ`, `DSJEQ`, and `DSJNE` start at `0x0d80`, `0x0da0`, and
+`0x0dc0`. They put the register in bits 4-0 and the signed word
+displacement in the second word. `DSJS` starts at `0x3800` and
+encodes the direction in bit 10, displacement magnitude in bits 9-5,
+and register in bits 4-0. Displacements are measured from the end of
+the instruction. The printed `, B` suffix retains the backward bit
+when the magnitude is zero.
+
+See TMS34010 pp. 12-70 through 12-75 and TMS34020 pp. 13-103 through
+13-108. [TI manuals][guides]
+
+[Round trips and MC operands][jump-loop], [diagnostics][jump-loop-invalid],
+and [truncation checks][jump-loop-truncated] cover both CPUs.
+
+[jump-loop]: ../../../test/MC/TMS340/jump-loop.s
+[jump-loop-invalid]: ../../../test/MC/TMS340/jump-loop-invalid.s
+[jump-loop-truncated]: ../../../test/MC/TMS340/jump-loop-truncated.txt
+
 [guides]: https://bitsavers.org/components/ti/TMS340xx/
 [td]: TMS340.td
 [round-trip]: ../../../test/MC/TMS340/movk.s

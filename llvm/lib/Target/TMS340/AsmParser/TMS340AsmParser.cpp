@@ -77,6 +77,8 @@ private:
   bool parseOptionalFieldSelector(MCOperand &Field, SMRange &Range);
   bool parseBitAddress(MCOperand &Operand, SMRange &Range);
   bool parsePCOffset(int64_t &Words, SMLoc &Start);
+  bool parseLoopJump(StringRef Name, SMLoc NameLoc, unsigned Opcode,
+                     OperandVector &Operands);
   bool parseRelativeJump(StringRef Name, SMLoc NameLoc,
                          OperandVector &Operands);
   bool parseAbsoluteJump(StringRef Name, SMLoc NameLoc,
@@ -305,6 +307,43 @@ bool TMS340AsmParser::parsePCOffset(int64_t &Words, SMLoc &Start) {
   if (Bits % 16)
     return Error(Start, "branch target must be aligned to 16 bits");
   Words = Bits / 16;
+  return false;
+}
+
+bool TMS340AsmParser::parseLoopJump(StringRef Name, SMLoc NameLoc,
+                                    unsigned Opcode, OperandVector &Operands) {
+  MCAsmParser &Parser = getParser();
+  MCRegister Counter;
+  SMLoc RegStart, RegEnd, TargetStart;
+  int64_t Words;
+  if (parseRegister(Counter, RegStart, RegEnd) || Parser.parseComma() ||
+      parsePCOffset(Words, TargetStart))
+    return true;
+  SMLoc TargetEnd = Parser.getTok().getLoc();
+  const bool IsShort = Opcode == TMS340::DSJS;
+  int64_t Offset = Words - (IsShort ? 1 : 2);
+  if (IsShort && parseOptionalToken(AsmToken::Comma)) {
+    if (Offset || !Parser.getTok().is(AsmToken::Identifier) ||
+        !Parser.getTok().getIdentifier().equals_insensitive("B"))
+      return Error(Parser.getTok().getLoc(),
+                   "expected 'B' for the backward zero displacement");
+    Parser.Lex();
+    Offset = TMS340::DSJSBackwardZero;
+  } else if (IsShort && (Offset < -31 || Offset > 31)) {
+    return Error(TargetStart,
+                 "DSJS displacement must be between -31 and 31 words");
+  } else if (!IsShort && !isInt<16>(Offset)) {
+    return Error(TargetStart,
+                 "relative jump displacement does not fit signed 16 bits");
+  }
+  if (Parser.parseEOL())
+    return true;
+
+  Operands.push_back(std::make_unique<TMS340Operand>(Name, NameLoc, Opcode));
+  Operands.push_back(std::make_unique<TMS340Operand>(
+      MCOperand::createImm(Offset), TargetStart, TargetEnd));
+  Operands.push_back(std::make_unique<TMS340Operand>(
+      MCOperand::createReg(Counter), RegStart, RegEnd));
   return false;
 }
 
@@ -588,6 +627,14 @@ bool TMS340AsmParser::parseInstruction(ParseInstructionInfo &, StringRef Name,
     return parseAbsoluteJump(Name, NameLoc, Operands);
   if (Name.starts_with_insensitive("JR"))
     return parseRelativeJump(Name, NameLoc, Operands);
+  const unsigned LoopOpcode = StringSwitch<unsigned>(Name)
+                                  .CaseLower("DSJ", TMS340::DSJ)
+                                  .CaseLower("DSJEQ", TMS340::DSJEQ)
+                                  .CaseLower("DSJNE", TMS340::DSJNE)
+                                  .CaseLower("DSJS", TMS340::DSJS)
+                                  .Default(0);
+  if (LoopOpcode)
+    return parseLoopJump(Name, NameLoc, LoopOpcode, Operands);
   if (Name.equals_insensitive("NOP")) {
     if (getParser().parseEOL())
       return true;

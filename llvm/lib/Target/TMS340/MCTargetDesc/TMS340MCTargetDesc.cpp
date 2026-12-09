@@ -62,6 +62,7 @@ public:
 
 private:
   void printOperand(const MCInst *MI, unsigned OpNo, raw_ostream &OS);
+  void printShortLoopTarget(const MCInst *MI, unsigned OpNo, raw_ostream &OS);
   void printRelativeTarget(const MCInst *MI, unsigned OpNo, raw_ostream &OS);
   void printLongImmRegister(const MCInst *MI, unsigned OpNo, raw_ostream &OS);
 };
@@ -83,6 +84,9 @@ private:
                              const MCSubtargetInfo &STI) const;
   uint32_t getOperandBitOffset(const MCInst &MI, unsigned OpNo,
                                const MCSubtargetInfo &STI) const;
+  void encodeShortLoopTarget(const MCInst &MI, unsigned OpNo, APInt &Value,
+                             SmallVectorImpl<MCFixup> &Fixups,
+                             const MCSubtargetInfo &STI) const;
   void encodeBitAddress(const MCInst &MI, unsigned OpNo, APInt &Value,
                         SmallVectorImpl<MCFixup> &Fixups,
                         const MCSubtargetInfo &STI) const;
@@ -152,6 +156,14 @@ void TMS340InstPrinter::printOperand(const MCInst *MI, unsigned OpNo,
     OS << Op.getImm();
 }
 
+void TMS340InstPrinter::printShortLoopTarget(const MCInst *MI, unsigned OpNo,
+                                             raw_ostream &OS) {
+  if (MI->getOperand(OpNo).getImm() == TMS340::DSJSBackwardZero)
+    OS << "$+16, B";
+  else
+    printRelativeTarget(MI, OpNo, OS);
+}
+
 void TMS340InstPrinter::printRelativeTarget(const MCInst *MI, unsigned OpNo,
                                             raw_ostream &OS) {
   const int64_t Size = MII.get(MI->getOpcode()).getSize();
@@ -187,6 +199,14 @@ void TMS340MCCodeEmitter::encodeInstruction(const MCInst &MI,
         Bytes,
         static_cast<uint16_t>(Encoding.extractBitsAsZExtValue(16, I * 8)),
         llvm::endianness::little);
+}
+
+void TMS340MCCodeEmitter::encodeShortLoopTarget(const MCInst &MI, unsigned OpNo,
+                                                APInt &Value,
+                                                SmallVectorImpl<MCFixup> &,
+                                                const MCSubtargetInfo &) const {
+  const int64_t Offset = MI.getOperand(OpNo).getImm();
+  Value = Offset < 0 ? 0x20 | (-Offset & 0x1f) : Offset;
 }
 
 void TMS340MCCodeEmitter::encodeBitAddress(const MCInst &MI, unsigned OpNo,

@@ -175,6 +175,17 @@ static DecodeStatus decodeSameFileWithField(MCInst &Inst, const InsnType &Insn,
   return decodeMoveFieldSelector(Inst, Insn);
 }
 
+static DecodeStatus decodeShortLoopTarget(MCInst &Inst, uint64_t Encoding,
+                                          uint64_t Address,
+                                          const MCDisassembler *Decoder) {
+  const int64_t Magnitude = Encoding & 0x1f;
+  const int64_t Words = Encoding == 0x20  ? TMS340::DSJSBackwardZero
+                        : Encoding & 0x20 ? -Magnitude
+                                          : Magnitude;
+  Inst.addOperand(MCOperand::createImm(Words));
+  return MCDisassembler::Success;
+}
+
 #include "TMS340GenDisassemblerTables.inc"
 
 static unsigned getInstructionSize(uint16_t Word) {
@@ -209,6 +220,9 @@ static unsigned getInstructionSize(uint16_t Word) {
   case 0x0b00: // ADDIW
   case 0x0b40: // CMPIW
   case 0x0be0: // SUBIW
+  case 0x0d80: // DSJ
+  case 0x0da0: // DSJEQ
+  case 0x0dc0: // DSJNE
     return 4;
   case 0x05e0: // MOVBra
   case 0x07e0: // MOVBar

@@ -626,6 +626,47 @@ def JRNL : LongRelativeJump<14, "JRN">;
 def JRNN : ShortRelativeJump<15, "JRNN">;
 def JRNNL : LongRelativeJump<15, "JRNN">;
 
+def ShortLoopTarget : RelativeJumpTarget<"decodeShortLoopTarget"> {
+  let PrintMethod = "printShortLoopTarget";
+  let EncoderMethod = "encodeShortLoopTarget";
+}
+
+class LoopJump<int Bytes, Operand Target, string Mnemonic> : Instruction {
+  bits<5> dst;
+  let Namespace = "TMS340";
+  let Size = Bytes;
+  let OutOperandList = (outs GR32:$dst);
+  let InOperandList = (ins GR32:$oldDst, Target:$target);
+  let Constraints = "$oldDst = $dst";
+  let AsmString = Mnemonic#"\t$dst, $target";
+  let isBranch = 1;
+  let isTerminator = 1;
+  let mayLoad = 0;
+  let mayStore = 0;
+  let hasSideEffects = 0;
+}
+
+class LongLoopJump<bits<11> Opcode, string Mnemonic>
+    : LoopJump<4, LongJumpTarget, Mnemonic> {
+  bits<32> Inst;
+  bits<16> target;
+  let Inst{15-5} = Opcode;
+  let Inst{4-0} = dst;
+  let Inst{31-16} = target;
+}
+
+def DSJ : LongLoopJump<0x06c, "DSJ">;
+def DSJEQ : LongLoopJump<0x06d, "DSJEQ">;
+def DSJNE : LongLoopJump<0x06e, "DSJNE">;
+
+def DSJS : LoopJump<2, ShortLoopTarget, "DSJS"> {
+  bits<16> Inst;
+  bits<6> target;
+  let Inst{15-11} = 0b00111;
+  let Inst{10-5} = target;
+  let Inst{4-0} = dst;
+}
+
 def NOP : Instruction {
   bits<16> Inst = 0x0300;
   let Namespace = "TMS340";
