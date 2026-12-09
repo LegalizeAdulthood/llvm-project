@@ -753,6 +753,46 @@ cover both CPUs and LLVM record [`JUMP`][td].
 [jump-register]: ../../../test/MC/TMS340/jump-register.s
 [jump-register-invalid]: ../../../test/MC/TMS340/jump-register-invalid.s
 
+### `JAcc Address`
+
+The first word is `1100 CCCC 10000000`, followed by the 32-bit bit
+address, low word first. The CPU clears the low four bits of the
+address when writing the PC. The assembler retains those bits in
+the encoded operand and uses `R_TMS340_BIT32` for symbolic addresses.
+
+| Code | Canonical suffix | Other TI suffixes |
+| --- | --- | --- |
+| 0 | UC |  |
+| 1 | P |  |
+| 2 | LS | YLE |
+| 3 | HI | YGT |
+| 4 | LT | XLE |
+| 5 | GE | XGT |
+| 6 | LE |  |
+| 7 | GT |  |
+| 8 | LO | C, B, YN |
+| 9 | HS | NC, NB, YNC, YNN |
+| A | EQ | Z, YZ |
+| B | NE | NZ, YNZ |
+| C | V | XN |
+| D | NV | XNN |
+| E | N | XZ |
+| F | NN | XNZ |
+
+See the TMS34010 User's Guide pp. 12-92 and 12-93, the TMS34020
+User's Guide Jump Absolute Conditional entry, and the TMS34010
+Assembly Language Tools User's Guide p. 6-31. [TI manuals][guides]
+
+[Round trips][jump-absolute], [diagnostics][jump-absolute-invalid],
+[truncation checks][jump-absolute-truncated], and
+[relocations][jump-absolute-symbolic] cover both CPUs.
+
+[jump-absolute]: ../../../test/MC/TMS340/jump-absolute.s
+[jump-absolute-invalid]: ../../../test/MC/TMS340/jump-absolute-invalid.s
+[jump-absolute-truncated]:
+  ../../../test/MC/TMS340/jump-absolute-truncated.txt
+[jump-absolute-symbolic]: ../../../test/MC/TMS340/jump-absolute-symbolic.s
+
 [guides]: https://bitsavers.org/components/ti/TMS340xx/
 [td]: TMS340.td
 [round-trip]: ../../../test/MC/TMS340/movk.s

@@ -75,6 +75,9 @@ private:
   bool parseOptionalDisplacement(MCOperand &Offset, SMRange &Range);
   bool parseMoveOperand(MoveOperand &Operand);
   bool parseOptionalFieldSelector(MCOperand &Field, SMRange &Range);
+  bool parseBitAddress(MCOperand &Operand, SMRange &Range);
+  bool parseAbsoluteJump(StringRef Name, SMLoc NameLoc,
+                         OperandVector &Operands);
   bool parseJumpRegister(StringRef Name, SMLoc NameLoc,
                          OperandVector &Operands);
   bool parseSetField(StringRef Name, SMLoc NameLoc, OperandVector &Operands);
@@ -186,25 +189,29 @@ bool TMS340AsmParser::parseOptionalDisplacement(MCOperand &Offset,
   return false;
 }
 
+bool TMS340AsmParser::parseBitAddress(MCOperand &Operand, SMRange &Range) {
+  MCAsmParser &Parser = getParser();
+  SMLoc Start = Parser.getTok().getLoc();
+  const MCExpr *Expr;
+  if (Parser.parseExpression(Expr))
+    return true;
+  Range = {Start, Parser.getTok().getLoc()};
+  int64_t Address;
+  if (Expr->evaluateAsAbsolute(Address,
+                               Parser.getStreamer().getAssemblerPtr())) {
+    if (!isUInt<32>(Address))
+      return Error(Start, "bit address does not fit in unsigned 32 bits");
+    Operand = MCOperand::createImm(Address);
+  } else {
+    Operand = MCOperand::createExpr(Expr);
+  }
+  return false;
+}
+
 bool TMS340AsmParser::parseMoveOperand(MoveOperand &Operand) {
   MCAsmParser &Parser = getParser();
-  if (parseOptionalToken(AsmToken::At)) {
-    SMLoc Start = Parser.getTok().getLoc();
-    const MCExpr *Expr;
-    if (Parser.parseExpression(Expr))
-      return true;
-    Operand.Range = {Start, Parser.getTok().getLoc()};
-    int64_t Address;
-    if (Expr->evaluateAsAbsolute(Address,
-                                 Parser.getStreamer().getAssemblerPtr())) {
-      if (!isUInt<32>(Address))
-        return Error(Start, "bit address does not fit in unsigned 32 bits");
-      Operand.Value = MCOperand::createImm(Address);
-    } else {
-      Operand.Value = MCOperand::createExpr(Expr);
-    }
-    return false;
-  }
+  if (parseOptionalToken(AsmToken::At))
+    return parseBitAddress(Operand.Value, Operand.Range);
 
   const bool PreDecrement = parseOptionalToken(AsmToken::Minus);
   Operand.Indirect = parseOptionalToken(AsmToken::Star);
@@ -239,6 +246,62 @@ bool TMS340AsmParser::parseOptionalFieldSelector(MCOperand &Field,
     return Error(Start, "field selector must be 0 or 1");
   Field = MCOperand::createImm(Value);
   Range = {Start, Parser.getTok().getLoc()};
+  return false;
+}
+
+static unsigned getJumpCondition(StringRef Suffix) {
+  return StringSwitch<unsigned>(Suffix)
+      .CaseLower("UC", 0)
+      .CaseLower("P", 1)
+      .CaseLower("LS", 2)
+      .CaseLower("HI", 3)
+      .CaseLower("LT", 4)
+      .CaseLower("GE", 5)
+      .CaseLower("LE", 6)
+      .CaseLower("GT", 7)
+      .CaseLower("LO", 8)
+      .CaseLower("HS", 9)
+      .CaseLower("EQ", 10)
+      .CaseLower("NE", 11)
+      .CaseLower("V", 12)
+      .CaseLower("NV", 13)
+      .CaseLower("N", 14)
+      .CaseLower("NN", 15)
+      .CaseLower("YLE", 2)
+      .CaseLower("YGT", 3)
+      .CaseLower("XLE", 4)
+      .CaseLower("XGT", 5)
+      .CaseLower("C", 8)
+      .CaseLower("B", 8)
+      .CaseLower("YN", 8)
+      .CaseLower("NC", 9)
+      .CaseLower("NB", 9)
+      .CaseLower("YNC", 9)
+      .CaseLower("YNN", 9)
+      .CaseLower("Z", 10)
+      .CaseLower("YZ", 10)
+      .CaseLower("NZ", 11)
+      .CaseLower("YNZ", 11)
+      .CaseLower("XN", 12)
+      .CaseLower("XNN", 13)
+      .CaseLower("XZ", 14)
+      .CaseLower("XNZ", 15)
+      .Default(16);
+}
+
+bool TMS340AsmParser::parseAbsoluteJump(StringRef Name, SMLoc NameLoc,
+                                        OperandVector &Operands) {
+  const unsigned Condition = getJumpCondition(Name.drop_front(2));
+  if (Condition == 16)
+    return Error(NameLoc, "unknown jump condition");
+  MCOperand Address;
+  SMRange Range;
+  if (parseBitAddress(Address, Range) || getParser().parseEOL())
+    return true;
+  const unsigned Opcode = TMS340::AbsoluteJumpOpcodes[Condition];
+  Operands.push_back(std::make_unique<TMS340Operand>(Name, NameLoc, Opcode));
+  Operands.push_back(
+      std::make_unique<TMS340Operand>(Address, Range.Start, Range.End));
   return false;
 }
 
@@ -459,6 +522,8 @@ bool TMS340AsmParser::parseInstruction(ParseInstructionInfo &, StringRef Name,
     return parseMove(Name, NameLoc, Operands);
   if (Name.equals_insensitive("JUMP"))
     return parseJumpRegister(Name, NameLoc, Operands);
+  if (Name.starts_with_insensitive("JA"))
+    return parseAbsoluteJump(Name, NameLoc, Operands);
   if (Name.equals_insensitive("SETF"))
     return parseSetField(Name, NameLoc, Operands);
   const unsigned FieldOpcode = StringSwitch<unsigned>(Name)

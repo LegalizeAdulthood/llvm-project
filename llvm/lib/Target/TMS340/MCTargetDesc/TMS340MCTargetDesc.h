@@ -21,4 +21,10 @@
 #define GET_SUBTARGETINFO_ENUM
 #include "TMS340GenSubtargetInfo.inc"
 
+namespace llvm::TMS340 {
+inline constexpr unsigned AbsoluteJumpOpcodes[] = {
+    JAUC, JAP,  JALS, JAHI, JALT, JAGE, JALE, JAGT,
+    JALO, JAHS, JAEQ, JANE, JAV,  JANV, JAN,  JANN};
+} // namespace llvm::TMS340
+
 #endif

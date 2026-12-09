@@ -180,6 +180,8 @@ static DecodeStatus decodeSameFileWithField(MCInst &Inst, const InsnType &Insn,
 static unsigned getInstructionSize(uint16_t Word) {
   if (Word == 0x0340 || (Word & 0xfdff) == 0x05c0) // MOVBaa, MOVEaa
     return 10;
+  if ((Word & 0xf0ff) == 0xc080) // JAcc
+    return 6;
 
   switch (Word & 0xfc00) {
   case 0xac00: // MOVBrmo and MOVBmor

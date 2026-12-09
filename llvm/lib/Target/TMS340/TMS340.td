@@ -523,6 +523,46 @@ def BitAddress : Operand<i32> {
   let EncoderMethod = "encodeBitAddress";
 }
 
+class AbsoluteJump<bits<4> Condition, string Mnemonic>
+    : Instruction {
+  bits<48> Inst;
+  bits<32> target;
+
+  let Namespace = "TMS340";
+  let Size = 6;
+  let OutOperandList = (outs);
+  let InOperandList = (ins BitAddress:$target);
+  let AsmString = Mnemonic#"\t$target";
+  let isBranch = 1;
+  let isTerminator = 1;
+  let isBarrier = !eq(Condition, 0);
+  let mayLoad = 0;
+  let mayStore = 0;
+  let hasSideEffects = 0;
+
+  let Inst{15-12} = 0b1100;
+  let Inst{11-8} = Condition;
+  let Inst{7-0} = 0x80;
+  let Inst{47-16} = target;
+}
+
+def JAUC : AbsoluteJump<0, "JAUC">;
+def JAP : AbsoluteJump<1, "JAP">;
+def JALS : AbsoluteJump<2, "JALS">;
+def JAHI : AbsoluteJump<3, "JAHI">;
+def JALT : AbsoluteJump<4, "JALT">;
+def JAGE : AbsoluteJump<5, "JAGE">;
+def JALE : AbsoluteJump<6, "JALE">;
+def JAGT : AbsoluteJump<7, "JAGT">;
+def JALO : AbsoluteJump<8, "JALO">;
+def JAHS : AbsoluteJump<9, "JAHS">;
+def JAEQ : AbsoluteJump<10, "JAEQ">;
+def JANE : AbsoluteJump<11, "JANE">;
+def JAV : AbsoluteJump<12, "JAV">;
+def JANV : AbsoluteJump<13, "JANV">;
+def JAN : AbsoluteJump<14, "JAN">;
+def JANN : AbsoluteJump<15, "JANN">;
+
 class FieldMoveAbsolute<bits<11> Opcode, dag Outs, dag Ins>
     : LongImmInst<Opcode, "MOVE", Outs, Ins> {
   bit selector;
