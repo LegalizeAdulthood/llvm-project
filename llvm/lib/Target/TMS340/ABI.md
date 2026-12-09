@@ -231,16 +231,19 @@ clarifies the shared family field-state convention.
 
 ## Aggregates, variable arguments, and floating values
 
-- Pass a by-value aggregate in a contiguous program-stack slot.
+- Pass a by-value aggregate in contiguous program-stack storage.
   The older SPVU005A section 5.3 specifies 16-bit rounding. Family
-  5.01 passes the 37-bit reference argument in a 64-bit slot on both
-  CPUs. Use 32-bit slot rounding for the family ABI. Copy exactly
-  the record payload into the caller-provided result object.
+  5.01 passes a single-short record in a 32-bit slot and the 37-bit
+  reference argument in a 64-bit slot on both CPUs. Within an argument
+  the caller pushes the low-addressed word first. A partial final word
+  contains the remaining payload bytes and zero-filled slot padding.
 - For an aggregate result, push a 32-bit destination bit address
   after the declared arguments. The hidden destination is at FP
-  minus 32 bits. A zero destination suppresses the copy. The
-  reference call passes its actual destination, and the reference
-  callee checks for zero. See SPVU005A section 5.3.5.
+  minus 32 bits. The callee writes only the record payload into the
+  caller-owned result object. A zero destination discards the result.
+  Clang represents the argument as `byval` and the result as
+  `sret`. The backend redirects a zero destination to local stack
+  storage. See SPVU005A section 5.3.5.
 - Use the family 5.01 `stdarg.h` rule for the initial scalar
   implementation. The cursor starts at the last named argument and
   moves toward smaller bit addresses. Promoted integers and

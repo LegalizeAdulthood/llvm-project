@@ -678,6 +678,26 @@ static SDValue assertScalarExtension(SelectionDAG &DAG, const SDLoc &DL,
   return Value;
 }
 
+static uint64_t getByValSlotSize(const ISD::ArgFlagsTy &Flags) {
+  if (Flags.getNonZeroMemAlign() > Align(4))
+    reportFatalUsageError("unsupported TMS340 by-value argument alignment");
+  return alignTo(std::max(1U, Flags.getByValSize()), 4);
+}
+
+static SDValue selectResultDestination(SelectionDAG &DAG, const SDLoc &DL,
+                                       const Argument &Param, SDValue Dest) {
+  Type *ResultType = Param.getParamStructRetType();
+  const DataLayout &Layout = DAG.getDataLayout();
+  Align Alignment =
+      Param.getParamAlign().value_or(Layout.getABITypeAlign(ResultType));
+  // TI permits a zero destination when the caller discards the result.
+  auto &MFI = DAG.getMachineFunction().getFrameInfo();
+  uint64_t Size = Layout.getTypeAllocSize(ResultType).getFixedValue();
+  int FI = MFI.CreateStackObject(std::max<uint64_t>(1, Size), Alignment, false);
+  return DAG.getSelectCC(DL, Dest, DAG.getConstant(0, DL, MVT::i32),
+                         DAG.getFrameIndex(FI, MVT::i32), Dest, ISD::SETEQ);
+}
+
 SDValue TMS340TargetLowering::LowerFormalArguments(
     SDValue Chain, CallingConv::ID CC, bool IsVarArg,
     const SmallVectorImpl<ISD::InputArg> &Ins, const SDLoc &DL,
@@ -693,21 +713,38 @@ SDValue TMS340TargetLowering::LowerFormalArguments(
 
   // Fixed frame indices use byte offsets from the incoming A14. The
   // corresponding hardware addresses are converted to bits after layout.
-  int64_t Offset = -4;
+  auto &MFI = MF.getFrameInfo();
+  // The hidden result is always nearest A14, even when the IR lists it second.
+  int64_t Offset = F.hasStructRetAttr() ? -4 : 0;
   for (const ISD::InputArg &Arg : Ins) {
-    if (Arg.VT != MVT::i32 || Arg.Flags.isSRet() || Arg.Flags.isByVal() ||
-        Arg.Flags.isByRef() || Arg.Flags.isNest())
-      reportFatalUsageError("unsupported TMS340 scalar argument attributes");
-    int FI = MF.getFrameInfo().CreateFixedObject(4, Offset, true);
+    const ISD::ArgFlagsTy &Flags = Arg.Flags;
+    if (Arg.VT != MVT::i32 || Flags.isByRef() || Flags.isNest() ||
+        Flags.isInAlloca() || Flags.isPreallocated())
+      reportFatalUsageError("unsupported TMS340 argument attributes");
+
+    const Argument &Param = *F.getArg(Arg.OrigArgIndex);
+    bool ByVal = Flags.isByVal();
+    uint64_t Size = ByVal ? getByValSlotSize(Flags) : 4;
+    if (!Flags.isSRet())
+      Offset -= static_cast<int64_t>(Size);
+    int FI = MFI.CreateFixedObject(Size, Flags.isSRet() ? -4 : Offset, !ByVal,
+                                   ByVal);
+    SDValue Address = DAG.getFrameIndex(FI, MVT::i32);
+    if (ByVal) {
+      InVals.push_back(Address);
+      continue;
+    }
+
     SDValue Load =
-        DAG.getLoad(MVT::i32, DL, Chain, DAG.getFrameIndex(FI, MVT::i32),
+        DAG.getLoad(MVT::i32, DL, Chain, Address,
                     MachinePointerInfo::getFixedStack(MF, FI), Align(4));
-    SDValue Value = F.getArg(Arg.OrigArgIndex)->getType()->isPointerTy()
+    SDValue Value = Param.getType()->isPointerTy()
                         ? rotatePointer(DAG, DL, Load, 29)
                         : Load;
+    if (Flags.isSRet())
+      Value = selectResultDestination(DAG, DL, Param, Value);
     InVals.push_back(assertScalarExtension(DAG, DL, Value, Arg));
     Chain = Load.getValue(1);
-    Offset -= 4;
   }
   return Chain;
 }
@@ -734,6 +771,39 @@ TMS340TargetLowering::LowerReturn(SDValue Chain, CallingConv::ID, bool,
                      DAG.getRegister(TMS340::A8, MVT::i32), Chain.getValue(1));
 }
 
+static SDValue pushByValArgument(SelectionDAG &DAG, const SDLoc &DL,
+                                 SDValue Chain, SDValue Source,
+                                 const ISD::ArgFlagsTy &Flags) {
+  const uint64_t Size = Flags.getByValSize();
+  const Align Alignment = Flags.getNonZeroMemAlign();
+  const uint64_t SlotSize = getByValSlotSize(Flags);
+  for (uint64_t Offset = 0; Offset < SlotSize; Offset += 4) {
+    SDValue Word = DAG.getConstant(0, DL, MVT::i32);
+    // Push the low-addressed word first. Read only the payload of a
+    // partial word and leave the slot padding zero.
+    uint64_t Bytes = std::min<uint64_t>(4, Size - Offset);
+    for (uint64_t Copied = 0; Copied < Bytes;) {
+      uint64_t Width = llvm::bit_floor(Bytes - Copied);
+      uint64_t At = Offset + Copied;
+      SDValue Address =
+          DAG.getObjectPtrOffset(DL, Source, TypeSize::getFixed(At));
+      MachinePointerInfo PtrInfo = MachinePointerInfo().getWithOffset(At);
+      Align LoadAlign = commonAlignment(Alignment, At);
+      MVT MemVT = MVT::getIntegerVT(8 * Width);
+      SDValue Part = DAG.getExtLoad(ISD::ZEXTLOAD, DL, MVT::i32, Chain, Address,
+                                    PtrInfo, MemVT, LoadAlign);
+      Chain = Part.getValue(1);
+      if (Copied)
+        Part = DAG.getNode(ISD::SHL, DL, MVT::i32, Part,
+                           DAG.getConstant(Copied * 8, DL, MVT::i32));
+      Word = DAG.getNode(ISD::OR, DL, MVT::i32, Word, Part);
+      Copied += Width;
+    }
+    Chain = DAG.getNode(TMS340ISD::PUSH_ARGUMENT, DL, MVT::Other, Chain, Word);
+  }
+  return Chain;
+}
+
 SDValue
 TMS340TargetLowering::LowerCall(CallLoweringInfo &CLI,
                                 SmallVectorImpl<SDValue> &InVals) const {
@@ -754,9 +824,9 @@ TMS340TargetLowering::LowerCall(CallLoweringInfo &CLI,
       }))
     reportFatalUsageError("TMS340 calls require scalar arguments");
   for (const ISD::OutputArg &Arg : CLI.Outs)
-    if (Arg.VT != MVT::i32 || Arg.Flags.isSRet() || Arg.Flags.isByVal() ||
-        Arg.Flags.isByRef() || Arg.Flags.isNest())
-      reportFatalUsageError("unsupported TMS340 scalar argument");
+    if (Arg.VT != MVT::i32 || Arg.Flags.isByRef() || Arg.Flags.isNest() ||
+        Arg.Flags.isInAlloca() || Arg.Flags.isPreallocated())
+      reportFatalUsageError("unsupported TMS340 argument attributes");
   if (CLI.Ins.size() > 1 ||
       (!CLI.Ins.empty() &&
        (CLI.Ins.front().VT != MVT::i32 || !isStackScalar(CLI.RetTy))))
@@ -766,12 +836,25 @@ TMS340TargetLowering::LowerCall(CallLoweringInfo &CLI,
   SDValue Chain = CLI.Chain;
   if (!CLI.OutVals.empty()) {
     Chain = DAG.getNode(TMS340ISD::SAVE_PROGRAM_SP, DL, MVT::Other, Chain);
+    SDValue ResultDest;
     for (unsigned I = CLI.OutVals.size(); I != 0; --I) {
       SDValue Arg = CLI.OutVals[I - 1];
+      const ISD::ArgFlagsTy &Flags = CLI.Outs[I - 1].Flags;
+      if (Flags.isSRet()) {
+        ResultDest = rotatePointer(DAG, DL, Arg, 3);
+        continue;
+      }
+      if (Flags.isByVal()) {
+        Chain = pushByValArgument(DAG, DL, Chain, Arg, Flags);
+        continue;
+      }
       if (CLI.Args[I - 1].Ty->isPointerTy())
         Arg = rotatePointer(DAG, DL, Arg, 3);
       Chain = DAG.getNode(TMS340ISD::PUSH_ARGUMENT, DL, MVT::Other, Chain, Arg);
     }
+    if (ResultDest)
+      Chain = DAG.getNode(TMS340ISD::PUSH_ARGUMENT, DL, MVT::Other, Chain,
+                          ResultDest);
   }
 
   MF.getFrameInfo().setHasCalls(true);
