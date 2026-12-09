@@ -1782,6 +1782,22 @@ See TMS34020 p. 13-67. [TI manuals][guides]
 [coprocessor-write-one-invalid]:
   ../../../test/MC/TMS340/coprocessor-write-one-invalid.s
 
+### Two-register writes to the coprocessor
+
+[`CMOVGC Rs1, Rs2, size, command [, ID]`][td] encodes both
+registers. Size 0 transfers two 32-bit values. Size 1 transfers
+one 64-bit value. The registers have independent bank bits. The first word
+is `0x0640` with Rs1 in bits 4-0. The low byte of the second
+word holds size in bit 7 and Rs2 in bits 4-0.
+
+[Round trips and CPU gating][coprocessor-write-pair] and
+[operand diagnostics][coprocessor-write-pair-invalid] cover
+this form. See TMS34020 p. 13-69. [TI manuals][guides]
+
+[coprocessor-write-pair]: ../../../test/MC/TMS340/coprocessor-write-pair.s
+[coprocessor-write-pair-invalid]:
+  ../../../test/MC/TMS340/coprocessor-write-pair-invalid.s
+
 [guides]: https://bitsavers.org/components/ti/TMS340xx/
 [td]: TMS340.td
 [round-trip]: ../../../test/MC/TMS340/movk.s

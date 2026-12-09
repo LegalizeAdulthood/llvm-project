@@ -1232,17 +1232,29 @@ bool TMS340AsmParser::parseCoprocessorWrite(StringRef Name, SMLoc NameLoc,
     return Error(NameLoc, "instruction requires: TMS34020");
 
   MCAsmParser &Parser = getParser();
-  MCRegister Src;
-  SMRange SrcRange;
-  CoprocessorOperand Command, ID;
-  if (parseRegister(Src, SrcRange.Start, SrcRange.End) || Parser.parseComma() ||
-      parseCoprocessorCommand(Command, ID) || Parser.parseEOL())
+  MCRegister Src, Second;
+  SMRange SrcRange, SecondRange;
+  CoprocessorOperand Size, Command, ID;
+  if (parseRegister(Src, SrcRange.Start, SrcRange.End) || Parser.parseComma())
+    return true;
+  bool HasSecond =
+      tryParseRegister(Second, SecondRange.Start, SecondRange.End).isSuccess();
+  if (HasSecond && (Parser.parseComma() ||
+                    parseCoprocessorImmediate("coprocessor size", 1, Size) ||
+                    Parser.parseComma()))
+    return true;
+  if (parseCoprocessorCommand(Command, ID) || Parser.parseEOL())
     return true;
 
-  Operands.push_back(
-      std::make_unique<TMS340Operand>(Name, NameLoc, TMS340::CMOVGC1));
+  Operands.push_back(std::make_unique<TMS340Operand>(
+      Name, NameLoc, HasSecond ? TMS340::CMOVGC2 : TMS340::CMOVGC1));
   Operands.push_back(std::make_unique<TMS340Operand>(
       MCOperand::createReg(Src), SrcRange.Start, SrcRange.End));
+  if (HasSecond) {
+    Operands.push_back(std::make_unique<TMS340Operand>(
+        MCOperand::createReg(Second), SecondRange.Start, SecondRange.End));
+    appendCoprocessorImmediates(Operands, {Size});
+  }
   appendCoprocessorImmediates(Operands, {Command, ID});
   return false;
 }
