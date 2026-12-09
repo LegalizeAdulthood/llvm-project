@@ -78,6 +78,8 @@ private:
   bool parseBitAddress(MCOperand &Operand, SMRange &Range,
                        bool KeepExpression = false);
   bool parseRelativeTarget(MCOperand &Target, SMRange &Range);
+  bool parseRelativeCall(StringRef Name, SMLoc NameLoc,
+                         OperandVector &Operands);
   bool parsePCOffset(int64_t &Words, SMLoc &Start);
   bool parseLoopJump(StringRef Name, SMLoc NameLoc, unsigned Opcode,
                      OperandVector &Operands);
@@ -326,6 +328,26 @@ bool TMS340AsmParser::parseRelativeTarget(MCOperand &Target, SMRange &Range) {
     return true;
   Target = MCOperand::createImm(Words);
   Range = {Start, getParser().getTok().getLoc()};
+  return false;
+}
+
+bool TMS340AsmParser::parseRelativeCall(StringRef Name, SMLoc NameLoc,
+                                        OperandVector &Operands) {
+  MCOperand Target;
+  SMRange Range;
+  if (parseRelativeTarget(Target, Range) || getParser().parseEOL())
+    return true;
+  if (Target.isImm()) {
+    const int64_t Offset = Target.getImm() - 2;
+    if (!isInt<16>(Offset))
+      return Error(Range.Start,
+                   "relative call displacement does not fit signed 16 bits");
+    Target = MCOperand::createImm(Offset);
+  }
+  Operands.push_back(
+      std::make_unique<TMS340Operand>(Name, NameLoc, TMS340::CALLR));
+  Operands.push_back(
+      std::make_unique<TMS340Operand>(Target, Range.Start, Range.End));
   return false;
 }
 
@@ -670,6 +692,8 @@ bool TMS340AsmParser::parseInstruction(ParseInstructionInfo &, StringRef Name,
     return parseControlRegister(Name, NameLoc, TMS340::CALL, Operands);
   if (Name.equals_insensitive("CALLA"))
     return parseAbsoluteControl(Name, NameLoc, TMS340::CALLA, Operands);
+  if (Name.equals_insensitive("CALLR"))
+    return parseRelativeCall(Name, NameLoc, Operands);
   if (Name.starts_with_insensitive("JA"))
     return parseAbsoluteJump(Name, NameLoc, Operands);
   if (Name.starts_with_insensitive("JR"))

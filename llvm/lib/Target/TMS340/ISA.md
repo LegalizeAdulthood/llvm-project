@@ -915,6 +915,27 @@ including TMS34010 p. 12-49. [TI manuals][guides]
   ../../../test/MC/TMS340/call-absolute-truncated.txt
 [call-absolute-symbolic]: ../../../test/MC/TMS340/call-absolute-symbolic.s
 
+### `CALLR Address`
+
+The opcode word `0x0d3f` is followed by a signed 16-bit word
+displacement from the end of the call. The call pushes the return PC
+even for a zero displacement. It uses the same bit-address
+calculation as the relative jumps. Local labels and bit addends are
+resolved at assembly time. Use `CALLA` for an external or
+cross-section target.
+
+See TMS34010 p. 12-50 and TMS34020 p. 13-50. [TI manuals][guides]
+
+[Round trips][call-relative], [diagnostics][call-relative-invalid],
+[truncation checks][call-relative-truncated], and
+[local targets][call-relative-local] cover both CPUs.
+
+[call-relative]: ../../../test/MC/TMS340/call-relative.s
+[call-relative-invalid]: ../../../test/MC/TMS340/call-relative-invalid.s
+[call-relative-truncated]:
+  ../../../test/MC/TMS340/call-relative-truncated.txt
+[call-relative-local]: ../../../test/MC/TMS340/call-relative-local.s
+
 [guides]: https://bitsavers.org/components/ti/TMS340xx/
 [td]: TMS340.td
 [round-trip]: ../../../test/MC/TMS340/movk.s

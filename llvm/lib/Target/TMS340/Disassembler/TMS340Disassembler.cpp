@@ -193,7 +193,7 @@ static unsigned getInstructionSize(uint16_t Word) {
     return 10;
   if ((Word & 0xf0ff) == 0xc080 || Word == 0x0d5f) // JAcc, CALLA
     return 6;
-  if ((Word & 0xf0ff) == 0xc000) // Long JRcc
+  if ((Word & 0xf0ff) == 0xc000 || Word == 0x0d3f) // Long JRcc, CALLR
     return 4;
 
   switch (Word & 0xfc00) {

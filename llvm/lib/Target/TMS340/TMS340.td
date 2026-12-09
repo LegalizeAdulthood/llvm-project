@@ -606,6 +606,13 @@ def LongJumpTarget : RelativeJumpTarget<"decodeSignedImmediate<16>"> {
   let EncoderMethod = "encodeRelativeTarget";
 }
 
+def CALLR : SubroutineCall<4, (ins LongJumpTarget:$target), "CALLR\t$target"> {
+  bits<32> Inst;
+  bits<16> target;
+  let Inst{15-0} = 0x0d3f;
+  let Inst{31-16} = target;
+}
+
 class ShortRelativeJump<bits<4> Condition, string Mnemonic>
     : DirectJump<Condition, 2, ShortJumpTarget, Mnemonic#"\t$target"> {
   bits<16> Inst;
