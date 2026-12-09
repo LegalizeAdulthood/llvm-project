@@ -7,15 +7,19 @@
 //===----------------------------------------------------------------------===//
 
 #include "MCTargetDesc/TMS340MCTargetDesc.h"
+#include "llvm/ADT/DenseMap.h"
 #include "llvm/ADT/STLExtras.h"
+#include "llvm/ADT/SmallString.h"
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/BinaryFormat/ELF.h"
 #include "llvm/MC/MCAssembler.h"
 #include "llvm/MC/MCObjectWriter.h"
 #include "llvm/MC/MCSectionELF.h"
+#include "llvm/MC/MCSymbolELF.h"
 #include "llvm/MC/MCValue.h"
 #include "llvm/Support/EndianStream.h"
 #include "llvm/Support/MathExtras.h"
+#include <algorithm>
 
 using namespace llvm;
 
@@ -28,6 +32,10 @@ constexpr uint16_t DataSection = 0x0040;
 constexpr uint16_t BSSSection = 0x0080;
 constexpr uint32_t FileHeaderSize = 20;
 constexpr uint32_t SectionHeaderSize = 40;
+constexpr uint32_t SymbolSize = 18;
+constexpr uint8_t ExternalSymbol = 2;
+constexpr uint8_t StaticSymbol = 3;
+constexpr uint8_t FileSymbol = 103;
 
 class TMS340COFFObjectWriter final : public MCObjectWriter {
   struct Section {
@@ -37,10 +45,24 @@ class TMS340COFFObjectWriter final : public MCObjectWriter {
     uint16_t Flags;
   };
 
+  struct Symbol {
+    StringRef Name;
+    uint32_t StringOffset;
+    uint32_t Value;
+    int16_t SectionNumber;
+    uint8_t Storage;
+  };
+
   raw_pwrite_stream &OS;
   support::endian::Writer W;
 
+  bool collectSymbols(ArrayRef<Section> Sections,
+                      SmallVectorImpl<Symbol> &Symbols,
+                      SmallString<128> &Strings) const;
   void writeSectionHeader(const Section &Sec);
+  void writeSymbol(const Symbol &Sym, bool HasAux);
+  void writeSymbols(ArrayRef<Section> Sections, ArrayRef<Symbol> Symbols,
+                    StringRef Strings);
 
 public:
   explicit TMS340COFFObjectWriter(raw_pwrite_stream &OS)
@@ -84,7 +106,7 @@ uint64_t TMS340COFFObjectWriter::writeObject() {
     Sections.push_back(
         {&Sec, static_cast<uint32_t>(alignTo(Size, 2)), 0, Flags});
   }
-  if (Sections.size() > UINT16_MAX) {
+  if (Sections.size() > INT16_MAX) {
     Asm->reportError(SMLoc(), "too many TI COFF sections");
     return 0;
   }
@@ -111,12 +133,27 @@ uint64_t TMS340COFFObjectWriter::writeObject() {
       return 0;
     }
   }
+  SmallVector<Symbol, 16> Symbols;
+  SmallString<128> Strings;
+  if (!collectSymbols(Sections, Symbols, Strings))
+    return 0;
+
+  const uint64_t NumSymbols =
+      2 * (Sections.size() + FileNames.size()) + Symbols.size();
+  const uint64_t StringSize = Strings.empty() ? 0 : 4 + Strings.size();
+  if (Offset + NumSymbols * SymbolSize + StringSize > UINT32_MAX) {
+    Asm->reportError(SMLoc(),
+                     "TI COFF symbol table exceeds the file size limit");
+    return 0;
+  }
   uint64_t Start = OS.tell();
 
   // TI TMS34010 Assembly Language Tools User's Guide, Appendix A.
   W.write<uint16_t>(FileMagic);
   W.write<uint16_t>(Sections.size());
-  OS.write_zeros(12); // Timestamp, symbol table pointer, and symbol count.
+  W.write<uint32_t>(0); // Timestamp.
+  W.write<uint32_t>(NumSymbols ? Offset : 0);
+  W.write<uint32_t>(NumSymbols);
   W.write<uint16_t>(0); // Relocatable objects omit the optional header.
   W.write<uint16_t>(NoLineNumbers | LittleEndianWords);
 
@@ -128,7 +165,112 @@ uint64_t TMS340COFFObjectWriter::writeObject() {
     Asm->writeSectionData(OS, Sec.MC);
     OS.write_zeros(Sec.Size - Asm->getSectionFileSize(*Sec.MC));
   }
+  writeSymbols(Sections, Symbols, Strings);
   return OS.tell() - Start;
+}
+
+bool TMS340COFFObjectWriter::collectSymbols(ArrayRef<Section> Sections,
+                                            SmallVectorImpl<Symbol> &Symbols,
+                                            SmallString<128> &Strings) const {
+  DenseMap<const MCSection *, int16_t> SectionNumbers;
+  for (auto [Index, Sec] : llvm::enumerate(Sections))
+    SectionNumbers[Sec.MC] = Index + 1;
+  for (const MCSymbol &Base : Asm->symbols()) {
+    const auto &Sym = static_cast<const MCSymbolELF &>(Base);
+    // The COFF section records already describe these symbols.
+    if (Sym.isTemporary() || Sym.getType() == ELF::STT_SECTION)
+      continue;
+    const unsigned Binding = Sym.getBinding();
+    if ((Binding != ELF::STB_LOCAL && Binding != ELF::STB_GLOBAL) ||
+        Sym.isCommon()) {
+      Asm->reportError(SMLoc(),
+                       Twine("unsupported TI COFF symbol: ") + Sym.getName());
+      return false;
+    }
+
+    const bool InSection = Sym.isInSection();
+    int16_t Number = Sym.isAbsolute() ? -1 : 0;
+    uint64_t Value = 0;
+    if (InSection) {
+      Number = SectionNumbers.lookup(&Sym.getSection());
+      if (!Number || !Asm->getSymbolOffset(Sym, Value) ||
+          Value > UINT32_MAX / 8) {
+        Asm->reportError(SMLoc(), Twine("invalid TI COFF symbol address: ") +
+                                      Sym.getName());
+        return false;
+      }
+      Value *= 8;
+    } else if (Sym.isAbsolute()) {
+      if (!Asm->getSymbolOffset(Sym, Value) ||
+          (!isUInt<32>(Value) && !isInt<32>(static_cast<int64_t>(Value)))) {
+        Asm->reportError(SMLoc(), Twine("invalid TI COFF absolute symbol: ") +
+                                      Sym.getName());
+        return false;
+      }
+    }
+
+    StringRef Name = Sym.getName();
+    uint32_t StringOffset = 0;
+    if (Name.size() > 8) {
+      if (Strings.size() + Name.size() + 5 > UINT32_MAX) {
+        Asm->reportError(SMLoc(), "TI COFF string table exceeds 32 bits");
+        return false;
+      }
+      StringOffset = 4 + Strings.size();
+      Strings.append(Name);
+      Strings.push_back(0);
+    }
+    uint8_t Storage = Binding == ELF::STB_GLOBAL || Sym.isUndefined()
+                          ? ExternalSymbol
+                          : StaticSymbol;
+    Symbols.push_back(
+        {Name, StringOffset, static_cast<uint32_t>(Value), Number, Storage});
+  }
+  std::stable_partition(Symbols.begin(), Symbols.end(), [](const Symbol &Sym) {
+    return Sym.Storage == StaticSymbol;
+  });
+  return true;
+}
+
+void TMS340COFFObjectWriter::writeSymbol(const Symbol &Sym, bool HasAux) {
+  if (Sym.StringOffset) {
+    W.write<uint32_t>(0);
+    W.write<uint32_t>(Sym.StringOffset);
+  } else {
+    OS << Sym.Name;
+    OS.write_zeros(8 - Sym.Name.size());
+  }
+  W.write<uint32_t>(Sym.Value);
+  W.write<int16_t>(Sym.SectionNumber);
+  W.write<uint16_t>(0); // No type information for an assembly symbol.
+  W.write<uint8_t>(Sym.Storage);
+  W.write<uint8_t>(HasAux);
+}
+
+void TMS340COFFObjectWriter::writeSymbols(ArrayRef<Section> Sections,
+                                          ArrayRef<Symbol> Symbols,
+                                          StringRef Strings) {
+  for (auto [Index, Entry] : llvm::enumerate(FileNames)) {
+    // A.7.5 links the file symbols into a circular list.
+    uint32_t Next = Index + 1 == FileNames.size() ? 0 : (Index + 1) * 2;
+    writeSymbol({".file", 0, Next, -2, FileSymbol}, true);
+    StringRef Name = StringRef(Entry.first).take_front(14);
+    OS << Name;
+    OS.write_zeros(SymbolSize - Name.size());
+  }
+  for (auto [Index, Sec] : llvm::enumerate(Sections)) {
+    writeSymbol({Sec.MC->getName(), 0, 0, static_cast<int16_t>(Index + 1),
+                 StaticSymbol},
+                true);
+    W.write<uint32_t>(Sec.Size * 8);
+    OS.write_zeros(SymbolSize - 4);
+  }
+  for (const Symbol &Sym : Symbols)
+    writeSymbol(Sym, false);
+  if (!Strings.empty()) {
+    W.write<uint32_t>(4 + Strings.size());
+    OS << Strings;
+  }
 }
 
 void TMS340COFFObjectWriter::writeSectionHeader(const Section &Sec) {
