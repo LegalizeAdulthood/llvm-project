@@ -163,12 +163,28 @@ public:
                                     bool Resolved) const override;
   void relaxInstruction(MCInst &Inst,
                         const MCSubtargetInfo &STI) const override;
-  bool writeNopData(raw_ostream &, uint64_t Count,
-                    const MCSubtargetInfo *) const override {
-    return Count == 0;
+  unsigned getMaximumNopSize(const MCSubtargetInfo &) const override {
+    return 2;
   }
+  bool writeNopData(raw_ostream &OS, uint64_t Count,
+                    const MCSubtargetInfo *) const override;
 };
 } // namespace
+
+bool TMS340AsmBackend::writeNopData(raw_ostream &OS, uint64_t Count,
+                                    const MCSubtargetInfo *) const {
+  if (Count % 2)
+    return false;
+  uint64_t Words = Count / 2;
+  if (UseTICOFF && Words > 1 && Words <= 128) {
+    support::endian::write<uint16_t>(OS, 0xc000 | (Words - 1),
+                                     llvm::endianness::little);
+    --Words;
+  }
+  for (uint64_t I = 0; I != Words; ++I)
+    support::endian::write<uint16_t>(OS, 0x0300, llvm::endianness::little);
+  return true;
+}
 
 TMS340MCAsmInfo::TMS340MCAsmInfo(const Triple &, const MCTargetOptions &Options)
     : MCAsmInfo(Options) {

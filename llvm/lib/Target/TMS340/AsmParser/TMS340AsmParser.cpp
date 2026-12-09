@@ -12,6 +12,7 @@
 #include "llvm/ADT/APFloat.h"
 #include "llvm/ADT/APSInt.h"
 #include "llvm/ADT/DenseMap.h"
+#include "llvm/ADT/DenseSet.h"
 #include "llvm/ADT/StringSwitch.h"
 #include "llvm/ADT/Twine.h"
 #include "llvm/BinaryFormat/ELF.h"
@@ -76,6 +77,8 @@ private:
     unsigned Available = 0;
   };
   DenseMap<MCSectionSubPair, BitTail> BitTails;
+  DenseSet<MCSectionSubPair> SectionsWithUnalignedData;
+  void prepareTIInstruction();
 
   MCRegister lookupRegister(StringRef Name);
   bool parseRegister(MCRegister &Reg, SMLoc &Start, SMLoc &End) override;
@@ -184,6 +187,7 @@ private:
   void emitAbsoluteField(MCStreamer &Out, uint32_t Value, unsigned Width);
   void emitRelocatableField(MCStreamer &Out, const MCExpr *Value, SMLoc Loc);
   bool parseField(StringRef Label = {}, SMLoc Loc = {});
+  bool parseTIAlignment(bool Cache, StringRef Label = {}, SMLoc Loc = {});
   void reserveBits(MCStreamer &Out, uint64_t Bits);
   bool parseBitReservation(bool LabelAtEnd, StringRef Label = {},
                            SMLoc Loc = {});
@@ -1471,8 +1475,12 @@ bool TMS340AsmParser::parseTIIntegerData(unsigned Size, StringRef Label,
   MCStreamer &Out = Parser.getStreamer();
   if (Parser.checkForValidSection())
     return true;
-  if (Size > 1)
+  if (Size > 1) {
     Out.emitValueToAlignment(Align(2));
+    SectionsWithUnalignedData.erase(Out.getCurrentSection());
+  } else {
+    SectionsWithUnalignedData.insert(Out.getCurrentSection());
+  }
   if (!Label.empty()) {
     MCSymbol *Sym = getNewTILabel(Label, Loc);
     if (!Sym)
@@ -1509,6 +1517,7 @@ bool TMS340AsmParser::parseTIFloat(unsigned Size, StringRef Label, SMLoc Loc) {
   MCStreamer &Out = Parser.getStreamer();
   if (Parser.checkForValidSection())
     return true;
+  SectionsWithUnalignedData.insert(Out.getCurrentSection());
   if (!Label.empty()) {
     MCSymbol *Sym = getNewTILabel(Label, Loc);
     if (!Sym)
@@ -1568,6 +1577,7 @@ bool TMS340AsmParser::parseTIString(StringRef Label, SMLoc Loc) {
   MCStreamer &Out = Parser.getStreamer();
   if (Parser.checkForValidSection())
     return true;
+  SectionsWithUnalignedData.insert(Out.getCurrentSection());
   if (!Label.empty()) {
     MCSymbol *Sym = getNewTILabel(Label, Loc);
     if (!Sym)
@@ -1676,12 +1686,51 @@ void TMS340AsmParser::emitRelocatableField(MCStreamer &Out, const MCExpr *Value,
   Tail = {Out.getCurrentFragment(), Out.getCurFragSize() - 1, Tail.Available};
 }
 
+void TMS340AsmParser::prepareTIInstruction() {
+  MCStreamer &Out = getParser().getStreamer();
+  if (SectionsWithUnalignedData.erase(Out.getCurrentSection()))
+    Out.emitValueToAlignment(Align(2));
+}
+
+bool TMS340AsmParser::parseTIAlignment(bool Cache, StringRef Label, SMLoc Loc) {
+  MCAsmParser &Parser = getParser();
+  MCStreamer &Out = Parser.getStreamer();
+  if (Parser.checkForValidSection() || Parser.parseEOL())
+    return true;
+
+  SectionsWithUnalignedData.erase(Out.getCurrentSection());
+  if (Out.hasRawTextSupport()) {
+    Out.emitRawText(Cache ? "\t.align" : "\t.even");
+  } else {
+    Out.emitValueToAlignment(Align(2));
+    if (Cache) {
+      const Align Boundary(getSTI().hasFeature(TMS340::FeatureTMS34020) ? 128
+                                                                        : 64);
+      MCSection *Sec = Out.getCurrentSectionOnly();
+      if (Sec->isBssSection())
+        Out.emitValueToAlignment(Boundary);
+      else
+        Out.emitCodeAlignment(Boundary, getSTI());
+      if (MCAssembler *Asm = Out.getAssemblerPtr())
+        setTMS340COFFCacheAlignment(Asm->getWriter(), *Sec);
+    }
+  }
+  if (!Label.empty()) {
+    MCSymbol *Sym = getNewTILabel(Label, Loc);
+    if (!Sym)
+      return true;
+    Out.emitLabel(Sym, Loc);
+  }
+  return false;
+}
+
 bool TMS340AsmParser::parseField(StringRef Label, SMLoc Loc) {
   MCAsmParser &Parser = getParser();
   MCStreamer &Out = Parser.getStreamer();
   const SMLoc ValueLoc = Parser.getTok().getLoc();
   const MCExpr *Value;
   int64_t Width = 32;
+  SectionsWithUnalignedData.insert(Out.getCurrentSection());
   if (Parser.checkForValidSection() || parseDataExpr(Value))
     return true;
   if (parseOptionalToken(AsmToken::Comma)) {
@@ -1769,6 +1818,8 @@ bool TMS340AsmParser::parseBitReservation(bool LabelAtEnd, StringRef Label,
                       (LabelAtEnd ? "\t.bes " : "\t.space ") + Twine(Bits));
     return false;
   }
+
+  SectionsWithUnalignedData.insert(Out.getCurrentSection());
 
   // GSPA places a .bes label at the position immediately after the range.
   if (Sym && !LabelAtEnd) {
@@ -1903,6 +1954,10 @@ ParseStatus TMS340AsmParser::parseLabeledDirective(StringRef Label, SMLoc Loc) {
   if (!Op.is(AsmToken::Identifier))
     return ParseStatus::NoMatch;
   StringRef Name = Op.getIdentifier();
+  if (HasColon && !Name.starts_with(".")) {
+    prepareTIInstruction();
+    return ParseStatus::NoMatch;
+  }
   const bool IsUsect = Name.equals_insensitive(".usect");
   const unsigned IntegerSize = getTIIntegerSize(Name.lower());
   const bool IsString = Name.equals_insensitive(".string");
@@ -1910,8 +1965,10 @@ ParseStatus TMS340AsmParser::parseLabeledDirective(StringRef Label, SMLoc Loc) {
   const bool IsBes = Name.equals_insensitive(".bes");
   const bool IsReservation = IsBes || Name.equals_insensitive(".space");
   const bool IsField = Name.equals_insensitive(".field");
+  const bool IsCacheAlign = Name.equals_insensitive(".align");
+  const bool IsAlignment = IsCacheAlign || Name.equals_insensitive(".even");
   if (!IsUsect && !IntegerSize && !IsString && !FloatSize && !IsReservation &&
-      !IsField && !Name.equals_insensitive(".set"))
+      !IsField && !IsAlignment && !Name.equals_insensitive(".set"))
     return ParseStatus::NoMatch;
   if (HasColon)
     Parser.Lex();
@@ -1926,6 +1983,8 @@ ParseStatus TMS340AsmParser::parseLabeledDirective(StringRef Label, SMLoc Loc) {
     return parseBitReservation(IsBes, Label, Loc);
   if (IsField)
     return parseField(Label, Loc);
+  if (IsAlignment)
+    return parseTIAlignment(IsCacheAlign, Label, Loc);
   return IsUsect ? parseUsect(Label, Loc) : parseEquate(Label);
 }
 
@@ -1984,6 +2043,8 @@ ParseStatus TMS340AsmParser::parseDirective(AsmToken DirectiveID) {
       return parseBitReservation(Name.equals_insensitive(".bes"));
     if (Name.equals_insensitive(".field"))
       return parseField();
+    if (Name.equals_insensitive(".align") || Name.equals_insensitive(".even"))
+      return parseTIAlignment(Name.equals_insensitive(".align"));
   }
   if (getSTI().hasFeature(TMS340::FeatureTICOFF) &&
       DirectiveID.getIdentifier().equals_insensitive(".sect"))
@@ -2044,6 +2105,8 @@ bool TMS340AsmParser::parseImmediateWidth(StringRef Name, SMLoc ImmLoc,
 
 bool TMS340AsmParser::parseInstruction(ParseInstructionInfo &, StringRef Name,
                                        SMLoc NameLoc, OperandVector &Operands) {
+  if (getSTI().hasFeature(TMS340::FeatureTICOFF))
+    prepareTIInstruction();
   if (Name.equals_insensitive("MOVB") || Name.equals_insensitive("MOVE"))
     return parseMove(Name, NameLoc, Operands);
   if (Name.equals_insensitive("SWAPF"))

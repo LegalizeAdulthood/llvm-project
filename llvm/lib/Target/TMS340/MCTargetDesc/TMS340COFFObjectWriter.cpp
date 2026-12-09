@@ -76,6 +76,7 @@ class TMS340COFFObjectWriter final : public MCObjectWriter {
   const uint16_t FileFlags;
   DenseMap<const MCSymbol *, int8_t> SymbolBitOffsets;
   DenseSet<const MCSymbol *> OptionalImports;
+  DenseSet<const MCSection *> CacheAlignedSections;
 
   uint64_t toBitAddress(const MCSymbol &Sym, uint64_t Offset) const;
   DenseMap<const MCSection *, SmallVector<Relocation, 4>> Relocations;
@@ -101,6 +102,7 @@ public:
   void reset() override;
   void setSymbolBitOffset(const MCSymbol &Sym, int8_t Offset);
   void setOptionalImport(const MCSymbol &Sym);
+  void setCacheAlignment(const MCSection &Sec);
   int64_t getAddressDifference(int64_t ByteDifference, const MCSymbol &A,
                                const MCSymbol &B) const override;
   uint64_t writeObject() override;
@@ -193,6 +195,7 @@ void TMS340COFFObjectWriter::reset() {
   Relocations.clear();
   SymbolBitOffsets.clear();
   OptionalImports.clear();
+  CacheAlignedSections.clear();
   MCObjectWriter::reset();
 }
 
@@ -216,9 +219,14 @@ uint64_t TMS340COFFObjectWriter::writeObject() {
       Asm->reportError(SMLoc(), "TI COFF section size exceeds 32 bits");
       return 0;
     }
-    const uint16_t Flags = IsBSS          ? BSSSection
-                           : Sec.isText() ? TextSection
-                                          : DataSection;
+    uint16_t Flags = IsBSS          ? BSSSection
+                     : Sec.isText() ? TextSection
+                                    : DataSection;
+    if (CacheAlignedSections.contains(&Sec)) {
+      // 0x0800 requests blocking; 0x0100/0x0200 encodes the CPU cache size.
+      const bool IsTMS34020 = FileFlags == FileFlags34020;
+      Flags = (Flags & ~0x0700) | (IsTMS34020 ? 0x0a00 : 0x0900);
+    }
     Sections.push_back(
         {&Sec, static_cast<uint32_t>(alignTo(Size, 2)), 0, Flags});
   }
@@ -240,7 +248,7 @@ uint64_t TMS340COFFObjectWriter::writeObject() {
   });
   uint64_t Offset = FileHeaderSize + Sections.size() * SectionHeaderSize;
   for (Section &Sec : Sections) {
-    if (!Sec.Size || Sec.Flags == BSSSection)
+    if (!Sec.Size || (Sec.Flags & BSSSection))
       continue;
     Sec.FileOffset = Offset;
     Offset += Sec.Size;
@@ -489,6 +497,15 @@ void TMS340COFFObjectWriter::setSymbolBitOffset(const MCSymbol &Sym,
 
 void TMS340COFFObjectWriter::setOptionalImport(const MCSymbol &Sym) {
   OptionalImports.insert(&Sym);
+}
+
+void TMS340COFFObjectWriter::setCacheAlignment(const MCSection &Sec) {
+  CacheAlignedSections.insert(&Sec);
+}
+
+void llvm::setTMS340COFFCacheAlignment(MCObjectWriter &Writer,
+                                       const MCSection &Sec) {
+  static_cast<TMS340COFFObjectWriter &>(Writer).setCacheAlignment(Sec);
 }
 
 void llvm::setTMS340COFFOptionalImport(MCObjectWriter &Writer,

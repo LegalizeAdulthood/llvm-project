@@ -25,6 +25,7 @@
 
 namespace llvm {
 class MCObjectWriter;
+class MCSection;
 class MCSymbol;
 class raw_pwrite_stream;
 
@@ -33,6 +34,7 @@ createTMS340COFFObjectWriter(raw_pwrite_stream &OS, bool IsTMS34020);
 void setTMS340COFFSymbolBitOffset(MCObjectWriter &Writer, const MCSymbol &Sym,
                                   int8_t Offset);
 void setTMS340COFFOptionalImport(MCObjectWriter &Writer, const MCSymbol &Sym);
+void setTMS340COFFCacheAlignment(MCObjectWriter &Writer, const MCSection &Sec);
 } // namespace llvm
 
 namespace llvm::TMS340 {
