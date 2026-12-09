@@ -343,6 +343,34 @@ def POPST : StatusStack<0x01c0, "POPST"> {
   let mayStore = 0;
 }
 
+class SoftwareTrap<dag Ins, string Assembly> : Instruction {
+  let Namespace = "TMS340";
+  let Size = 2;
+  let OutOperandList = (outs);
+  let InOperandList = Ins;
+  let AsmString = Assembly;
+  let isTrap = 1;
+  let mayLoad = 1; // Reads the vector.
+  let hasSideEffects = 1;
+}
+
+def TRAP : SoftwareTrap<(ins i32imm:$level), "TRAP\t$level"> {
+  bits<16> Inst;
+  bits<5> level;
+  let Uses = [SP];
+  let Defs = [SP];
+  let mayStore = 1;
+  let Inst{15-5} = 0x048;
+  let Inst{4-0} = level;
+}
+
+def TRAP0 : SoftwareTrap<(ins), "TRAP\t0"> {
+  bits<16> Inst = 0x0900;
+  let isTerminator = 1;
+  let isBarrier = 1;
+  let mayStore = 0;
+}
+
 def SETF : Instruction {
   bits<16> Inst;
   bits<5> fieldSize;

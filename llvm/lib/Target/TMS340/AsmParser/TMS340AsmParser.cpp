@@ -94,6 +94,7 @@ private:
                          uint16_t &Registers);
   bool parseRegisterTransfer(StringRef Name, SMLoc NameLoc, unsigned Opcode,
                              OperandVector &Operands);
+  bool parseTrap(StringRef Name, SMLoc NameLoc, OperandVector &Operands);
   bool parseSubroutineReturn(StringRef Name, SMLoc NameLoc,
                              OperandVector &Operands);
   bool parseControlRegister(StringRef Name, SMLoc NameLoc, unsigned Opcode,
@@ -559,6 +560,27 @@ bool TMS340AsmParser::parseRegisterTransfer(StringRef Name, SMLoc NameLoc,
   return false;
 }
 
+bool TMS340AsmParser::parseTrap(StringRef Name, SMLoc NameLoc,
+                                OperandVector &Operands) {
+  MCAsmParser &Parser = getParser();
+  SMLoc Start = Parser.getTok().getLoc();
+  int64_t Level;
+  if (Parser.parseAbsoluteExpression(Level))
+    return true;
+  if (!isUInt<5>(Level))
+    return Error(Start, "trap selector must be between 0 and 31");
+  SMLoc End = Parser.getTok().getLoc();
+  if (Parser.parseEOL())
+    return true;
+
+  const unsigned Opcode = Level ? TMS340::TRAP : TMS340::TRAP0;
+  Operands.push_back(std::make_unique<TMS340Operand>(Name, NameLoc, Opcode));
+  if (Level)
+    Operands.push_back(std::make_unique<TMS340Operand>(
+        MCOperand::createImm(Level), Start, End));
+  return false;
+}
+
 bool TMS340AsmParser::parseSubroutineReturn(StringRef Name, SMLoc NameLoc,
                                             OperandVector &Operands) {
   MCAsmParser &Parser = getParser();
@@ -806,6 +828,8 @@ bool TMS340AsmParser::parseInstruction(ParseInstructionInfo &, StringRef Name,
     return parseRelativeCall(Name, NameLoc, Operands);
   if (Name.equals_insensitive("RETS"))
     return parseSubroutineReturn(Name, NameLoc, Operands);
+  if (Name.equals_insensitive("TRAP"))
+    return parseTrap(Name, NameLoc, Operands);
   if (Name.equals_insensitive("MMTM"))
     return parseRegisterTransfer(Name, NameLoc, TMS340::MMTM, Operands);
   if (Name.equals_insensitive("MMFM"))

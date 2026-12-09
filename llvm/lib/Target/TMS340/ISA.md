@@ -1022,6 +1022,26 @@ cover both CPUs.
 [status-stack]: ../../../test/MC/TMS340/status-stack.s
 [status-stack-invalid]: ../../../test/MC/TMS340/status-stack-invalid.s
 
+## Traps, interrupts, and processor control
+
+### `TRAP N`
+
+The instruction word is `00001001000 NNNNN`. All 32 selector
+values are defined. A nonzero trap saves the return PC and status
+on the stack, updates status, and loads the selected vector.
+Trap zero loads the reset vector without saving PC or status.
+LLVM uses a separate record for level zero to model its stack
+effects. Both records print `TRAP N`.
+
+See TMS34010 pp. 12-253 and 12-254 and the TMS34020 Software
+Interrupt entry. [TI manuals][guides]
+
+[All selectors and MC operands][software-trap] and
+[diagnostics][software-trap-invalid] cover both CPUs.
+
+[software-trap]: ../../../test/MC/TMS340/software-trap.s
+[software-trap-invalid]: ../../../test/MC/TMS340/software-trap-invalid.s
+
 [guides]: https://bitsavers.org/components/ti/TMS340xx/
 [td]: TMS340.td
 [round-trip]: ../../../test/MC/TMS340/movk.s
