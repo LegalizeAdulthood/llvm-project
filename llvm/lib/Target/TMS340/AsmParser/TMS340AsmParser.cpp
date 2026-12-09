@@ -117,6 +117,8 @@ private:
                           OperandVector &Operands);
   bool parseGraphicsMode(StringRef &Mode);
   bool parseFill(StringRef Name, SMLoc NameLoc, OperandVector &Operands);
+  bool parsePixelBlockTransfer(StringRef Name, SMLoc NameLoc,
+                               OperandVector &Operands);
   bool parseImmediateWidth(StringRef Name, SMLoc ImmLoc, int64_t &Imm,
                            unsigned LongOpcode, unsigned &Opcode);
   bool parseInstruction(ParseInstructionInfo &Info, StringRef Name,
@@ -919,6 +921,41 @@ bool TMS340AsmParser::parseFill(StringRef Name, SMLoc NameLoc,
   return false;
 }
 
+bool TMS340AsmParser::parsePixelBlockTransfer(StringRef Name, SMLoc NameLoc,
+                                              OperandVector &Operands) {
+  MCAsmParser &Parser = getParser();
+  const SMLoc SrcLoc = Parser.getTok().getLoc();
+  StringRef Src, Dst;
+  if (parseGraphicsMode(Src))
+    return true;
+  struct DestinationOpcodes {
+    unsigned Linear;
+    unsigned XY;
+  };
+  const auto Opcodes =
+      StringSwitch<DestinationOpcodes>(Src)
+          .CaseLower("L", {TMS340::PIXBLTLL, TMS340::PIXBLTLXY})
+          .Default({0, 0});
+  if (!Opcodes.Linear)
+    return Error(SrcLoc, "invalid PIXBLT source mode");
+  if (Parser.parseComma())
+    return true;
+  const SMLoc DstLoc = Parser.getTok().getLoc();
+  if (parseGraphicsMode(Dst))
+    return true;
+  const unsigned Opcode = StringSwitch<unsigned>(Dst)
+                              .CaseLower("L", Opcodes.Linear)
+                              .CaseLower("XY", Opcodes.XY)
+                              .Default(0);
+  if (!Opcode)
+    return Error(DstLoc, "invalid PIXBLT destination mode");
+  if (Parser.parseEOL())
+    return true;
+
+  Operands.push_back(std::make_unique<TMS340Operand>(Name, NameLoc, Opcode));
+  return false;
+}
+
 bool TMS340AsmParser::parseImmediateWidth(StringRef Name, SMLoc ImmLoc,
                                           int64_t &Imm, unsigned LongOpcode,
                                           unsigned &Opcode) {
@@ -960,6 +997,8 @@ bool TMS340AsmParser::parseInstruction(ParseInstructionInfo &, StringRef Name,
     return parsePixelTransfer(Name, NameLoc, Operands);
   if (Name.equals_insensitive("FILL"))
     return parseFill(Name, NameLoc, Operands);
+  if (Name.equals_insensitive("PIXBLT"))
+    return parsePixelBlockTransfer(Name, NameLoc, Operands);
   if (Name.equals_insensitive("JUMP"))
     return parseControlRegister(Name, NameLoc, TMS340::JUMP, Operands);
   if (Name.equals_insensitive("CALL"))

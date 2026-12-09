@@ -1500,6 +1500,28 @@ cover both CPUs. [TI manuals][guides]
 [block-fill]: ../../../test/MC/TMS340/block-fill.s
 [block-fill-invalid]: ../../../test/MC/TMS340/block-fill-invalid.s
 
+### Linear-source pixel block transfers
+
+`PIXBLT L, L` and `PIXBLT L, XY` read the source array at the
+linear address in B0. B1 and B3 supply the array pitches, B2
+supplies the destination, and B7 supplies the array dimensions.
+The destination mode is a literal keyword. With an XY destination,
+B4-B6 supply the origin and window. The shared records allow for
+the B10-B14 scratch registers clobbered by TMS34010.
+
+| Form | Word | TMS34010 page | TMS34020 page |
+| --- | --- | --- | --- |
+| [`PIXBLT L, L`][td] | `0x0f00` | 12-187 | 13-194 |
+| [`PIXBLT L, XY`][td] | `0x0f20` | 12-193 | 13-194 |
+
+[Round trips][pixel-block-linear] and
+[operand diagnostics][pixel-block-linear-invalid] cover both CPUs.
+[TI manuals][guides]
+
+[pixel-block-linear]: ../../../test/MC/TMS340/pixel-block-linear.s
+[pixel-block-linear-invalid]:
+  ../../../test/MC/TMS340/pixel-block-linear-invalid.s
+
 [guides]: https://bitsavers.org/components/ti/TMS340xx/
 [td]: TMS340.td
 [round-trip]: ../../../test/MC/TMS340/movk.s
