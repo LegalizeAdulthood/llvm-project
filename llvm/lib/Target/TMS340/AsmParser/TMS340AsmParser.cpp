@@ -167,6 +167,8 @@ private:
   bool parseExternal(ExternalKind Kind);
   void onEndOfFile() override;
   bool parseEquate(StringRef Name);
+  bool parseTIIntegerData(unsigned Size, StringRef Label = {}, SMLoc Loc = {});
+  MCSymbol *getNewTILabel(StringRef Name, SMLoc Loc);
   bool parseBSS();
   bool parseSection();
   bool parseUsect(StringRef Name, SMLoc Loc);
@@ -1427,6 +1429,55 @@ void TMS340AsmParser::appendCoprocessorImmediates(
         MCOperand::createImm(Field.Value), Field.Range.Start, Field.Range.End));
 }
 
+static unsigned getTIIntegerSize(StringRef Name) {
+  return StringSwitch<unsigned>(Name)
+      .Case(".byte", 1)
+      .Case(".word", 2)
+      .Case(".int", 4)
+      .Case(".long", 4)
+      .Default(0);
+}
+
+MCSymbol *TMS340AsmParser::getNewTILabel(StringRef Name, SMLoc Loc) {
+  MCSymbol *Sym = getParser().getContext().getOrCreateSymbol(Name);
+  if (Sym->isUndefined() && !Sym->isCommon() && !Sym->isVariable())
+    return Sym;
+  Error(Loc, Twine("symbol '") + Name + "' is already defined");
+  return nullptr;
+}
+
+bool TMS340AsmParser::parseTIIntegerData(unsigned Size, StringRef Label,
+                                         SMLoc Loc) {
+  MCAsmParser &Parser = getParser();
+  MCStreamer &Out = Parser.getStreamer();
+  if (Parser.checkForValidSection())
+    return true;
+  if (Size > 1)
+    Out.emitValueToAlignment(Align(2));
+  if (!Label.empty()) {
+    MCSymbol *Sym = getNewTILabel(Label, Loc);
+    if (!Sym)
+      return true;
+    Out.emitLabel(Sym, Loc);
+  }
+
+  return Parser.parseMany([&]() {
+    const SMLoc ExprLoc = Parser.getTok().getLoc();
+    const MCExpr *Value;
+    if (parseDataExpr(Value))
+      return true;
+    if (const auto *Constant = dyn_cast<MCConstantExpr>(Value)) {
+      const int64_t Int = Constant->getValue();
+      if (!isUIntN(Size * 8, Int) && !isIntN(Size * 8, Int))
+        return Error(ExprLoc, "out of range literal value");
+      Out.emitIntValue(Int, Size);
+    } else {
+      Out.emitValue(Value, Size, ExprLoc);
+    }
+    return false;
+  });
+}
+
 bool TMS340AsmParser::reserveStorage(MCSection &Section, StringRef Name,
                                      SMLoc Loc, uint64_t Bits, bool AlignWord) {
   MCStreamer &Out = getParser().getStreamer();
@@ -1555,11 +1606,14 @@ ParseStatus TMS340AsmParser::parseLabeledDirective(StringRef Label, SMLoc Loc) {
     return ParseStatus::NoMatch;
   StringRef Name = Op.getIdentifier();
   const bool IsUsect = Name.equals_insensitive(".usect");
-  if (!IsUsect && !Name.equals_insensitive(".set"))
+  const unsigned IntegerSize = getTIIntegerSize(Name.lower());
+  if (!IsUsect && !IntegerSize && !Name.equals_insensitive(".set"))
     return ParseStatus::NoMatch;
   if (HasColon)
     Parser.Lex();
   Parser.Lex();
+  if (IntegerSize)
+    return parseTIIntegerData(IntegerSize, Label, Loc);
   return IsUsect ? parseUsect(Label, Loc) : parseEquate(Label);
 }
 
@@ -1608,6 +1662,8 @@ ParseStatus TMS340AsmParser::parseDirective(AsmToken DirectiveID) {
       return parseExternal(ExternalKind::Def);
     if (Name.equals_insensitive(".ref"))
       return parseExternal(ExternalKind::Ref);
+    if (unsigned Size = getTIIntegerSize(Name.lower()))
+      return parseTIIntegerData(Size);
   }
   if (getSTI().hasFeature(TMS340::FeatureTICOFF) &&
       DirectiveID.getIdentifier().equals_insensitive(".sect"))
