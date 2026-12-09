@@ -527,6 +527,35 @@ def PIXBLTBXY : PixelBlockWrite<0x0fa0, "PIXBLT\tB, XY",
                                 [B0, B1, B2, B3, B4, B5, B6, B7, B8, B9],
                                 [B0, B2, B7, B10, B11, B12, B13, B14]>;
 
+class LineDraw<bits<8> High, string Mnemonic, list<Register> Inputs,
+               list<Register> Changed> : Instruction {
+  bits<16> Inst;
+  bit algorithm;
+  let Namespace = "TMS340";
+  let Size = 2;
+  let OutOperandList = (outs);
+  let InOperandList = (ins i32imm:$algorithm);
+  let AsmString = Mnemonic#"\t$algorithm";
+  let Uses = Inputs;
+  let Defs = Changed;
+  let mayLoad = 1;
+  let mayStore = 1;
+  let hasSideEffects = 1;
+  let Inst{15-8} = High;
+  let Inst{7} = algorithm;
+  let Inst{6-0} = 0x1a;
+}
+
+def LINE : LineDraw<0xdf, "LINE",
+                    [B0, B2, B3, B4, B5, B6, B7, B8, B9, B10, B11, B12, B13],
+                    [B0, B2, B10, B13, B14]>;
+
+def FLINE : LineDraw<0xde, "FLINE",
+                     [B0, B2, B3, B7, B8, B9, B10, B11, B12, B13],
+                     [B0, B2, B10]> {
+  let Predicates = [HasTMS34020];
+}
+
 class InterruptReturn<bits<16> Word, string Mnemonic>
     : FixedSystemInst<Word, Mnemonic> {
   let Uses = [SP];

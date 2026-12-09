@@ -1562,6 +1562,31 @@ linearly or by XY coordinates according to the second keyword.
 [pixel-block-binary-invalid]:
   ../../../test/MC/TMS340/pixel-block-binary-invalid.s
 
+### Line drawing
+
+`LINE` uses an XY start at B2 (DADDR) and supports window
+checking. TMS34020 `FLINE` takes a linear start and skips the
+window checks. Both update the decision variable, pointer,
+and count. Bit 7 selects the algorithm for a zero decision
+variable. An omitted `LINE` selector defaults to zero. The
+printer emits the selector for both mnemonics.
+
+| Form | Base word | TMS34010 page | TMS34020 page |
+| --- | --- | --- | --- |
+| [`LINE [0 or 1]`][td] | `0xdf1a` | 12-99 | 13-142 |
+| [`FLINE 0 or 1`][td] | `0xde1a` | - | 13-121 |
+
+[LINE round trips][draw-line] and [diagnostics][draw-line-invalid]
+cover both CPUs. [FLINE round trips and CPU gating][draw-fast-line]
+and [diagnostics][draw-fast-line-invalid] cover TMS34020.
+The TI assembler guide lists the `LINE` default on p. 6-26.
+[TI manuals][guides]
+
+[draw-line]: ../../../test/MC/TMS340/draw-line.s
+[draw-line-invalid]: ../../../test/MC/TMS340/draw-line-invalid.s
+[draw-fast-line]: ../../../test/MC/TMS340/draw-fast-line.s
+[draw-fast-line-invalid]: ../../../test/MC/TMS340/draw-fast-line-invalid.s
+
 [guides]: https://bitsavers.org/components/ti/TMS340xx/
 [td]: TMS340.td
 [round-trip]: ../../../test/MC/TMS340/movk.s
