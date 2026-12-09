@@ -947,10 +947,26 @@ bool TMS340AsmParser::parsePixelBlockTransfer(StringRef Name, SMLoc NameLoc,
   const SMLoc DstLoc = Parser.getTok().getLoc();
   if (parseGraphicsMode(Dst))
     return true;
-  const unsigned Opcode = StringSwitch<unsigned>(Dst)
-                              .CaseLower("L", Opcodes.Linear)
-                              .CaseLower("XY", Opcodes.XY)
-                              .Default(0);
+  unsigned Opcode;
+  if (Dst.equals_insensitive("M")) {
+    if (!getSTI().hasFeature(TMS340::FeatureTMS34020))
+      return Error(NameLoc, "instruction requires: TMS34020");
+    if (!Src.equals_insensitive("L"))
+      return Error(SrcLoc, "masked PIXBLT requires a linear source");
+    if (Parser.parseComma())
+      return true;
+    const SMLoc MaskedDstLoc = Parser.getTok().getLoc();
+    if (parseGraphicsMode(Dst))
+      return true;
+    if (!Dst.equals_insensitive("L"))
+      return Error(MaskedDstLoc, "masked PIXBLT requires a linear destination");
+    Opcode = TMS340::PIXBLTLML;
+  } else {
+    Opcode = StringSwitch<unsigned>(Dst)
+                 .CaseLower("L", Opcodes.Linear)
+                 .CaseLower("XY", Opcodes.XY)
+                 .Default(0);
+  }
   if (!Opcode)
     return Error(DstLoc, "invalid PIXBLT destination mode");
   if (Parser.parseEOL())

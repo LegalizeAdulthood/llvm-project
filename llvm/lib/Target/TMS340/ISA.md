@@ -1621,6 +1621,21 @@ endpoints and the Y position. The assembler also accepts bare
 [block-special-fill-invalid]:
   ../../../test/MC/TMS340/block-special-fill-invalid.s
 
+### Masked pixel block transfers
+
+[`PIXBLT L, M, L`][td] transfers between linear arrays on TMS34020.
+B10 (MADDR) and B11 (MPTCH) describe a binary mask array.
+A corresponding set mask bit permits each destination write.
+The fixed instruction word is `0x0e17`.
+
+[Round trips and CPU gating][pixel-block-masked] and
+[operand diagnostics][pixel-block-masked-invalid] cover this form.
+See TMS34020 p. 13-204. [TI manuals][guides]
+
+[pixel-block-masked]: ../../../test/MC/TMS340/pixel-block-masked.s
+[pixel-block-masked-invalid]:
+  ../../../test/MC/TMS340/pixel-block-masked-invalid.s
+
 [guides]: https://bitsavers.org/components/ti/TMS340xx/
 [td]: TMS340.td
 [round-trip]: ../../../test/MC/TMS340/movk.s

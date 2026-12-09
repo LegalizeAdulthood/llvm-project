@@ -571,6 +571,12 @@ let Predicates = [HasTMS34020] in {
                                 [B0, B2, B7, B11]>;
 }
 
+def PIXBLTLML : PixelBlockWrite<0x0e17, "PIXBLT\tL, M, L",
+                                 [B0, B1, B2, B3, B7, B10, B11],
+                                 [B0, B2, B10, B12, B14]> {
+  let Predicates = [HasTMS34020];
+}
+
 class InterruptReturn<bits<16> Word, string Mnemonic>
     : FixedSystemInst<Word, Mnemonic> {
   let Uses = [SP];
