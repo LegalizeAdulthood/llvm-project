@@ -128,6 +128,7 @@ private:
     MM_WinCOFFX86,
     MM_GOFF,
     MM_Mips,
+    MM_TICOFF,
     MM_XCOFF
   };
   ManglingModeT ManglingMode = MM_None;
@@ -320,6 +321,7 @@ public:
     case MM_XCOFF:
       return '\0';
     case MM_MachO:
+    case MM_TICOFF:
     case MM_WinCOFFX86:
       return '_';
     }
@@ -331,6 +333,7 @@ public:
     case MM_None:
       return "";
     case MM_ELF:
+    case MM_TICOFF:
     case MM_WinCOFF:
       return ".L";
     case MM_GOFF:

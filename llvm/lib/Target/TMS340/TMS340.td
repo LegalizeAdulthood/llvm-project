@@ -53,6 +53,14 @@ def GR32 : RegisterClass<"TMS340", [i32], 32,
                         (add (sequence "A%u", 0, 14), SP,
                              (sequence "B%u", 0, 15))>;
 
+def CSR_TMS340 : CalleeSavedRegs<
+    (add (sequence "A%u", 0, 7), (sequence "A%u", 9, 14),
+         (sequence "B%u", 0, 14))>;
+
+def TMS340Ret : SDNode<"TMS340ISD::RET",
+                      SDTypeProfile<0, 1, [SDTCisVT<0, i32>]>,
+                      [SDNPHasChain, SDNPOptInGlue, SDNPVariadic]>;
+
 defm : RemapAllTargetPseudoPointerOperands<GR32>;
 
 def CompactImm : Operand<i32> {
@@ -321,6 +329,7 @@ def RETS : Instruction {
   let OutOperandList = (outs);
   let InOperandList = (ins i32imm:$cleanup);
   let AsmString = "RETS\t$cleanup";
+  let Pattern = [(TMS340Ret timm:$cleanup)];
   let Uses = [SP];
   let Defs = [SP];
   let isReturn = 1;
@@ -332,6 +341,7 @@ def RETS : Instruction {
   let Inst{15-5} = 0x04b;
   let Inst{4-0} = cleanup;
 }
+
 
 def RegisterListMask : Operand<i32> {
   let PrintMethod = "printRegisterList";

@@ -808,6 +808,11 @@ std::string tools::getCPUName(const Driver &D, const ArgList &Args,
       return A->getValue();
     return "";
 
+  case llvm::Triple::tms340:
+    if (const Arg *CPU = Args.getLastArg(options::OPT_mcpu_EQ))
+      return CPU->getValue();
+    return "tms34010";
+
   case llvm::Triple::m68k:
     return m68k::getM68kTargetCPU(Args);
 

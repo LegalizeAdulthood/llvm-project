@@ -3719,6 +3719,8 @@ as follows:
     * `m`: Mips mangling: Private symbols get a `$` prefix.
     * `o`: Mach-O mangling: Private symbols get `L` prefix. Other
       symbols get a `_` prefix.
+    * `t`: TI COFF mangling. Private symbols get a `.L` prefix. Other
+      symbols get an underscore prefix.
     * `x`: Windows x86 COFF mangling: Private symbols get the usual prefix.
       Regular C symbols get a `_` prefix. Functions with `__stdcall`,
       `__fastcall`, and `__vectorcall` have custom mangling that appends

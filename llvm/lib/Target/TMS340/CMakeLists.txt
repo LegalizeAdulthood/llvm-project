@@ -2,6 +2,7 @@ add_llvm_component_group(TMS340)
 
 set(LLVM_TARGET_DEFINITIONS TMS340.td)
 llvm_tablegen(TMS340GenAsmWriter.inc -gen-asm-writer)
+llvm_tablegen(TMS340GenDAGISel.inc -gen-dag-isel)
 llvm_tablegen(TMS340GenDisassemblerTables.inc -gen-disassembler)
 llvm_tablegen(TMS340GenInstrInfo.inc -gen-instr-info)
 llvm_tablegen(TMS340GenMCCodeEmitter.inc -gen-emitter)
@@ -12,6 +13,27 @@ add_public_tablegen_target(TMS340CommonTableGen)
 include_directories(BEFORE
   ${CMAKE_CURRENT_BINARY_DIR}
   ${CMAKE_CURRENT_SOURCE_DIR}
+  )
+
+add_llvm_target(TMS340CodeGen
+  TMS340AsmPrinter.cpp
+  TMS340CodeGen.cpp
+
+  LINK_COMPONENTS
+  AsmPrinter
+  CodeGen
+  CodeGenTypes
+  Core
+  MC
+  SelectionDAG
+  Support
+  Target
+  TargetParser
+  TMS340Desc
+  TMS340Info
+
+  ADD_TO_COMPONENT
+  TMS340
   )
 
 add_subdirectory(AsmParser)

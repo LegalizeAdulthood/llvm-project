@@ -25,6 +25,7 @@
 #include "llvm/MC/MCInstrInfo.h"
 #include "llvm/MC/MCObjectWriter.h"
 #include "llvm/MC/MCRegisterInfo.h"
+#include "llvm/MC/MCSection.h"
 #include "llvm/MC/MCSubtargetInfo.h"
 #include "llvm/MC/MCSymbol.h"
 #include "llvm/MC/MCValue.h"
@@ -193,6 +194,18 @@ TMS340MCAsmInfo::TMS340MCAsmInfo(const Triple &, const MCTargetOptions &Options)
   MinInstAlignment = 2;
   MaxInstLength = 10;
   CommentString = ";";
+  GlobalDirective = "\t.global\t";
+  PrintSwitchToSectionFn = [](const MCAsmInfo &, const MCSection &Section,
+                              uint32_t, const Triple &, raw_ostream &OS) {
+    StringRef Name = Section.getName();
+    if (Name == ".text" || Name == ".data")
+      OS << '\t' << Name << '\n';
+    else
+      OS << "\t.sect\t\"" << Name << "\"\n";
+  };
+  HasDotTypeDotSizeDirective = false;
+  HasFunctionAlignment = false;
+  HasAddrsigDirective = false;
 }
 
 void TMS340InstPrinter::printInst(const MCInst *MI, uint64_t Address,

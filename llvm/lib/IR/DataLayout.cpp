@@ -692,6 +692,9 @@ Error DataLayout::parseSpecification(
     case 'x':
       ManglingMode = MM_WinCOFFX86;
       break;
+    case 't':
+      ManglingMode = MM_TICOFF;
+      break;
     case 'a':
       ManglingMode = MM_XCOFF;
       break;

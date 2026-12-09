@@ -1,0 +1,3 @@
+# REQUIRES: tms340-registered-target, tms340-ti-simulator
+# RUN: %clang --target=tms340-unknown-none -ffreestanding -S %S/answer.c -o %t.s
+# RUN: %python %S/Inputs/run-answer.py llvm-mc %t.s

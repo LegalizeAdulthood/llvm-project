@@ -530,6 +530,8 @@ std::string Triple::computeDataLayout(StringRef ABIName) const {
     return computeMipsDataLayout(*this, ABIName);
   case Triple::msp430:
     return "e-m:e-p:16:16-i32:16-i64:16-f32:16-f64:16-a:8-n8:16-S16";
+  case Triple::tms340:
+    return "e-m:t-p:32:32-i64:32-f64:32-n32-S32";
   case Triple::ppc:
   case Triple::ppcle:
   case Triple::ppc64:
@@ -603,7 +605,6 @@ std::string Triple::computeDataLayout(StringRef ABIName) const {
     // LLVM data layout.
     return "";
 
-  case Triple::tms340: // MC-only target.
   case Triple::UnknownArch:
     return "";
   }

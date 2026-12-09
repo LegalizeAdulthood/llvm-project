@@ -8,7 +8,7 @@ import sys
 import tempfile
 from xml.etree import ElementTree
 
-from ti_dosbox import run_dosbox
+from ti_dosbox import run_dosbox, run_gspsim
 
 
 def link_probe(mc, inputs, cpu, work, tools, dosbox):
@@ -39,7 +39,6 @@ def check_probe(cpu, state):
 
 
 def check_gspsim(dosbox, work, simulator, image):
-    shutil.copyfile(simulator, work / "gspsim.exe")
     entry = struct.unpack_from("<I", image.read_bytes(), 36)[0]
     commands = [
         f"L {image.name} 0",
@@ -47,16 +46,8 @@ def check_gspsim(dosbox, work, simulator, image):
         "RUN 96",
         "SMS 30",
         "SMI 2050 208F 31",
-        "Q *",
     ]
-    (work / "gspinput.000").write_bytes(
-        ("\r\n".join(commands) + "\r\n").encode("ascii")
-    )
-    (work / "run.bat").write_bytes(
-        b"@echo off\r\nset GSPDIR=C:\\\r\ngspsim -f\r\n"
-    )
-    run_dosbox(dosbox, work)
-    files = {path.name.lower(): path for path in work.iterdir()}
+    files = run_gspsim(dosbox, work, simulator, commands)
     state = files["smsfil.030"].read_text(encoding="ascii").splitlines()
     status, pc, *_ = (int(word, 16) for word in state[0].split())
     regs = [int(word, 16) for word in state[1].split()]

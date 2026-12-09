@@ -20,6 +20,3 @@ extern "C" LLVM_EXTERNAL_VISIBILITY void LLVMInitializeTMS340TargetInfo() {
   RegisterTarget<Triple::tms340> X(TheTMS340Target, "tms340", "TI TMS340",
                                    "TMS340");
 }
-
-// TMS340 currently provides MC components only.
-extern "C" LLVM_EXTERNAL_VISIBILITY void LLVMInitializeTMS340Target() {}
