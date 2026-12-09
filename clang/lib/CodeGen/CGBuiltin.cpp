@@ -23,6 +23,7 @@
 #include "CodeGenModule.h"
 #include "ConstantEmitter.h"
 #include "PatternInit.h"
+#include "TMS340Address.h"
 #include "TargetInfo.h"
 #include "clang/AST/OSLog.h"
 #include "clang/AST/StmtVisitor.h"
@@ -77,30 +78,11 @@ static Value *emitTMS340BitAccess(CodeGenFunction &CGF, unsigned BuiltinID,
                                   const CallExpr *E) {
   bool Read = BuiltinID == TMS340::BI__builtin_tms340_read_bits;
   assert(Read || BuiltinID == TMS340::BI__builtin_tms340_write_bits);
-  auto &Builder = CGF.Builder;
-  auto *I32 = Builder.getInt32Ty();
   unsigned Width =
       E->getArg(1)->EvaluateKnownConstInt(CGF.getContext()).getZExtValue();
-  std::string Asm = (Twine("SETF ") + Twine(Width) + ", 0, 0\n\t" +
-                     (Read ? "MOVE *$1, $0, 0" : "MOVE $1, *$0, 0"))
-                        .str();
-
-  // Native bit addresses can designate overlapping windows. Keep the access
-  // opaque to alias analysis and give the pair of instructions one memory
-  // clobber so surrounding ordinary and device memory accesses stay ordered.
-  SmallVector<Value *, 2> Args{CGF.EmitScalarExpr(E->getArg(0))};
-  SmallVector<llvm::Type *, 2> Types{I32};
-  if (!Read) {
-    Args.push_back(CGF.EmitScalarExpr(E->getArg(2)));
-    Types.push_back(I32);
-  }
-  auto *FnTy =
-      llvm::FunctionType::get(Read ? I32 : Builder.getVoidTy(), Types, false);
-  auto *IA = InlineAsm::get(FnTy, Asm,
-                            Read ? "=r,r,~{st},~{f0},~{memory}"
-                                 : "r,r,~{st},~{f0},~{memory}",
-                            /*hasSideEffects=*/true);
-  return Builder.CreateCall(FnTy, IA, Args);
+  Value *Addr = CGF.EmitScalarExpr(E->getArg(0));
+  Value *WriteValue = Read ? nullptr : CGF.EmitScalarExpr(E->getArg(2));
+  return emitTMS340NativeBitAccess(CGF.Builder, Addr, Width, WriteValue);
 }
 
 static Value *EmitTargetArchBuiltinExpr(CodeGenFunction *CGF,

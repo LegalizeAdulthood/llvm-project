@@ -14,6 +14,10 @@
 
 namespace clang::CodeGen {
 
+llvm::CallInst *emitTMS340NativeBitAccess(CGBuilderTy &Builder,
+                                          llvm::Value *Addr, unsigned Width,
+                                          llvm::Value *WriteValue = nullptr);
+
 inline llvm::Value *emitTMS340NativePointer(CGBuilderTy &Builder,
                                             llvm::Value *Pointer) {
   auto *I32 = Builder.getInt32Ty();

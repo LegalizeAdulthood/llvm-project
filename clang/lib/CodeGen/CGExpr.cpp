@@ -49,6 +49,7 @@
 #include "llvm/ADT/StringExtras.h"
 #include "llvm/IR/Constants.h"
 #include "llvm/IR/DataLayout.h"
+#include "llvm/IR/InlineAsm.h"
 #include "llvm/IR/Intrinsics.h"
 #include "llvm/IR/IntrinsicsWebAssembly.h"
 #include "llvm/IR/LLVMContext.h"
@@ -2664,12 +2665,67 @@ RValue CodeGenFunction::EmitLoadOfLValue(LValue LV, SourceLocation Loc) {
   return EmitLoadOfBitfieldLValue(LV, Loc);
 }
 
+llvm::CallInst *CodeGen::emitTMS340NativeBitAccess(CGBuilderTy &Builder,
+                                                   llvm::Value *Addr,
+                                                   unsigned Width,
+                                                   llvm::Value *WriteValue) {
+  assert(Width >= 1 && Width <= 32 && "Invalid TMS340 field width");
+  bool Read = !WriteValue;
+  auto *I32 = Builder.getInt32Ty();
+  std::string Asm = (llvm::Twine("SETF ") + llvm::Twine(Width) + ", 0, 0\n\t" +
+                     (Read ? "MOVE *$1, $0, 0" : "MOVE $1, *$0, 0"))
+                        .str();
+
+  // Keep the field selection and access together. Native bit addresses can
+  // overlap other accesses, so retain the memory clobber as well.
+  llvm::SmallVector<llvm::Value *, 2> Args{Addr};
+  llvm::SmallVector<llvm::Type *, 2> Types{I32};
+  if (WriteValue) {
+    Args.push_back(WriteValue);
+    Types.push_back(I32);
+  }
+  auto *FnTy =
+      llvm::FunctionType::get(Read ? I32 : Builder.getVoidTy(), Types, false);
+  auto *IA = llvm::InlineAsm::get(FnTy, Asm,
+                                  Read ? "=r,r,~{st},~{f0},~{memory}"
+                                       : "r,r,~{st},~{f0},~{memory}",
+                                  /*hasSideEffects=*/true);
+  return Builder.CreateCall(FnTy, IA, Args);
+}
+
+static llvm::Value *emitTMS340NativeFieldAddress(CodeGenFunction &CGF,
+                                                 LValue Field) {
+  auto &Builder = CGF.Builder;
+  auto *Pointer = Field.getBitFieldAddress().emitRawPointer(CGF);
+  auto *Base = emitTMS340NativePointer(Builder, Pointer);
+  return Builder.CreateAdd(
+      Base, Builder.getInt32(Field.getBitFieldInfo().Offset), "bf.addr");
+}
+
 RValue CodeGenFunction::EmitLoadOfBitfieldLValue(LValue LV,
                                                  SourceLocation Loc) {
   const CGBitFieldInfo &Info = LV.getBitFieldInfo();
 
   // Get the output type.
   llvm::Type *ResLTy = ConvertType(LV.getType());
+
+  if (LV.isVolatileQualified() &&
+      CGM.getTriple().getArch() == llvm::Triple::tms340) {
+    auto *Addr = emitTMS340NativeFieldAddress(*this, LV);
+    auto *FieldTy = llvm::IntegerType::get(getLLVMContext(), Info.Size);
+    llvm::Value *Val = llvm::ConstantInt::get(FieldTy, 0);
+    for (unsigned Offset = 0; Offset < Info.Size; Offset += 32) {
+      unsigned Width = std::min(32u, Info.Size - Offset);
+      auto *PartAddr = Builder.CreateAdd(Addr, Builder.getInt32(Offset));
+      auto *Part = emitTMS340NativeBitAccess(Builder, PartAddr, Width);
+      Val = Builder.CreateOr(
+          Val,
+          Builder.CreateShl(Builder.CreateZExtOrTrunc(Part, FieldTy), Offset));
+    }
+    Val = Builder.CreateIntCast(Val, ResLTy, Info.IsSigned, "bf.cast");
+    EmitScalarRangeCheck(Val, LV.getType(), Loc);
+    return RValue::get(Val);
+  }
 
   Address Ptr = LV.getBitFieldAddress();
   llvm::Value *Val =
@@ -3071,6 +3127,27 @@ void CodeGenFunction::EmitStoreThroughBitfieldLValue(RValue Src, LValue Dst,
 
   // Get the source value, truncated to the width of the bit-field.
   llvm::Value *SrcVal = Src.getScalarVal();
+
+  if (Dst.isVolatileQualified() &&
+      CGM.getTriple().getArch() == llvm::Triple::tms340) {
+    auto *Addr = emitTMS340NativeFieldAddress(*this, Dst);
+    auto *FieldTy = llvm::IntegerType::get(getLLVMContext(), Info.Size);
+    auto *Bits = Builder.CreateIntCast(SrcVal, FieldTy, /*isSigned=*/false);
+    for (unsigned Offset = 0; Offset < Info.Size; Offset += 32) {
+      unsigned Width = std::min(32u, Info.Size - Offset);
+      auto *PartAddr = Builder.CreateAdd(Addr, Builder.getInt32(Offset));
+      auto *Part = Builder.CreateZExtOrTrunc(Builder.CreateLShr(Bits, Offset),
+                                             Builder.getInt32Ty());
+      auto *Call = emitTMS340NativeBitAccess(Builder, PartAddr, Width, Part);
+      addInstToCurrentSourceAtom(Call, Part);
+    }
+    if (Result) {
+      auto *Val =
+          Builder.CreateIntCast(Bits, ResLTy, Info.IsSigned, "bf.result.cast");
+      *Result = EmitFromMemory(Val, Dst.getType());
+    }
+    return;
+  }
 
   // Cast the source to the storage type and shift it into place.
   SrcVal = Builder.CreateIntCast(SrcVal, Ptr.getElementType(),

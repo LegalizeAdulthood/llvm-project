@@ -131,6 +131,12 @@ optimizer reasoning and converts at native boundaries. See the
 
 ## Native device and bit-field access
 
+C volatile bit-field loads and stores use the declared field width.
+A field can cross a word boundary. Clang accesses fields wider than
+32 bits in consecutive parts, starting at the lowest bit address.
+A write changes only the addressed bits. A compound assignment reads
+the field and then writes it.
+
 Convert a native bit address to `volatile T *` for byte-aligned
 device accesses of the register's documented width. PSIZE is a
 16-bit register at `0xC0000150` on both processors. The execution

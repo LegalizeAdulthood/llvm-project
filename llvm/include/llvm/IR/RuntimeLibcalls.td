@@ -5549,7 +5549,8 @@ def isTMS340 : RuntimeLibcallAvailability<
     (all_of LibcallPredicate<[{TT.getArch() == Triple::tms340}]>)>;
 
 def TMS340CompilerRt : LibcallLibrary<"compiler-rt",
-  (add __muldi3, __divdi3, __udivdi3, __moddi3, __umoddi3,
+  (add memcpy, memmove, memset,
+       __muldi3, __divdi3, __udivdi3, __moddi3, __umoddi3,
        __ashldi3, __ashrdi3, __lshrdi3,
        __addsf3, __subsf3, __mulsf3, __divsf3,
        __adddf3, __subdf3, __muldf3, __divdf3,

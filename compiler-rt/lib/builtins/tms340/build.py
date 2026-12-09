@@ -32,21 +32,25 @@ def build(clang, mc, tools, dosbox, sysroot):
         "floatsisf", "floatsidf", "floatunsisf", "floatunsidf",
         "floatdisf", "floatdidf", "floatundisf", "floatundidf",
     )
+    sources = [source.parent / f"{name}.c" for name in builtins]
+    sources.append(source / "memory.c")
     sysroot.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="tms340-builtins-", dir=sysroot) as tmp:
         work = Path(tmp)
-        for name in builtins:
+        assembly = []
+        for path in sources:
+            asm = work / f"{path.stem}.s"
             subprocess.run(
                 [
                     clang, "--target=tms340-unknown-none", "-ffreestanding",
-                    "-fno-builtin", "-O2", "-S", str(source.parent / f"{name}.c"),
-                    "-o", str(work / f"{name}.s"),
+                    "-fno-builtin", "-O2", "-S", str(path), "-o", str(asm),
                 ],
                 check=True,
             )
+            assembly.append(asm)
+        assembly.append(source / "muldi3.s")
         objects = []
-        for index, name in enumerate((*builtins, "muldi3")):
-            asm = source / "muldi3.s" if name == "muldi3" else work / f"{name}.s"
+        for index, asm in enumerate(assembly):
             obj = f"rt{index}.obj"
             subprocess.run(
                 [mc, "-triple=tms340", "-filetype=obj", str(asm),
