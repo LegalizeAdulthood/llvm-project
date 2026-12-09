@@ -13,6 +13,7 @@
 #include "llvm/MC/MCFixup.h"
 #include "llvm/MC/MCRegister.h"
 #include <memory>
+#include <optional>
 
 #define GET_REGINFO_ENUM
 #include "TMS340GenRegisterInfo.inc"
@@ -33,6 +34,9 @@ std::unique_ptr<MCObjectWriter>
 createTMS340COFFObjectWriter(raw_pwrite_stream &OS, bool IsTMS34020);
 void setTMS340COFFSymbolBitOffset(MCObjectWriter &Writer, const MCSymbol &Sym,
                                   int8_t Offset);
+std::optional<uint64_t>
+getTMS340COFFSymbolBitAddress(const MCObjectWriter &Writer,
+                              const MCSymbol &Sym);
 void setTMS340COFFOptionalImport(MCObjectWriter &Writer, const MCSymbol &Sym);
 void setTMS340COFFCacheAlignment(MCObjectWriter &Writer, const MCSection &Sec);
 } // namespace llvm

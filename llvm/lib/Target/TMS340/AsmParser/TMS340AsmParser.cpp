@@ -182,6 +182,8 @@ private:
   bool parseTIIntegerData(unsigned Size, StringRef Label = {}, SMLoc Loc = {});
   bool parseTIFloat(unsigned Size, StringRef Label = {}, SMLoc Loc = {});
   bool parseTIString(StringRef Label = {}, SMLoc Loc = {});
+  bool parseTIStringLiteral(std::string &Data);
+  bool parsePrimaryExpr(const MCExpr *&Res, SMLoc &EndLoc) override;
   MCSymbol *getNewTILabel(StringRef Name, SMLoc Loc);
   BitTail &getBitTail(MCStreamer &Out);
   void emitAbsoluteField(MCStreamer &Out, uint32_t Value, unsigned Width);
@@ -1490,14 +1492,25 @@ bool TMS340AsmParser::parseTIIntegerData(unsigned Size, StringRef Label,
 
   return Parser.parseMany([&]() {
     const SMLoc ExprLoc = Parser.getTok().getLoc();
+    if (Size == 1 && Parser.getTok().is(AsmToken::String)) {
+      std::string Bytes;
+      if (parseTIStringLiteral(Bytes))
+        return true;
+      Out.emitBytes(Bytes);
+      return false;
+    }
+
     const MCExpr *Value;
     if (parseDataExpr(Value))
       return true;
     if (const auto *Constant = dyn_cast<MCConstantExpr>(Value)) {
       const int64_t Int = Constant->getValue();
-      if (!isUIntN(Size * 8, Int) && !isIntN(Size * 8, Int))
-        return Error(ExprLoc, "out of range literal value");
-      Out.emitIntValue(Int, Size);
+      if (!isUIntN(Size * 8, Int) && !isIntN(Size * 8, Int) &&
+          Parser.Warning(ExprLoc, "TI integer value truncated"))
+        return true;
+      Out.emitIntValue(static_cast<uint64_t>(Int) &
+                           maskTrailingOnes<uint64_t>(Size * 8),
+                       Size);
     } else {
       Out.emitValue(Value, Size, ExprLoc);
     }
@@ -1572,6 +1585,22 @@ bool TMS340AsmParser::parseTIFloat(unsigned Size, StringRef Label, SMLoc Loc) {
   });
 }
 
+bool TMS340AsmParser::parseTIStringLiteral(std::string &Data) {
+  MCAsmParser &Parser = getParser();
+  if (Parser.getTok().isNot(AsmToken::String))
+    return Error(Parser.getTok().getLoc(), "expected a TI string literal");
+  Data.clear();
+  while (true) {
+    const char *End = Parser.getTok().getEndLoc().getPointer();
+    Data += Parser.getTok().getStringContents();
+    Parser.Lex();
+    if (Parser.getTok().isNot(AsmToken::String) ||
+        Parser.getTok().getLoc().getPointer() != End)
+      return false;
+    Data += '"';
+  }
+}
+
 bool TMS340AsmParser::parseTIString(StringRef Label, SMLoc Loc) {
   MCAsmParser &Parser = getParser();
   MCStreamer &Out = Parser.getStreamer();
@@ -1588,7 +1617,7 @@ bool TMS340AsmParser::parseTIString(StringRef Label, SMLoc Loc) {
   return Parser.parseMany([&]() {
     if (Parser.getTok().is(AsmToken::String)) {
       std::string Bytes;
-      if (Parser.parseEscapedString(Bytes))
+      if (parseTIStringLiteral(Bytes))
         return true;
       Out.emitBytes(Bytes);
       return false;
@@ -1911,7 +1940,7 @@ bool TMS340AsmParser::parseSection() {
   MCAsmParser &Parser = getParser();
   const SMLoc Loc = Parser.getTok().getLoc();
   std::string Name;
-  if (Parser.parseEscapedString(Name) || Parser.parseEOL())
+  if (parseTIStringLiteral(Name) || Parser.parseEOL())
     return true;
   auto *Section = getTISection(Name, ELF::SHT_PROGBITS, Loc);
   if (!Section)
@@ -1924,12 +1953,29 @@ bool TMS340AsmParser::parseUsect(StringRef Name, SMLoc Loc) {
   MCAsmParser &Parser = getParser();
   const SMLoc SectionLoc = Parser.getTok().getLoc();
   std::string SectionName;
-  if (Parser.parseEscapedString(SectionName) || Parser.parseComma())
+  if (parseTIStringLiteral(SectionName) || Parser.parseComma())
     return true;
   auto *Section = getTISection(SectionName, ELF::SHT_NOBITS, SectionLoc);
   if (!Section)
     return true;
   return parseStorageSize(Name, Loc, *Section);
+}
+
+bool TMS340AsmParser::parsePrimaryExpr(const MCExpr *&Res, SMLoc &EndLoc) {
+  MCAsmParser &Parser = getParser();
+  if (!getSTI().hasFeature(TMS340::FeatureTICOFF) ||
+      Parser.getTok().isNot(AsmToken::Dollar))
+    return MCTargetAsmParser::parsePrimaryExpr(Res, EndLoc);
+
+  if (Parser.checkForValidSection())
+    return true;
+  EndLoc = Parser.getTok().getEndLoc();
+  Parser.Lex();
+  MCSymbol *PC = Parser.getContext().createTempSymbol();
+  Parser.getStreamer().emitLabel(PC);
+  onLabelParsed(PC);
+  Res = MCSymbolRefExpr::create(PC, Parser.getContext());
+  return false;
 }
 
 bool TMS340AsmParser::parseEquate(StringRef Name) {

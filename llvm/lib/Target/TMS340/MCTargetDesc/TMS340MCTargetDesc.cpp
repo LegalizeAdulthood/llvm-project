@@ -440,11 +440,15 @@ std::optional<bool> TMS340AsmBackend::evaluateFixup(const MCFragment &F,
     if (Target.getSubSym() || !Symbol->isInSection() ||
         &Symbol->getSection() != F.getParent())
       return false;
-    uint64_t SymbolOffset = Asm->getSymbolOffset(*Symbol);
+    auto SymbolAddress =
+        UseTICOFF ? getTMS340COFFSymbolBitAddress(Asm->getWriter(), *Symbol)
+                  : std::optional<uint64_t>(Asm->getSymbolOffset(*Symbol) * 8);
+    if (!SymbolAddress)
+      return false;
     if (Asm->getStretch() &&
         Symbol->getFragment()->getLayoutOrder() > F.getLayoutOrder())
-      SymbolOffset += Asm->getStretch();
-    Value += SymbolOffset * 8;
+      *SymbolAddress += Asm->getStretch() * 8;
+    Value += *SymbolAddress;
   } else if (!Target.isAbsolute()) {
     return false;
   }

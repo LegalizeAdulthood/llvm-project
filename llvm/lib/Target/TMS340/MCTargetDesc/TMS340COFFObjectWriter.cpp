@@ -14,6 +14,7 @@
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/BinaryFormat/ELF.h"
 #include "llvm/MC/MCAssembler.h"
+#include "llvm/MC/MCExpr.h"
 #include "llvm/MC/MCObjectWriter.h"
 #include "llvm/MC/MCSectionELF.h"
 #include "llvm/MC/MCSymbolELF.h"
@@ -78,7 +79,6 @@ class TMS340COFFObjectWriter final : public MCObjectWriter {
   DenseSet<const MCSymbol *> OptionalImports;
   DenseSet<const MCSection *> CacheAlignedSections;
 
-  uint64_t toBitAddress(const MCSymbol &Sym, uint64_t Offset) const;
   DenseMap<const MCSection *, SmallVector<Relocation, 4>> Relocations;
 
   bool collectSymbols(ArrayRef<Section> Sections,
@@ -100,6 +100,7 @@ public:
   void recordRelocation(const MCFragment &F, const MCFixup &Fixup,
                         MCValue Target, uint64_t &FixedValue) override;
   void reset() override;
+  std::optional<uint64_t> getSymbolBitAddress(const MCSymbol &Sym) const;
   void setSymbolBitOffset(const MCSymbol &Sym, int8_t Offset);
   void setOptionalImport(const MCSymbol &Sym);
   void setCacheAlignment(const MCSection &Sec);
@@ -153,8 +154,14 @@ void TMS340COFFObjectWriter::recordRelocation(const MCFragment &F,
   }
 
   FixedValue = Target.getConstant();
-  if (Symbol->isInSection())
-    FixedValue += toBitAddress(*Symbol, Asm->getSymbolOffset(*Symbol));
+  if (Symbol->isInSection()) {
+    auto Address = getSymbolBitAddress(*Symbol);
+    if (!Address) {
+      Asm->reportError(Fixup.getLoc(), "invalid TI COFF relocation symbol");
+      return;
+    }
+    FixedValue += *Address;
+  }
   if (Type == RelativeWord) {
     // The linker adjusts this displacement by the relative movement of
     // the sections. PC' points just past the relocated word.
@@ -320,13 +327,13 @@ bool TMS340COFFObjectWriter::collectSymbols(ArrayRef<Section> Sections,
     uint64_t Value = 0;
     if (InSection) {
       Number = SectionNumbers.lookup(&Sym.getSection());
-      if (!Number || !Asm->getSymbolOffset(Sym, Value) ||
-          Value > UINT32_MAX / 8) {
+      auto Address = getSymbolBitAddress(Sym);
+      if (!Number || !Address || !isUInt<32>(*Address)) {
         Asm->reportError(SMLoc(), Twine("invalid TI COFF symbol address: ") +
                                       Sym.getName());
         return false;
       }
-      Value = toBitAddress(Sym, Value);
+      Value = *Address;
     } else if (Sym.isAbsolute()) {
       if (!Asm->getSymbolOffset(Sym, Value) ||
           (!isUInt<32>(Value) && !isInt<32>(static_cast<int64_t>(Value)))) {
@@ -481,13 +488,39 @@ void TMS340COFFObjectWriter::writeSectionHeader(const Section &Sec) {
 int64_t TMS340COFFObjectWriter::getAddressDifference(int64_t ByteDifference,
                                                      const MCSymbol &A,
                                                      const MCSymbol &B) const {
+  if (A.isVariable() || B.isVariable()) {
+    auto AddressA = getSymbolBitAddress(A);
+    auto AddressB = getSymbolBitAddress(B);
+    if (AddressA && AddressB)
+      return *AddressA - *AddressB;
+  }
   return ByteDifference * 8 + SymbolBitOffsets.lookup(&A) -
          SymbolBitOffsets.lookup(&B);
 }
 
-uint64_t TMS340COFFObjectWriter::toBitAddress(const MCSymbol &Sym,
-                                              uint64_t Offset) const {
-  return Offset * 8 + SymbolBitOffsets.lookup(&Sym);
+std::optional<uint64_t>
+TMS340COFFObjectWriter::getSymbolBitAddress(const MCSymbol &Sym) const {
+  const MCSymbol *Base = &Sym;
+  int64_t Addend = 0;
+  if (Sym.isVariable()) {
+    MCValue Value;
+    if (!Sym.getVariableValue()->evaluateAsValue(Value, *Asm) ||
+        Value.getSubSym() || !Value.getAddSym() || Value.getSpecifier())
+      return std::nullopt;
+    Base = Value.getAddSym();
+    Addend = Value.getConstant();
+  }
+  uint64_t Offset;
+  if (!Asm->getSymbolOffset(*Base, Offset) || Offset > UINT32_MAX / 8)
+    return std::nullopt;
+  return Offset * 8 + SymbolBitOffsets.lookup(Base) + Addend;
+}
+
+std::optional<uint64_t>
+llvm::getTMS340COFFSymbolBitAddress(const MCObjectWriter &Writer,
+                                    const MCSymbol &Sym) {
+  return static_cast<const TMS340COFFObjectWriter &>(Writer)
+      .getSymbolBitAddress(Sym);
 }
 
 void TMS340COFFObjectWriter::setSymbolBitOffset(const MCSymbol &Sym,
