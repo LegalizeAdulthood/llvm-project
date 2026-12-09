@@ -202,9 +202,10 @@ clarifies the shared family field-state convention.
   full native address. Large frames reserve a spill slot within reach
   of A13 for temporary register scavenging. Dynamic program-stack
   allocation is currently unsupported.
-- Integer and pointer results use A8. Ordinary calls preserve
-  A0-A7 and A9-A13. If a call saved STK, the callee reloads it from
-  the system stack before restoring registers and executes `RETS 2`.
+- Integer results of up to 32 bits and pointer results use A8. A0-A7
+  and A9-A13 are callee-saved, with the 64-bit return rule below. If a
+  call saved STK, the callee reloads it from the system stack before
+  restoring registers and executes `RETS 2`.
   Every variadic call saves STK, including a C23 call with zero
   arguments. A fixed-signature callee without arguments or a stack
   result undoes its local allocation and returns with `RETS 0`.
@@ -229,6 +230,21 @@ clarifies the shared family field-state convention.
 - Prefix external C function and object names with an underscore
   in TI COFF. Handwritten assembly can use `.global` or the
   corresponding `.def` and `.ref` directives.
+
+## 64-bit integers
+
+The project adds a calling convention for `long long`. A 64-bit
+argument uses two consecutive 32-bit program-stack words, low word
+first. A 64-bit return places the low word in A8 and the high word
+in A9. A9 is volatile for these calls. Standalone 64-bit objects use
+32-bit allocation alignment.
+
+The integer builtins archive supplies multiplication, signed and
+unsigned division and remainder, and variable shifts. The multiply
+helper uses an even-destination `MPYU` pair for the low-word
+product. The division helpers use the same argument/return ABI.
+`__udivmoddi4` takes a native bit pointer to an eight-byte remainder
+object. A zero pointer requests only the quotient.
 
 ## Aggregates, variable arguments, and floating values
 

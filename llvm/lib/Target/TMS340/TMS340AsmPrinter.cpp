@@ -10,6 +10,7 @@
 #include "MCTargetDesc/TMS340MCTargetDesc.h"
 #include "TargetInfo/TMS340TargetInfo.h"
 #include "llvm/ADT/STLFunctionalExtras.h"
+#include "llvm/ADT/SmallPtrSet.h"
 #include "llvm/BinaryFormat/ELF.h"
 #include "llvm/CodeGen/AsmPrinter.h"
 #include "llvm/CodeGen/MachineInstr.h"
@@ -54,6 +55,7 @@ public:
   void emitGlobalVariable(const GlobalVariable *GV) override;
 
 private:
+  SmallPtrSet<MCSymbol *, 8> DeclaredLibcalls;
   const MCExpr *lowerNativeAddress(const Constant &Value);
   void emitInitializerHeader(MCSymbol *Symbol, uint64_t Offset, uint64_t Bytes);
   void emitPackedInitializer(const Constant &Init, MCSymbol *Symbol);
@@ -168,6 +170,12 @@ void TMS340AsmPrinter::emitInstruction(const MachineInstr *MI) {
             Expr, MCConstantExpr::create(MO.getOffset(), OutContext),
             OutContext);
       Inst.addOperand(MCOperand::createExpr(Expr));
+    } else if (MO.isSymbol()) {
+      MCSymbol *Symbol = GetExternalSymbolSymbol(MO.getSymbolName());
+      if (DeclaredLibcalls.insert(Symbol).second)
+        OutStreamer->emitSymbolAttribute(Symbol, MCSA_Global);
+      Inst.addOperand(
+          MCOperand::createExpr(MCSymbolRefExpr::create(Symbol, OutContext)));
     } else if (!MO.isRegMask())
       reportFatalUsageError("unsupported TMS340 machine operand");
   }

@@ -1,0 +1,98 @@
+# Part of the LLVM Project, under the Apache License v2.0 with LLVM Exceptions.
+# See https://llvm.org/LICENSE.txt for license information.
+# SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+"""Build and install the TMS340 integer builtins in a TI COFF archive."""
+
+import argparse
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+
+
+def build(clang, mc, tools, dosbox, sysroot):
+    source = Path(__file__).resolve().parent
+    builtins = (
+        "divdi3",
+        "moddi3",
+        "udivdi3",
+        "umoddi3",
+        "udivmoddi4",
+        "ashldi3",
+        "ashrdi3",
+        "lshrdi3",
+    )
+    sysroot.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="tms340-builtins-", dir=sysroot) as tmp:
+        work = Path(tmp)
+        for name in builtins:
+            subprocess.run(
+                [
+                    clang, "--target=tms340-unknown-none", "-ffreestanding",
+                    "-fno-builtin", "-O2", "-S", str(source.parent / f"{name}.c"),
+                    "-o", str(work / f"{name}.s"),
+                ],
+                check=True,
+            )
+        objects = []
+        for index, name in enumerate((*builtins, "muldi3")):
+            asm = source / "muldi3.s" if name == "muldi3" else work / f"{name}.s"
+            obj = f"rt{index}.obj"
+            subprocess.run(
+                [mc, "-triple=tms340", "-filetype=obj", str(asm),
+                 "-o", str(work / obj)],
+                check=True,
+            )
+            objects.append(obj)
+
+        shutil.copyfile(tools / "gspar.exe", work / "gspar.exe")
+        command = f"gspar -r builtins.lib {' '.join(objects)} > ar.log"
+        (work / "run.bat").write_bytes(
+            (f"@echo off\r\n{command}\r\n"
+             "if errorlevel 1 goto end\r\necho ok > ar.ok\r\n:end\r\n")
+            .encode("ascii")
+        )
+        config = work / "dosbox.conf"
+        config.touch()
+        subprocess.run(
+            [str(dosbox), "-conf", str(config), "-nogui", "-noconsole", "-silent",
+             "-fastlaunch", "-c", f'mount c "{work}"', "-c", "c:",
+             "-c", "run.bat", "-c", "exit"],
+            cwd=dosbox.parent,
+            env=dict(os.environ, SDL_AUDIODRIVER="dummy", SDL_VIDEODRIVER="dummy"),
+            creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
+            timeout=40,
+            check=True,
+        )
+
+        outputs = {path.name.lower(): path for path in work.iterdir()}
+        archive = outputs.get("builtins.lib")
+        if archive is None or "ar.ok" not in outputs:
+            log = outputs.get("ar.log")
+            raise RuntimeError(
+                log.read_text(errors="replace") if log else "GSPAR did not run"
+            )
+        lib = sysroot / "lib"
+        headers = sysroot / "include" / "tms340"
+        lib.mkdir(exist_ok=True)
+        headers.mkdir(parents=True, exist_ok=True)
+        archive.replace(lib / "builtins.lib")
+        shutil.copyfile(source / "builtins.h", headers / "builtins.h")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--sysroot", type=lambda name: Path(name).resolve(),
+                        required=True)
+    parser.add_argument("--clang", default="clang")
+    parser.add_argument("--llvm-mc", dest="mc", default="llvm-mc")
+    parser.add_argument("--tools", type=lambda name: Path(name).resolve(),
+                        default=os.environ.get("TMS340_TI_TOOLS"))
+    parser.add_argument("--dosbox", type=lambda name: Path(name).resolve(),
+                        default=os.environ.get("TMS340_DOSBOX"))
+    args = parser.parse_args()
+    if args.tools is None or args.dosbox is None:
+        parser.error("set TMS340_TI_TOOLS and TMS340_DOSBOX or pass both paths")
+    build(**vars(args))

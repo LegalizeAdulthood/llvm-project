@@ -30,11 +30,11 @@ def linked_symbols(image):
     return symbols
 
 
-def read_gspsim_state(dosbox, work, simulator, image, registers, addresses):
+def read_gspsim_state(dosbox, work, simulator, image, registers, addresses, steps):
     entry = struct.unpack_from("<I", image.read_bytes(), 36)[0]
     # The answer fixtures stop in a self-loop, including the longer O0
     # pointer round-trip cases.
-    commands = [f"L {image.name} 0", f"PC {entry:X}", "RUN 2048", "SMS 30"]
+    commands = [f"L {image.name} 0", f"PC {entry:X}", f"RUN {steps}", "SMS 30"]
     commands.extend(
         f"SMI {addr:X} {addr + 31:X} {index}"
         for index, addr in enumerate(addresses, 31)
@@ -58,7 +58,7 @@ def read_gspsim_state(dosbox, work, simulator, image, registers, addresses):
 
 
 def main(cpu, mc, answer, global_result=None, callee=None, narrow=False,
-         probe=None, layout_file=None):
+         probe=None, layout_file=None, library=None, steps=2048):
     inputs = Path(__file__).resolve().parent
     tools = Path(os.environ["TMS340_TI_TOOLS"]).resolve()
     dosbox = Path(os.environ["TMS340_DOSBOX"]).resolve()
@@ -89,6 +89,9 @@ def main(cpu, mc, answer, global_result=None, callee=None, narrow=False,
         shutil.copyfile(layout_file or inputs / f"{layout}-layout.cmd",
                         work / "layout.cmd")
         objects = " ".join(f"{name}.obj" for _, name in sources)
+        if library is not None:
+            shutil.copyfile(library, work / "builtins.lib")
+            objects += " -lbuiltins.lib"
         command = f"gsplnk {link_options} -o answer.out {objects} layout.cmd > link.log"
         (work / "run.bat").write_bytes(f"@echo off\r\n{command}\r\n".encode("ascii"))
         run_dosbox(dosbox, work)
@@ -121,7 +124,9 @@ def main(cpu, mc, answer, global_result=None, callee=None, narrow=False,
             expected += (0,)
         if cpu == "tms34010":
             simulator = Path(os.environ["TMS340_GSPSIM"]).resolve()
-            state = read_gspsim_state(dosbox, work, simulator, image, registers, addresses)
+            state = read_gspsim_state(
+                dosbox, work, simulator, image, registers, addresses, steps
+            )
         else:
             mame = Path(os.environ["TMS340_MAME"]).resolve()
             state = run_mame_image(mame, work, image, registers, addresses)
@@ -149,4 +154,6 @@ if __name__ == "__main__":
     parser.add_argument("--narrow", action="store_true")
     parser.add_argument("--probe", type=lambda name: Path(name).resolve())
     parser.add_argument("--layout-file", type=lambda name: Path(name).resolve())
+    parser.add_argument("--library", type=lambda name: Path(name).resolve())
+    parser.add_argument("--steps", type=int, default=2048)
     main(**vars(parser.parse_args()))

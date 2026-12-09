@@ -5542,6 +5542,20 @@ def WasmSystemLibrary
 def : LibraryExclusion<"libm", isWasm, [sincos, sincosf, sincosl]>;
 
 //===----------------------------------------------------------------------===//
+// TMS340 Runtime Libcalls
+//===----------------------------------------------------------------------===//
+
+def isTMS340 : RuntimeLibcallAvailability<
+    (all_of LibcallPredicate<[{TT.getArch() == Triple::tms340}]>)>;
+
+def TMS340CompilerRt : LibcallLibrary<"compiler-rt",
+  (add __muldi3, __divdi3, __udivdi3, __moddi3, __umoddi3,
+       __ashldi3, __ashrdi3, __lshrdi3),
+  isTMS340>;
+
+def TMS340SystemLibrary : SystemRuntimeLibrary<isTMS340, ["compiler-rt"]>;
+
+//===----------------------------------------------------------------------===//
 // Legacy Default Runtime Libcalls
 //===----------------------------------------------------------------------===//
 

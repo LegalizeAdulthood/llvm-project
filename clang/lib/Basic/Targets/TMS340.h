@@ -29,6 +29,7 @@ public:
   void fillValidCPUList(SmallVectorImpl<StringRef> &Values) const override;
   bool hasFeature(StringRef Feature) const override;
   unsigned getMinGlobalAlign(uint64_t Size, bool HasNonWeakDef) const override;
+  bool allowsLargerPreferedTypeAlignment() const override { return false; }
   bool handleTargetFeatures(std::vector<std::string> &Features,
                             DiagnosticsEngine &Diags) override;
 

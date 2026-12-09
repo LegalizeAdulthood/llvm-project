@@ -51,6 +51,7 @@ namespace TMS340ISD {
 enum NodeType : unsigned {
   RET = ISD::BUILTIN_OP_END,
   CALL,
+  CALL_WIDE,
   SAVE_PROGRAM_SP,
   PUSH_ARGUMENT,
   BR_CC,
@@ -88,7 +89,7 @@ public:
 class TMS340InstrInfo : public TMS340GenInstrInfo {
 public:
   TMS340InstrInfo(const TargetSubtargetInfo &STI, const TMS340RegisterInfo &RI)
-      : TMS340GenInstrInfo(STI, RI) {}
+      : TMS340GenInstrInfo(STI, RI, TMS340::CallSeqStart, TMS340::CallSeqEnd) {}
   void copyPhysReg(MachineBasicBlock &MBB, MachineBasicBlock::iterator Where,
                    const DebugLoc &DL, Register Dst, Register Src, bool KillSrc,
                    bool RenamableDst = false,
@@ -237,7 +238,9 @@ public:
 TMS340RegisterInfo::TMS340RegisterInfo() : TMS340GenRegisterInfo(0) {}
 
 const MCPhysReg *
-TMS340RegisterInfo::getCalleeSavedRegs(const MachineFunction *) const {
+TMS340RegisterInfo::getCalleeSavedRegs(const MachineFunction *MF) const {
+  if (MF && MF->getFunction().getReturnType()->isIntegerTy(64))
+    return CSR_TMS340Wide_SaveList;
   return CSR_TMS340_SaveList;
 }
 
@@ -380,6 +383,18 @@ bool TMS340InstrInfo::expandPostRAPseudo(MachineInstr &MI) const {
     // An odd destination keeps only the low word and leaves the next register
     // untouched. The register class enforced this constraint before allocation.
     MI.setDesc(get(TMS340::MPYSrr));
+    return true;
+  case TMS340::DivSigned:
+    MI.setDesc(get(TMS340::DIVSrr));
+    return true;
+  case TMS340::DivUnsigned:
+    MI.setDesc(get(TMS340::DIVUrr));
+    return true;
+  case TMS340::CallWide:
+    MI.setDesc(get(TMS340::CALL));
+    return true;
+  case TMS340::CallAbsWide:
+    MI.setDesc(get(TMS340::CALLA));
     return true;
   case TMS340::SaveProgramSP:
     BuildMI(MBB, Where, MI.getDebugLoc(), get(TMS340::MOVErmd), TMS340::SP)
@@ -533,6 +548,12 @@ TMS340TargetLowering::TMS340TargetLowering(const TargetMachine &TM,
   setOperationAction(ISD::ROTL, MVT::i32, Legal);
   setOperationAction(ISD::ROTR, MVT::i32, Expand);
   setOperationAction(ISD::SELECT, MVT::i32, Expand);
+  setOperationAction({ISD::SDIVREM, ISD::UDIVREM, ISD::SMUL_LOHI,
+                      ISD::UMUL_LOHI, ISD::MULHS, ISD::MULHU, ISD::SHL_PARTS,
+                      ISD::SRL_PARTS, ISD::SRA_PARTS, ISD::CTLZ, ISD::CTTZ,
+                      ISD::CTPOP, ISD::FSHL, ISD::FSHR},
+                     MVT::i32, Expand);
+  setOperationAction(ISD::CTLZ_ZERO_POISON, MVT::i32, Legal);
   setOperationAction(ISD::SELECT_CC, MVT::i32, Custom);
   setOperationAction(ISD::SETCC, MVT::i32, Custom);
   for (MVT Width : {MVT::i8, MVT::i16}) {
@@ -688,14 +709,30 @@ MachineBasicBlock *TMS340TargetLowering::EmitInstrWithCustomInserter(
   return Join;
 }
 
-static bool isStackScalar(Type *Ty) {
-  return Ty->isPointerTy() ||
-         (Ty->isIntegerTy() && Ty->getIntegerBitWidth() <= 32);
+static unsigned stackArgWords(Type *Ty) {
+  if (Ty->isIntegerTy(64))
+    return 2;
+  if (Ty->isPointerTy() ||
+      (Ty->isIntegerTy() && Ty->getIntegerBitWidth() <= 32))
+    return 1;
+  return 0;
+}
+
+template <typename TypeRange>
+static unsigned countStackArgWords(const TypeRange &Types) {
+  unsigned Words = 0;
+  for (Type *Ty : Types) {
+    unsigned Size = stackArgWords(Ty);
+    if (!Size)
+      reportFatalUsageError("TMS340 calls require supported scalar arguments");
+    Words += Size;
+  }
+  return Words;
 }
 
 static SDValue assertScalarExtension(SelectionDAG &DAG, const SDLoc &DL,
                                      SDValue Value, const ISD::InputArg &Arg) {
-  if (Arg.ArgVT != MVT::i32 && (Arg.Flags.isSExt() || Arg.Flags.isZExt()))
+  if (Arg.ArgVT.bitsLT(MVT::i32) && (Arg.Flags.isSExt() || Arg.Flags.isZExt()))
     return DAG.getNode(Arg.Flags.isSExt() ? ISD::AssertSext : ISD::AssertZext,
                        DL, MVT::i32, Value, DAG.getValueType(Arg.ArgVT));
   return Value;
@@ -729,9 +766,8 @@ SDValue TMS340TargetLowering::LowerFormalArguments(
   const Function &F = MF.getFunction();
   if (CC != CallingConv::C && CC != CallingConv::Fast)
     reportFatalUsageError("TMS340 code generation requires C calls");
-  if (Ins.size() != F.arg_size() ||
-      !llvm::all_of(F.getFunctionType()->params(), isStackScalar))
-    reportFatalUsageError("TMS340 calls require scalar arguments");
+  if (Ins.size() != countStackArgWords(F.getFunctionType()->params()))
+    reportFatalUsageError("unsupported TMS340 argument legalization");
 
   // Fixed frame indices use byte offsets from the incoming A14. The
   // corresponding hardware addresses are converted to bits after layout.
@@ -739,15 +775,20 @@ SDValue TMS340TargetLowering::LowerFormalArguments(
   // The hidden result is always nearest A14, even when the IR lists it second.
   int64_t Offset = F.hasStructRetAttr() ? -4 : 0;
   int VarArgsStart = 0;
-  for (const ISD::InputArg &Arg : Ins) {
-    const ISD::ArgFlagsTy &Flags = Arg.Flags;
-    if (Arg.VT != MVT::i32 || Flags.isByRef() || Flags.isNest() ||
-        Flags.isInAlloca() || Flags.isPreallocated())
+  unsigned FirstWord = 0;
+  for (const Argument &Param : F.args()) {
+    unsigned Words = stackArgWords(Param.getType());
+    ArrayRef<ISD::InputArg> Parts = ArrayRef(Ins).slice(FirstWord, Words);
+    FirstWord += Words;
+    const ISD::ArgFlagsTy &Flags = Parts.front().Flags;
+    if (Flags.isByRef() || Flags.isNest() || Flags.isInAlloca() ||
+        Flags.isPreallocated() ||
+        !llvm::all_of(
+            Parts, [](const ISD::InputArg &Arg) { return Arg.VT == MVT::i32; }))
       reportFatalUsageError("unsupported TMS340 argument attributes");
 
-    const Argument &Param = *F.getArg(Arg.OrigArgIndex);
     bool ByVal = Flags.isByVal();
-    uint64_t Size = ByVal ? getByValSlotSize(Flags) : 4;
+    uint64_t Size = ByVal ? getByValSlotSize(Flags) : 4 * Words;
     if (!Flags.isSRet())
       Offset -= static_cast<int64_t>(Size);
     int FI = MFI.CreateFixedObject(Size, Flags.isSRet() ? -4 : Offset, !ByVal,
@@ -760,16 +801,21 @@ SDValue TMS340TargetLowering::LowerFormalArguments(
       continue;
     }
 
-    SDValue Load =
-        DAG.getLoad(MVT::i32, DL, Chain, Address,
-                    MachinePointerInfo::getFixedStack(MF, FI), Align(4));
-    SDValue Value = Param.getType()->isPointerTy()
-                        ? rotatePointer(DAG, DL, Load, 29)
-                        : Load;
-    if (Flags.isSRet())
-      Value = selectResultDestination(DAG, DL, Param, Value);
-    InVals.push_back(assertScalarExtension(DAG, DL, Value, Arg));
-    Chain = Load.getValue(1);
+    for (unsigned Part = 0; Part != Words; ++Part) {
+      unsigned PartOffset = Part * 4;
+      SDValue Ptr =
+          DAG.getObjectPtrOffset(DL, Address, TypeSize::getFixed(PartOffset));
+      SDValue Load = DAG.getLoad(
+          MVT::i32, DL, Chain, Ptr,
+          MachinePointerInfo::getFixedStack(MF, FI, PartOffset), Align(4));
+      SDValue Value = Param.getType()->isPointerTy()
+                          ? rotatePointer(DAG, DL, Load, 29)
+                          : Load;
+      if (Flags.isSRet())
+        Value = selectResultDestination(DAG, DL, Param, Value);
+      InVals.push_back(assertScalarExtension(DAG, DL, Value, Parts[Part]));
+      Chain = Load.getValue(1);
+    }
   }
   if (IsVarArg) {
     if (!VarArgsStart)
@@ -789,17 +835,27 @@ TMS340TargetLowering::LowerReturn(SDValue Chain, CallingConv::ID, bool,
   SDValue Cleanup = DAG.getTargetConstant(CleanupWords, DL, MVT::i32);
   if (Outs.empty())
     return DAG.getNode(TMS340ISD::RET, DL, MVT::Other, Chain, Cleanup);
-  if (Outs.size() != 1 || Outs.front().VT != MVT::i32 ||
-      !isStackScalar(F.getReturnType()))
+  Type *RetTy = F.getReturnType();
+  if (Outs.size() != stackArgWords(RetTy) ||
+      !llvm::all_of(
+          Outs, [](const ISD::OutputArg &Arg) { return Arg.VT == MVT::i32; }))
     reportFatalUsageError(
         "TMS340 code generation requires scalar or void returns");
 
-  SDValue Value = OutVals.front();
-  if (F.getReturnType()->isPointerTy())
-    Value = rotatePointer(DAG, DL, Value, 3);
-  Chain = DAG.getCopyToReg(Chain, DL, TMS340::A8, Value, SDValue());
-  return DAG.getNode(TMS340ISD::RET, DL, MVT::Other, Chain, Cleanup,
-                     DAG.getRegister(TMS340::A8, MVT::i32), Chain.getValue(1));
+  SmallVector<SDValue, 5> RetOps{Chain, Cleanup};
+  SDValue Glue;
+  for (auto [Index, Part] : llvm::enumerate(OutVals)) {
+    SDValue Value = Part;
+    Register Reg = Index == 0 ? TMS340::A8 : TMS340::A9;
+    if (RetTy->isPointerTy())
+      Value = rotatePointer(DAG, DL, Value, 3);
+    Chain = DAG.getCopyToReg(Chain, DL, Reg, Value, Glue);
+    Glue = Chain.getValue(1);
+    RetOps.push_back(DAG.getRegister(Reg, MVT::i32));
+  }
+  RetOps[0] = Chain;
+  RetOps.push_back(Glue);
+  return DAG.getNode(TMS340ISD::RET, DL, MVT::Other, RetOps);
 }
 
 static SDValue pushByValArgument(SelectionDAG &DAG, const SDLoc &DL,
@@ -847,41 +903,50 @@ TMS340TargetLowering::LowerCall(CallLoweringInfo &CLI,
     reportFatalUsageError("TMS340 code generation does not support musttail");
   CLI.IsTailCall = false;
 
-  if (CLI.Outs.size() != CLI.Args.size() ||
-      !llvm::all_of(CLI.Args, [](const ArgListEntry &Arg) {
-        return isStackScalar(Arg.Ty);
-      }))
-    reportFatalUsageError("TMS340 calls require scalar arguments");
+  unsigned NumWords = countStackArgWords(llvm::map_range(
+      CLI.Args, [](const ArgListEntry &Arg) { return Arg.Ty; }));
+  if (CLI.Outs.size() != NumWords)
+    reportFatalUsageError("unsupported TMS340 argument legalization");
   for (const ISD::OutputArg &Arg : CLI.Outs)
     if (Arg.VT != MVT::i32 || Arg.Flags.isByRef() || Arg.Flags.isNest() ||
         Arg.Flags.isInAlloca() || Arg.Flags.isPreallocated())
       reportFatalUsageError("unsupported TMS340 argument attributes");
-  if (CLI.Ins.size() > 1 ||
-      (!CLI.Ins.empty() &&
-       (CLI.Ins.front().VT != MVT::i32 || !isStackScalar(CLI.RetTy))))
+  if (!CLI.Ins.empty() && (CLI.Ins.size() != stackArgWords(CLI.RetTy) ||
+                           !llvm::all_of(CLI.Ins, [](const ISD::InputArg &Arg) {
+                             return Arg.VT == MVT::i32;
+                           })))
     reportFatalUsageError(
         "TMS340 code generation requires scalar or void returns");
 
-  SDValue Chain = CLI.Chain;
+  SDValue Chain = DAG.getCALLSEQ_START(CLI.Chain, 0, 0, DL);
   if (CLI.IsVarArg || !CLI.OutVals.empty()) {
     Chain = DAG.getNode(TMS340ISD::SAVE_PROGRAM_SP, DL, MVT::Other, Chain);
     SDValue ResultDest;
-    for (unsigned I = CLI.OutVals.size(); I != 0; --I) {
-      SDValue Arg = CLI.OutVals[I - 1];
-      const ISD::ArgFlagsTy &Flags = CLI.Outs[I - 1].Flags;
+    unsigned FirstWord = NumWords;
+    for (unsigned I = CLI.Args.size(); I != 0; --I) {
+      Type *Ty = CLI.Args[I - 1].Ty;
+      unsigned Words = stackArgWords(Ty);
+      FirstWord -= Words;
+      const ISD::ArgFlagsTy &Flags = CLI.Outs[FirstWord].Flags;
+      SDValue Arg = CLI.OutVals[FirstWord];
       if (Flags.isSRet()) {
         ResultDest = rotatePointer(DAG, DL, Arg, 3);
         continue;
       }
+      if (CLI.IsVarArg && I > CLI.NumFixedArgs &&
+          (Words != 1 || Flags.isByVal()))
+        reportFatalUsageError(
+            "TMS340 variadic arguments require 32-bit scalars");
       if (Flags.isByVal()) {
-        if (CLI.IsVarArg && I > CLI.NumFixedArgs)
-          reportFatalUsageError("TMS340 does not support variadic records");
         Chain = pushByValArgument(DAG, DL, Chain, Arg, Flags);
         continue;
       }
-      if (CLI.Args[I - 1].Ty->isPointerTy())
-        Arg = rotatePointer(DAG, DL, Arg, 3);
-      Chain = DAG.getNode(TMS340ISD::PUSH_ARGUMENT, DL, MVT::Other, Chain, Arg);
+      for (SDValue Word : ArrayRef(CLI.OutVals).slice(FirstWord, Words)) {
+        if (Ty->isPointerTy())
+          Word = rotatePointer(DAG, DL, Word, 3);
+        Chain =
+            DAG.getNode(TMS340ISD::PUSH_ARGUMENT, DL, MVT::Other, Chain, Word);
+      }
     }
     if (ResultDest)
       Chain = DAG.getNode(TMS340ISD::PUSH_ARGUMENT, DL, MVT::Other, Chain,
@@ -894,21 +959,30 @@ TMS340TargetLowering::LowerCall(CallLoweringInfo &CLI,
       Global && !Global->getOffset() && !Global->getAddressSpace() &&
       isa<Function>(Global->getGlobal()))
     Target = DAG.getTargetGlobalAddress(Global->getGlobal(), DL, MVT::i32);
+  else if (const auto *Symbol = dyn_cast<ExternalSymbolSDNode>(CLI.Callee))
+    Target = DAG.getTargetExternalSymbol(Symbol->getSymbol(), MVT::i32);
   else
     Target = rotatePointer(DAG, DL, CLI.Callee, 3);
+  bool Wide = CLI.RetTy->isIntegerTy(64);
   const auto *TRI = MF.getSubtarget().getRegisterInfo();
   SDValue Mask =
-      DAG.getRegisterMask(TRI->getCallPreservedMask(MF, CLI.CallConv));
-  Chain = DAG.getNode(TMS340ISD::CALL, DL, DAG.getVTList(MVT::Other, MVT::Glue),
-                      Chain, Target, Mask);
-  if (CLI.Ins.empty())
-    return Chain;
-  SDValue Result =
-      DAG.getCopyFromReg(Chain, DL, TMS340::A8, MVT::i32, Chain.getValue(1));
-  SDValue Value =
-      CLI.RetTy->isPointerTy() ? rotatePointer(DAG, DL, Result, 29) : Result;
-  InVals.push_back(assertScalarExtension(DAG, DL, Value, CLI.Ins.front()));
-  return Result.getValue(1);
+      DAG.getRegisterMask(Wide ? CSR_TMS340Wide_RegMask
+                               : TRI->getCallPreservedMask(MF, CLI.CallConv));
+  Chain =
+      DAG.getNode(Wide ? TMS340ISD::CALL_WIDE : TMS340ISD::CALL, DL,
+                  DAG.getVTList(MVT::Other, MVT::Glue), Chain, Target, Mask);
+  Chain = DAG.getCALLSEQ_END(Chain, 0, 0, Chain.getValue(1), DL);
+  SDValue Glue = Chain.getValue(1);
+  for (auto [Index, In] : llvm::enumerate(CLI.Ins)) {
+    Register Reg = Index == 0 ? TMS340::A8 : TMS340::A9;
+    SDValue Result = DAG.getCopyFromReg(Chain, DL, Reg, MVT::i32, Glue);
+    SDValue Value =
+        CLI.RetTy->isPointerTy() ? rotatePointer(DAG, DL, Result, 29) : Result;
+    InVals.push_back(assertScalarExtension(DAG, DL, Value, In));
+    Chain = Result.getValue(1);
+    Glue = Result.getValue(2);
+  }
+  return Chain;
 }
 
 const char *TMS340TargetLowering::getTargetNodeName(unsigned Opcode) const {
@@ -917,6 +991,8 @@ const char *TMS340TargetLowering::getTargetNodeName(unsigned Opcode) const {
     return "TMS340ISD::RET";
   case TMS340ISD::CALL:
     return "TMS340ISD::CALL";
+  case TMS340ISD::CALL_WIDE:
+    return "TMS340ISD::CALL_WIDE";
   case TMS340ISD::SAVE_PROGRAM_SP:
     return "TMS340ISD::SAVE_PROGRAM_SP";
   case TMS340ISD::PUSH_ARGUMENT:

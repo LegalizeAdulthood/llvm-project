@@ -23,6 +23,12 @@
 
 using namespace llvm;
 
+MachineBasicBlock::iterator TMS340FrameLowering::eliminateCallFramePseudoInstr(
+    MachineFunction &, MachineBasicBlock &MBB,
+    MachineBasicBlock::iterator MI) const {
+  return MBB.erase(MI);
+}
+
 bool TMS340FrameLowering::hasFPImpl(const MachineFunction &MF) const {
   const MachineFrameInfo &MFI = MF.getFrameInfo();
   for (int FI = MFI.getObjectIndexBegin(); FI < MFI.getObjectIndexEnd(); ++FI)

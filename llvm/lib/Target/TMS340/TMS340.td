@@ -74,6 +74,7 @@ def GR32Odd : RegisterClass<"TMS340", [i32], 32,
 def CSR_TMS340 : CalleeSavedRegs<
     (add (sequence "A%u", 0, 7), (sequence "A%u", 9, 14),
          (sequence "B%u", 0, 14), SP, Field1)>;
+def CSR_TMS340Wide : CalleeSavedRegs<(sub CSR_TMS340, A9)>;
 
 def TMS340Ret : SDNode<"TMS340ISD::RET",
                       SDTypeProfile<0, 1, [SDTCisVT<0, i32>]>,
@@ -82,6 +83,16 @@ def TMS340Ret : SDNode<"TMS340ISD::RET",
 def TMS340Call : SDNode<"TMS340ISD::CALL",
                        SDTypeProfile<0, 1, [SDTCisVT<0, i32>]>,
                        [SDNPHasChain, SDNPOutGlue, SDNPVariadic, SDNPMayStore]>;
+def TMS340CallWide : SDNode<"TMS340ISD::CALL_WIDE",
+                           SDTypeProfile<0, 1, [SDTCisVT<0, i32>]>,
+                           [SDNPHasChain, SDNPOutGlue, SDNPVariadic,
+                            SDNPMayStore]>;
+def TMS340CallSeqStart : SDNode<"ISD::CALLSEQ_START",
+                               SDCallSeqStart<[SDTCisVT<0, i32>, SDTCisVT<1, i32>]>,
+                               [SDNPHasChain, SDNPOutGlue]>;
+def TMS340CallSeqEnd : SDNode<"ISD::CALLSEQ_END",
+                             SDCallSeqEnd<[SDTCisVT<0, i32>, SDTCisVT<1, i32>]>,
+                             [SDNPHasChain, SDNPOptInGlue, SDNPOutGlue]>;
 def TMS340SaveProgramSP : SDNode<"TMS340ISD::SAVE_PROGRAM_SP",
                                SDTypeProfile<0, 0, []>,
                                [SDNPHasChain, SDNPMayStore]>;
@@ -103,6 +114,19 @@ let Namespace = "TMS340", isPseudo = 1, isCodeGenOnly = 1, Size = 2,
     let Uses = [A14, Field1];
     let Defs = [A14];
     let Pattern = [(TMS340PushArgument GR32:$value)];
+  }
+}
+
+// The stack adjustments are in the argument pushes and the callee epilogue.
+// The markers keep independent SelectionDAG libcalls from sharing pushes.
+let Namespace = "TMS340", isPseudo = 1, isCodeGenOnly = 1,
+    OutOperandList = (outs), InOperandList = (ins i32imm:$in, i32imm:$out),
+    hasSideEffects = 1, mayLoad = 0, mayStore = 0 in {
+  def CallSeqStart : Instruction {
+    let Pattern = [(TMS340CallSeqStart timm:$in, timm:$out)];
+  }
+  def CallSeqEnd : Instruction {
+    let Pattern = [(TMS340CallSeqEnd timm:$in, timm:$out)];
   }
 }
 
@@ -297,7 +321,7 @@ def MPYSrr : ArithRR<0b0101110, "MPYS"> {
 }
 def MPYUrr : ArithRR<0b0101111, "MPYU">;
 
-def MulLow : Instruction {
+class OddArith<list<Register> Read> : Instruction {
   let Namespace = "TMS340";
   let isPseudo = 1;
   let isCodeGenOnly = 1;
@@ -305,19 +329,28 @@ def MulLow : Instruction {
   let OutOperandList = (outs GR32Odd:$dst);
   let InOperandList = (ins GR32Odd:$oldDst, GR32:$src);
   let Constraints = "$oldDst = $dst";
-  let Uses = [Field1];
+  let Uses = Read;
   let Defs = [ST];
   let mayLoad = 0;
   let mayStore = 0;
   let hasSideEffects = 1;
 }
 
+def MulLow : OddArith<[Field1]>;
+def DivSigned : OddArith<[]>;
+def DivUnsigned : OddArith<[]>;
 def : Pat<(mul GR32Odd:$lhs, GR32:$rhs), (MulLow $lhs, $rhs)>;
+def : Pat<(sdiv GR32Odd:$lhs, GR32:$rhs), (DivSigned $lhs, $rhs)>;
+def : Pat<(udiv GR32Odd:$lhs, GR32:$rhs), (DivUnsigned $lhs, $rhs)>;
 
 def SLArr : ArithRR<0b0110000, "SLA">;
 def SLLrr : ArithRR<0b0110001, "SLL">;
 def SRArr : ArithRR<0b0110010, "SRA">;
 def SRLrr : ArithRR<0b0110011, "SRL">;
+def : Pat<(shl GR32:$src, GR32:$count), (SLLrr $src, $count)>;
+// Register right shifts consume the negated count modulo 32.
+def : Pat<(sra GR32:$src, GR32:$count), (SRArr $src, (NEG $count))>;
+def : Pat<(srl GR32:$src, GR32:$count), (SRLrr $src, (NEG $count))>;
 
 def RLrr : ArithRR<0b0110100, "RL">;
 
@@ -325,6 +358,9 @@ def LMOrr : SameFileRR<0b0110101, "LMO", (outs GR32:$dst), (ins GR32:$src)>;
 
 def MODSrr : ArithRR<0b0110110, "MODS">;
 def MODUrr : ArithRR<0b0110111, "MODU">;
+def : Pat<(srem GR32:$lhs, GR32:$rhs), (MODSrr $lhs, $rhs)>;
+def : Pat<(urem GR32:$lhs, GR32:$rhs), (MODUrr $lhs, $rhs)>;
+def : Pat<(ctlz_zero_poison GR32:$src), (LMOrr $src)>;
 
 let hasSideEffects = 0 in {
   def MOVXrr : ArithRR<0b1110110, "MOVX">;
@@ -405,6 +441,16 @@ def CALL : ABICall<2, (ins GR32:$src), "CALL\t$src"> {
   let Inst{15-5} = 0x049;
   let Inst{4-0} = src;
   let Pattern = [(TMS340Call GR32:$src)];
+}
+
+class WideCall<int Bytes, dag Ins> : ABICall<Bytes, Ins, ""> {
+  let isPseudo = 1;
+  let isCodeGenOnly = 1;
+  let Defs = [SP, A14, A8, A9, ST, Field0];
+}
+
+def CallWide : WideCall<2, (ins GR32:$src)> {
+  let Pattern = [(TMS340CallWide GR32:$src)];
 }
 
 def RETS : Instruction {
@@ -1291,6 +1337,14 @@ def CALLA : ABICall<6, (ins BitAddress:$target), "CALLA\t$target"> {
   let Inst{47-16} = target;
   let Pattern = [(TMS340Call tglobaladdr:$target)];
 }
+
+def CallAbsWide : WideCall<6, (ins BitAddress:$target)> {
+  let Pattern = [(TMS340CallWide tglobaladdr:$target)];
+}
+
+def : Pat<(TMS340Call texternalsym:$target), (CALLA texternalsym:$target)>;
+def : Pat<(TMS340CallWide texternalsym:$target),
+          (CallAbsWide texternalsym:$target)>;
 
 class DirectJump<bits<4> Condition, int Bytes, Operand Target, string Assembly>
     : Instruction {
