@@ -78,6 +78,8 @@ public:
   const uint32_t *getCallPreservedMask(const MachineFunction &,
                                        CallingConv::ID) const override;
   BitVector getReservedRegs(const MachineFunction &) const override;
+  bool isAsmClobberable(const MachineFunction &MF,
+                        MCRegister PhysReg) const override;
   bool requiresRegisterScavenging(const MachineFunction &) const override {
     return true;
   }
@@ -142,6 +144,10 @@ public:
   std::pair<unsigned, const TargetRegisterClass *>
   getRegForInlineAsmConstraint(const TargetRegisterInfo *TRI,
                                StringRef Constraint, MVT VT) const override;
+  ConstraintType getConstraintType(StringRef Constraint) const override;
+  void LowerAsmOperandForConstraint(SDValue Op, StringRef Constraint,
+                                    std::vector<SDValue> &Ops,
+                                    SelectionDAG &DAG) const override;
   bool allowsMisalignedMemoryAccesses(EVT VT, unsigned AddrSpace, Align,
                                       MachineMemOperand::Flags Flags,
                                       unsigned *Fast) const override;
@@ -265,6 +271,12 @@ BitVector TMS340RegisterInfo::getReservedRegs(const MachineFunction &) const {
   markSuperRegs(Reserved, TMS340::A13);
   markSuperRegs(Reserved, TMS340::A14);
   return Reserved;
+}
+
+bool TMS340RegisterInfo::isAsmClobberable(const MachineFunction &MF,
+                                          MCRegister PhysReg) const {
+  return PhysReg == TMS340::ST || PhysReg == TMS340::Field0 ||
+         !getReservedRegs(MF).test(PhysReg);
 }
 
 static void materializeFrameAddress(MachineInstr &MI, Register Dst,
@@ -592,13 +604,44 @@ bool TMS340TargetLowering::allowsMisalignedMemoryAccesses(
 std::pair<unsigned, const TargetRegisterClass *>
 TMS340TargetLowering::getRegForInlineAsmConstraint(
     const TargetRegisterInfo *TRI, StringRef Constraint, MVT VT) const {
-  if (Constraint == "r" && VT == MVT::i32)
+  if (Constraint == "r" && VT.isScalarInteger() && VT.bitsLE(MVT::i32))
     return {0, &TMS340::GR32RegClass};
-  if (Constraint == "{st}")
+  if (Constraint == "{st}" || Constraint == "{cc}")
     return {TMS340::ST, &TMS340::StatusRegsRegClass};
   if (Constraint == "{f0}")
     return {TMS340::Field0, &TMS340::StatusRegsRegClass};
   return TargetLowering::getRegForInlineAsmConstraint(TRI, Constraint, VT);
+}
+
+TargetLowering::ConstraintType
+TMS340TargetLowering::getConstraintType(StringRef Constraint) const {
+  if (Constraint == "I" || Constraint == "J")
+    return C_Immediate;
+  return TargetLowering::getConstraintType(Constraint);
+}
+
+void TMS340TargetLowering::LowerAsmOperandForConstraint(
+    SDValue Op, StringRef Constraint, std::vector<SDValue> &Ops,
+    SelectionDAG &DAG) const {
+  if (Constraint != "I" && Constraint != "J") {
+    TargetLowering::LowerAsmOperandForConstraint(Op, Constraint, Ops, DAG);
+    if (Constraint == "i" && !Ops.empty()) {
+      if (const auto *Global = dyn_cast<GlobalAddressSDNode>(Ops.back())) {
+        int32_t BitOffset = uint32_t(Global->getOffset()) << 3;
+        Ops.back() = DAG.getTargetGlobalAddress(
+            Global->getGlobal(), SDLoc(Op), Global->getValueType(0), BitOffset);
+      }
+    }
+    return;
+  }
+  const auto *Imm = dyn_cast<ConstantSDNode>(Op);
+  if (!Imm)
+    return;
+  const APInt &Value = Imm->getAPIntValue();
+  if (Constraint == "I" ? Value.uge(1) && Value.ule(32)
+                        : Value.isSignedIntN(16))
+    Ops.push_back(
+        DAG.getTargetConstant(Value.sextOrTrunc(64), SDLoc(Op), MVT::i64));
 }
 
 bool TMS340TargetLowering::isOffsetFoldingLegal(

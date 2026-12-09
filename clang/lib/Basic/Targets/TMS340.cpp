@@ -11,6 +11,7 @@
 #include "clang/Basic/Diagnostic.h"
 #include "clang/Basic/MacroBuilder.h"
 #include "clang/Basic/TargetBuiltins.h"
+#include "llvm/ADT/STLExtras.h"
 
 using namespace clang;
 using namespace clang::targets;
@@ -74,6 +75,76 @@ void TMS340TargetInfo::fillValidCPUList(
 bool TMS340TargetInfo::hasFeature(StringRef Feature) const {
   return Feature == "tms340" ||
          Feature == (IsTMS34020 ? "tms34020" : "tms34010");
+}
+
+ArrayRef<const char *> TMS340TargetInfo::getGCCRegNames() const {
+  static constexpr const char *Names[] = {
+      "a0",  "a1",  "a2",  "a3",  "a4",  "a5",  "a6", "a7", "a8",
+      "a9",  "a10", "a11", "a12", "a13", "a14", "sp", "b0", "b1",
+      "b2",  "b3",  "b4",  "b5",  "b6",  "b7",  "b8", "b9", "b10",
+      "b11", "b12", "b13", "b14", "st",  "f0"};
+  return Names;
+}
+
+ArrayRef<TargetInfo::GCCRegAlias> TMS340TargetInfo::getGCCRegAliases() const {
+#define TMS340_REG_ALIASES(N)                                                  \
+  {{"A" #N}, "a" #N}, { {"B" #N}, "b" #N }
+  static constexpr GCCRegAlias Aliases[] = {
+      TMS340_REG_ALIASES(0),  TMS340_REG_ALIASES(1),
+      TMS340_REG_ALIASES(2),  TMS340_REG_ALIASES(3),
+      TMS340_REG_ALIASES(4),  TMS340_REG_ALIASES(5),
+      TMS340_REG_ALIASES(6),  TMS340_REG_ALIASES(7),
+      TMS340_REG_ALIASES(8),  TMS340_REG_ALIASES(9),
+      TMS340_REG_ALIASES(10), TMS340_REG_ALIASES(11),
+      TMS340_REG_ALIASES(12), TMS340_REG_ALIASES(13),
+      TMS340_REG_ALIASES(14), {{"SP", "A15", "a15", "B15", "b15"}, "sp"},
+      {{"ST"}, "st"},         {{"F0"}, "f0"}};
+#undef TMS340_REG_ALIASES
+  return Aliases;
+}
+
+bool TMS340TargetInfo::validateLocalRegisterVariable(StringRef RegName) const {
+  return llvm::is_contained(getGCCRegNames().take_front(13), RegName);
+}
+
+bool TMS340TargetInfo::validateGlobalRegisterVariable(
+    StringRef, unsigned, bool &HasSizeMismatch) const {
+  HasSizeMismatch = false;
+  return false;
+}
+
+bool TMS340TargetInfo::validateAsmConstraint(const char *&Name,
+                                             ConstraintInfo &Info) const {
+  switch (*Name) {
+  case 'I':
+    Info.setRequiresImmediate(1, 32);
+    return true;
+  case 'J':
+    Info.setRequiresImmediate(-32768, 32767);
+    return true;
+  default:
+    return false;
+  }
+}
+
+bool TMS340TargetInfo::validateInputSize(const llvm::StringMap<bool> &,
+                                         StringRef Constraint,
+                                         unsigned Size) const {
+  SmallVector<StringRef, 2> Alternatives;
+  Constraint.split(Alternatives, ',');
+  return Size <= 32 && llvm::all_of(Alternatives, [](StringRef Alternative) {
+           // Ignore an alternative's comment and the name of a matching output.
+           Alternative = Alternative.split('#').first;
+           if (Alternative.starts_with("["))
+             Alternative = Alternative.split(']').second;
+           return Alternative.find_first_of("moV<>gXEF") == StringRef::npos;
+         });
+}
+
+bool TMS340TargetInfo::validateOutputSize(
+    const llvm::StringMap<bool> &FeatureMap, StringRef Constraint,
+    unsigned Size) const {
+  return validateInputSize(FeatureMap, Constraint, Size);
 }
 
 bool TMS340TargetInfo::handleTargetFeatures(std::vector<std::string> &Features,

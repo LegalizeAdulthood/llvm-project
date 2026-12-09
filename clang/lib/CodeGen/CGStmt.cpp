@@ -15,6 +15,7 @@
 #include "CodeGenFunction.h"
 #include "CodeGenModule.h"
 #include "CodeGenPGO.h"
+#include "TMS340Address.h"
 #include "TargetInfo.h"
 #include "clang/AST/Attr.h"
 #include "clang/AST/Expr.h"
@@ -2853,6 +2854,7 @@ class AsmConstraintsInfo {
   ASTContext &getContext() { return CGF.getContext(); }
   llvm::LLVMContext &getLLVMContext() { return CGF.getLLVMContext(); }
   const TargetInfo &getTarget() const { return CGF.getTarget(); }
+  bool usesTMS340NativeAsmPointers() const;
   const LangOptions &getLangOpts() const { return CGF.getLangOpts(); }
   const TargetCodeGenInfo &getTargetHooks() const {
     return CGM.getTargetCodeGenInfo();
@@ -2875,6 +2877,10 @@ void CodeGenFunction::EmitAsmStmt(const AsmStmt &S) {
   // Get all the output and input constraints together.
   AsmConstraintsInfo AsmInfo(*this, S);
   AsmInfo.EmitAsmStmt();
+}
+
+bool AsmConstraintsInfo::usesTMS340NativeAsmPointers() const {
+  return getTarget().getTriple().getArch() == llvm::Triple::tms340;
 }
 
 void AsmConstraintsInfo::EmitAsmStmt() {
@@ -3129,6 +3135,9 @@ void AsmConstraintsInfo::HandleOutputConstraints() {
           ResultRegTypes.back() = CGF.ConvertType(InputTy);
       }
 
+      if (usesTMS340NativeAsmPointers() && ResultRegTypes.back()->isPointerTy())
+        ResultRegTypes.back() = CGF.IntPtrTy;
+
       if (llvm::Type *AdjTy = getTargetHooks().adjustInlineAsmType(
               CGF, OutputConstraint, ResultRegTypes.back()))
         ResultRegTypes.back() = AdjTy;
@@ -3174,6 +3183,10 @@ void AsmConstraintsInfo::HandleOutputConstraints() {
     std::tie(Arg, ArgElemType) =
         CGF.EmitAsmInputLValue(Info, Dest, InputExpr->getType(),
                                InOutConstraints, InputExpr->getExprLoc());
+
+    if (Info.allowsRegister() && usesTMS340NativeAsmPointers() &&
+        Arg->getType()->isPointerTy())
+      Arg = emitTMS340NativePointer(Builder, Arg);
 
     if (llvm::Type *AdjTy = getTargetHooks().adjustInlineAsmType(
             CGF, OutputConstraint, Arg->getType()))
@@ -3249,6 +3262,9 @@ void AsmConstraintsInfo::HandleInputConstraints() {
     llvm::Value *Arg;
     llvm::Type *ArgElemType;
     std::tie(Arg, ArgElemType) = CGF.EmitAsmInput(Info, InputExpr, Constraints);
+    if ((Info.allowsRegister() || InputConstraint == "r") &&
+        usesTMS340NativeAsmPointers() && Arg->getType()->isPointerTy())
+      Arg = emitTMS340NativePointer(Builder, Arg);
 
     // If this input argument is tied to a larger output result, extend the
     // input to be the same size as the output.  The LLVM backend wants to see
@@ -3498,7 +3514,10 @@ void AsmConstraintsInfo::EmitAsmStores(
         uint64_t ResSize = CGM.getDataLayout().getTypeSizeInBits(TruncTy);
         Tmp = Builder.CreateTrunc(
             Tmp, llvm::IntegerType::get(CTX, (unsigned)ResSize));
-        Tmp = Builder.CreateIntToPtr(Tmp, TruncTy);
+        if (usesTMS340NativeAsmPointers())
+          Tmp = emitTMS340BytePointer(Builder, Tmp, TruncTy);
+        else
+          Tmp = Builder.CreateIntToPtr(Tmp, TruncTy);
       } else if (Tmp->getType()->isPointerTy() && TruncTy->isIntegerTy()) {
         uint64_t TmpSize =
             CGM.getDataLayout().getTypeSizeInBits(Tmp->getType());

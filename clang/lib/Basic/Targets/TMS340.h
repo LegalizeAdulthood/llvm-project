@@ -34,12 +34,18 @@ public:
                             DiagnosticsEngine &Diags) override;
 
   llvm::SmallVector<Builtin::InfosShard> getTargetBuiltins() const override;
-  ArrayRef<const char *> getGCCRegNames() const override { return {}; }
-  ArrayRef<GCCRegAlias> getGCCRegAliases() const override { return {}; }
-  bool validateAsmConstraint(const char *&, ConstraintInfo &) const override {
-    return false;
-  }
-  std::string_view getClobbers() const override { return ""; }
+  ArrayRef<const char *> getGCCRegNames() const override;
+  ArrayRef<GCCRegAlias> getGCCRegAliases() const override;
+  bool validateLocalRegisterVariable(StringRef RegName) const override;
+  bool validateGlobalRegisterVariable(StringRef, unsigned,
+                                      bool &HasSizeMismatch) const override;
+  bool validateAsmConstraint(const char *&Name,
+                             ConstraintInfo &Info) const override;
+  bool validateInputSize(const llvm::StringMap<bool> &FeatureMap,
+                         StringRef Constraint, unsigned Size) const override;
+  bool validateOutputSize(const llvm::StringMap<bool> &FeatureMap,
+                          StringRef Constraint, unsigned Size) const override;
+  std::string_view getClobbers() const override { return "~{st},~{f0}"; }
   BuiltinVaListKind getBuiltinVaListKind() const override {
     return CharPtrBuiltinVaList;
   }

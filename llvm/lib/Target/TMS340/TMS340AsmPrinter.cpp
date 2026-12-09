@@ -82,10 +82,13 @@ void TMS340AsmPrinter::emitStartOfAsmFile(Module &M) {
 bool TMS340AsmPrinter::PrintAsmOperand(const MachineInstr *MI, unsigned OpNo,
                                        const char *ExtraCode, raw_ostream &OS) {
   const MachineOperand &Op = MI->getOperand(OpNo);
-  if (ExtraCode || !Op.isReg())
-    return AsmPrinter::PrintAsmOperand(MI, OpNo, ExtraCode, OS);
-  OS << OutContext.getRegisterInfo()->getName(Op.getReg());
-  return false;
+  if (!ExtraCode && Op.isReg()) {
+    OS << OutContext.getRegisterInfo()->getName(Op.getReg());
+    return false;
+  }
+  if (!ExtraCode && (Op.isImm() || Op.isGlobal()))
+    ExtraCode = "c";
+  return AsmPrinter::PrintAsmOperand(MI, OpNo, ExtraCode, OS);
 }
 
 static unsigned getFieldMoveOpcode(unsigned Opcode) {

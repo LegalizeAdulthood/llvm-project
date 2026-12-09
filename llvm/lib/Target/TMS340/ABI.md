@@ -237,6 +237,41 @@ clarifies the shared family field-state convention.
   in TI COFF. Handwritten assembly can use `.global` or the
   corresponding `.def` and `.ref` directives.
 
+## Inline assembly in C
+
+With the integrated assembler enabled, Clang uses TI syntax and checks
+each instruction against the selected CPU. For example, `IDLE` requires
+`-mcpu=tms34020`.
+Firmware control instructions such as `DINT` and `EINT` must be written
+explicitly. Use `asm volatile` when an instruction has an external
+effect.
+
+| Constraint | Operand |
+| --- | --- |
+| `r` | An integer up to 32 bits or a pointer, in the A register file |
+| `p` | A native bit address in the A register file |
+| `I` | A constant from 1 through 32, for example for `ADDK` |
+| `J` | A signed 16-bit constant |
+| `i`, `n` | An immediate or a known integer constant, respectively |
+
+Pointer register operands carry native bit addresses. Use an address
+register in the template, for example `MOVE %0,*%1,1`. List `memory`
+when the block accesses memory through that register. Use `+` for a
+read/write operand, a number or `[name]` to tie an input to an output,
+and `&` if the output is written before all inputs are read.
+
+The compiler assumes each block can change the arithmetic flags and
+field 0. Register clobber names accept TI's uppercase spelling and the
+lowercase spelling. The names `A15`, `B15`, and `SP` denote the same
+system stack pointer. Avoid clobbering reserved registers, including SP,
+A13, A14, and the B register file. Fixed register operands use A0-A12.
+
+Field 1 must stay 32-bit and zero-extended. Function-scope inline
+assembly rejects instructions that replace this state, including
+`EXGF` on field 1 and `PUTST`. Use a separate assembly routine for
+whole-status changes or temporary field-1 changes, with the C field-1
+setting restored before returning.
+
 ## 64-bit integers
 
 The project adds a calling convention for `long long`. A 64-bit

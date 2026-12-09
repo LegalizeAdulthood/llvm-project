@@ -2739,6 +2739,25 @@ bool TMS340AsmParser::matchAndEmitInstruction(SMLoc IDLoc, unsigned &Opcode,
       Inst.insert(Inst.begin() + I, Tied);
     }
   }
+  if (isParsingFunctionInlineAsm()) {
+    switch (Opcode) {
+    case TMS340::SETF:
+      if (Inst.getOperand(2).getImm() &&
+          (Inst.getOperand(0).getImm() != 32 || Inst.getOperand(1).getImm()))
+        return Error(IDLoc,
+                     "inline assembly must keep field 1 unsigned and 32 bits");
+      break;
+    case TMS340::EXGF:
+      if (Inst.getOperand(Inst.getNumOperands() - 1).getImm())
+        return Error(IDLoc, "inline assembly may only exchange field 0");
+      break;
+    case TMS340::PUTST:
+    case TMS340::POPST:
+    case TMS340::RETI:
+    case TMS340::RETM:
+      return Error(IDLoc, "instruction may replace field 1 in inline assembly");
+    }
+  }
   Out.emitInstruction(Inst, getSTI());
   return false;
 }

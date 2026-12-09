@@ -356,6 +356,8 @@ protected: // Can only create subclasses.
   /// ParsingMSInlineAsm - Are we parsing ms-style inline assembly?
   bool ParsingMSInlineAsm = false;
 
+  bool ParsingFunctionInlineAsm = false;
+
   /// SemaCallback - The Sema callback implementation.  Must be set when parsing
   /// ms-style inline assembly.
   MCAsmParserSemaCallback *SemaCallback = nullptr;
@@ -382,6 +384,11 @@ public:
 
   bool isParsingMSInlineAsm () { return ParsingMSInlineAsm; }
   void setParsingMSInlineAsm (bool Value) { ParsingMSInlineAsm = Value; }
+
+  bool isParsingFunctionInlineAsm() const { return ParsingFunctionInlineAsm; }
+  void setParsingFunctionInlineAsm(bool Value) {
+    ParsingFunctionInlineAsm = Value;
+  }
 
   const MCTargetOptions &getTargetOptions() const {
     return const_cast<MCTargetAsmParser *>(this)

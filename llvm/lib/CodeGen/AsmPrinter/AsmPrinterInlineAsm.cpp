@@ -125,6 +125,7 @@ void AsmPrinter::emitInlineAsm(StringRef Str, const MCSubtargetInfo &STI,
       Parser->getLexer().setLexMasmIntegers(true);
   }
   Parser->setTargetParser(*TAP);
+  TAP->setParsingFunctionInlineAsm(MI != nullptr);
 
   emitInlineAsmStart();
   // Don't implicitly switch to the text section before the asm.
