@@ -1693,6 +1693,18 @@ See TMS34020 p. 13-83. [TI manuals][guides]
 [compact-compare-invalid]:
   ../../../test/MC/TMS340/compact-compare-invalid.s
 
+### Memory wait
+
+[`MWAIT`][td] waits for a pending memory write to finish before
+execution continues. It takes no operands and has exact opcode
+word `0x0080`. A typical use is between a pitch setup instruction
+and a graphics instruction that consumes the new I/O value.
+
+[Round trips and diagnostics][memory-wait] cover this form and
+TMS34010 rejection. See TMS34020 p. 13-177. [TI manuals][guides]
+
+[memory-wait]: ../../../test/MC/TMS340/memory-wait.s
+
 [guides]: https://bitsavers.org/components/ti/TMS340xx/
 [td]: TMS340.td
 [round-trip]: ../../../test/MC/TMS340/movk.s

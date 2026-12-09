@@ -1214,6 +1214,7 @@ bool TMS340AsmParser::parseInstruction(ParseInstructionInfo &, StringRef Name,
                                        .CaseLower("FPIXNE", TMS340::FPIXNE)
                                        .CaseLower("LINIT", TMS340::LINIT)
                                        .CaseLower("VLCOL", TMS340::VLCOL)
+                                       .CaseLower("MWAIT", TMS340::MWAIT)
                                        .Default(0);
   if (NoOperandOpcode) {
     const bool RequiresTMS34020 =
@@ -1223,7 +1224,7 @@ bool TMS340AsmParser::parseInstruction(ParseInstructionInfo &, StringRef Name,
         NoOperandOpcode == TMS340::SETCMP ||
         NoOperandOpcode == TMS340::FPIXEQ ||
         NoOperandOpcode == TMS340::FPIXNE || NoOperandOpcode == TMS340::LINIT ||
-        NoOperandOpcode == TMS340::VLCOL;
+        NoOperandOpcode == TMS340::VLCOL || NoOperandOpcode == TMS340::MWAIT;
     if (RequiresTMS34020 && !getSTI().hasFeature(TMS340::FeatureTMS34020))
       return Error(NameLoc, "instruction requires: TMS34020");
     if (getParser().parseEOL())

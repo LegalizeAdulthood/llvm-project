@@ -615,6 +615,10 @@ let Predicates = [HasTMS34020] in {
   }
 }
 
+def MWAIT : FixedSystemInst<0x0080, "MWAIT"> {
+  let Predicates = [HasTMS34020];
+}
+
 class InterruptReturn<bits<16> Word, string Mnemonic>
     : FixedSystemInst<Word, Mnemonic> {
   let Uses = [SP];
