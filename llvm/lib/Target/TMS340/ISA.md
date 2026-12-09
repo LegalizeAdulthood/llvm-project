@@ -1358,6 +1358,28 @@ plane masking. Both explicit registers share the file bit.
 [pixel-linear-store-invalid]:
   ../../../test/MC/TMS340/pixel-linear-store-invalid.s
 
+### Linear pixel loads and copies
+
+`PIXT *Rs, Rd` loads a pixel from the linear bit address in Rs,
+right-justified and zero-extended into Rd. `PIXT *Rs, *Rd`
+transfers a pixel between linear addresses using the configured
+pixel processing, transparency, and plane mask. Both forms
+use PSIZE and require the explicit registers to share a file.
+
+| Form | Base word | TMS34010 page | TMS34020 page |
+| --- | --- | --- | --- |
+| [`PIXT *Rs, Rd`][td] | `0xfa00` | 12-218 | 13-208 |
+| [`PIXT *Rs, *Rd`][td] | `0xfc00` | 12-220 | 13-209 |
+
+[Round trips and MC operands][pixel-linear-load-copy] and
+[operand diagnostics][pixel-linear-load-copy-invalid] cover both CPUs.
+[TI manuals][guides]
+
+[pixel-linear-load-copy]:
+  ../../../test/MC/TMS340/pixel-linear-load-copy.s
+[pixel-linear-load-copy-invalid]:
+  ../../../test/MC/TMS340/pixel-linear-load-copy-invalid.s
+
 [guides]: https://bitsavers.org/components/ti/TMS340xx/
 [td]: TMS340.td
 [round-trip]: ../../../test/MC/TMS340/movk.s

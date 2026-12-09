@@ -821,17 +821,21 @@ bool TMS340AsmParser::parsePixelTransfer(StringRef Name, SMLoc NameLoc,
   MCAsmParser &Parser = getParser();
   MCRegister Src, Dst;
   SMRange SrcRange, DstRange;
+  const bool SrcIndirect = parseOptionalToken(AsmToken::Star);
   if (parseRegister(Src, SrcRange.Start, SrcRange.End) || Parser.parseComma())
     return true;
-  if (!parseOptionalToken(AsmToken::Star))
+  const bool DstIndirect = parseOptionalToken(AsmToken::Star);
+  if (!SrcIndirect && !DstIndirect)
     return Error(Parser.getTok().getLoc(),
                  "PIXT requires at least one indirect operand");
   if (parseRegister(Dst, DstRange.Start, DstRange.End) ||
       matchRegisterFiles(Src, SrcRange, Dst, DstRange) || Parser.parseEOL())
     return true;
 
-  Operands.push_back(
-      std::make_unique<TMS340Operand>(Name, NameLoc, TMS340::PIXTrm));
+  unsigned Opcode = TMS340::PIXTrm;
+  if (SrcIndirect)
+    Opcode = DstIndirect ? TMS340::PIXTmm : TMS340::PIXTmr;
+  Operands.push_back(std::make_unique<TMS340Operand>(Name, NameLoc, Opcode));
   Operands.push_back(std::make_unique<TMS340Operand>(
       MCOperand::createReg(Src), SrcRange.Start, SrcRange.End));
   Operands.push_back(std::make_unique<TMS340Operand>(

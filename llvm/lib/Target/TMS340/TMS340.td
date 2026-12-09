@@ -684,6 +684,17 @@ def PIXTrm : SameFileRR<0b1111100, "PIXT", (outs), (ins GR32:$dst, GR32:$src)> {
   let mayStore = 1;
 }
 
+def PIXTmr : SameFileRR<0b1111101, "PIXT", (outs GR32:$dst), (ins GR32:$src)> {
+  let AsmString = "PIXT\t*$src, $dst";
+  let mayLoad = 1;
+}
+
+def PIXTmm : SameFileRR<0b1111110, "PIXT", (outs), (ins GR32:$dst, GR32:$src)> {
+  let AsmString = "PIXT\t*$src, *$dst";
+  let mayLoad = 1;
+  let mayStore = 1;
+}
+
 class SameFileRROffset<bits<7> Opcode, string Mnemonic, dag Outs, dag Ins>
     : SameFileRRBase<Opcode, Mnemonic, Outs, Ins, 4> {
   bits<32> Inst;
