@@ -556,6 +556,12 @@ def FLINE : LineDraw<0xde, "FLINE",
   let Predicates = [HasTMS34020];
 }
 
+def LINIT : FixedSystemInst<0x0c57, "LINIT"> {
+  let Predicates = [HasTMS34020];
+  let Uses = [B2, B5, B6, B7];
+  let Defs = [B0, B7, B10, B11, B12];
+}
+
 class InterruptReturn<bits<16> Word, string Mnemonic>
     : FixedSystemInst<Word, Mnemonic> {
   let Uses = [SP];

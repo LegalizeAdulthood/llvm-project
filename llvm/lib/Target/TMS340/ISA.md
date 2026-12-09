@@ -1587,6 +1587,19 @@ The TI assembler guide lists the `LINE` default on p. 6-26.
 [draw-fast-line]: ../../../test/MC/TMS340/draw-fast-line.s
 [draw-fast-line-invalid]: ../../../test/MC/TMS340/draw-fast-line-invalid.s
 
+### Line initialization
+
+[`LINIT`][td] prepares the implied operands for TMS34020 line
+drawing from the XY endpoints in B2 and B7. B5 and B6 supply
+the window. It writes the decision variable to B0, dimensions
+to B7, count to B10, and increments to B11 and B12. Its fixed
+word is `0x0c57`.
+
+[Round trips and diagnostics][draw-line-init] cover the form and
+CPU gating. See TMS34020 p. 13-146. [TI manuals][guides]
+
+[draw-line-init]: ../../../test/MC/TMS340/draw-line-init.s
+
 [guides]: https://bitsavers.org/components/ti/TMS340xx/
 [td]: TMS340.td
 [round-trip]: ../../../test/MC/TMS340/movk.s
