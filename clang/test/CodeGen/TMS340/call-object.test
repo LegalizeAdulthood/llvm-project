@@ -1,0 +1,50 @@
+# REQUIRES: tms340-registered-target
+# DEFINE: %{cc} = %clang --target=tms340-unknown-none -ffreestanding -mllvm -verify-machineinstrs
+# DEFINE: %{coff} = %python %S/../../../../llvm/test/MC/TMS340/Inputs/print-ti-coff.py
+# DEFINE: %{identical} = %python -c "from pathlib import Path; import sys; a,b=map(Path,sys.argv[1:]); assert a.read_bytes() == b.read_bytes(), (a,b)"
+
+# RUN: %{cc} -mcpu=tms34010 -O0 -c %S/call.c -o %t.10.obj
+# RUN: %{cc} -mcpu=tms34010 -O0 -S %S/call.c -o %t.10.s
+# RUN: llvm-mc -triple=tms340 -mcpu=tms34010 -filetype=obj %t.10.s -o %t.10.mc.obj
+# RUN: %{coff} --section-hex=.text %t.10.obj > %t.10.text
+# RUN: %{coff} --section-hex=.text %t.10.mc.obj > %t.10.mc.text
+# RUN: diff %t.10.text %t.10.mc.text
+# RUN: %{coff} %t.10.obj | FileCheck %s --check-prefix=CALL -DCPU=10 -DBITS=896 -DTHIRD=512 -DFOURTH=736
+# RUN: %{coff} %t.10.mc.obj | FileCheck %s --check-prefix=CALL -DCPU=10 -DBITS=896 -DTHIRD=512 -DFOURTH=736
+# RUN: llvm-mc -triple=tms340 -mcpu=tms34010 --disassemble --hex %t.10.text | FileCheck %s --check-prefix=DIS
+
+# RUN: %{cc} -mcpu=tms34020 -O2 -c %S/call.c -o %t.20.obj
+# RUN: %{cc} -mcpu=tms34020 -O2 -S %S/call.c -o %t.20.s
+# RUN: llvm-mc -triple=tms340 -mcpu=tms34020 -filetype=obj %t.20.s -o %t.20.mc.obj
+# RUN: %{coff} --section-hex=.text %t.20.obj > %t.20.text
+# RUN: %{coff} --section-hex=.text %t.20.mc.obj > %t.20.mc.text
+# RUN: diff %t.20.text %t.20.mc.text
+# RUN: %{coff} %t.20.obj | FileCheck %s --check-prefix=CALL -DCPU=20 -DBITS=672 -DTHIRD=448 -DFOURTH=592
+# RUN: %{coff} %t.20.mc.obj | FileCheck %s --check-prefix=CALL -DCPU=20 -DBITS=672 -DTHIRD=448 -DFOURTH=592
+# RUN: llvm-mc -triple=tms340 -mcpu=tms34020 --disassemble --hex %t.20.text | FileCheck %s --check-prefix=DIS
+
+# RUN: %{cc} -mcpu=tms34020 -O2 -c %S/Inputs/add.c -o %t.add.obj
+# RUN: %{cc} -mcpu=tms34020 -O2 -S %S/Inputs/add.c -o %t.add.s
+# RUN: llvm-mc -triple=tms340 -mcpu=tms34020 -filetype=obj %t.add.s -o %t.add.mc.obj
+# RUN: %{identical} %t.add.obj %t.add.mc.obj
+# RUN: %{coff} %t.add.obj | FileCheck %s --check-prefix=DEF
+
+# The writer can assign distinct symbol indices to the same references.
+# Match each call relocation to its undefined external symbol.
+# CALL: magic=0090 sections=1 {{.*}} flags=01[[CPU]]
+# CALL-NEXT: .text paddr=0 vaddr=0 bits=[[BITS]] {{.*}} reloc={{[0-9]+}}/4 line=0/0 flags=0420
+# CALL-NEXT: data
+# CALL-NEXT: reloc address=96 symbol=[[ADD:[0-9]+]] reserved=0 type=0011
+# CALL-NEXT: reloc address=288 symbol=[[ASM:[0-9]+]] reserved=0 type=0011
+# CALL-NEXT: reloc address=[[THIRD]] symbol=[[ADD]] reserved=0 type=0011
+# CALL-NEXT: reloc address=[[FOURTH]] symbol=[[ADD]] reserved=0 type=0011
+# CALL-DAG: symbol [[ADD]] _add value=0 section=0 type=0 storage=2 aux=0
+# CALL-DAG: symbol [[ASM]] _asm_check value=0 section=0 type=0 storage=2 aux=0
+# CALL-DAG: symbol {{[0-9]+}} _answer value=0 section=1 type=0 storage=2 aux=0
+# CALL-DAG: symbol {{[0-9]+}} _call_asm value=144 section=1 type=0 storage=2 aux=0
+# CALL-DAG: symbol {{[0-9]+}} _call_twice value=336 section=1 type=0 storage=2 aux=0
+# DIS-COUNT-4: CALLA 0
+
+# DEF: .text paddr=0 vaddr=0 {{.*}} reloc=0/0
+# DEF: symbol {{[0-9]+}} _add value=0 section=1 type=0 storage=2 aux=0
+# DEF: symbol {{[0-9]+}} _first value=208 section=1 type=0 storage=2 aux=0

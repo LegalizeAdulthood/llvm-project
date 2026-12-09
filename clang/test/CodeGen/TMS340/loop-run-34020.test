@@ -7,3 +7,16 @@
 # RUN: %python %S/Inputs/run-answer.py tms34020 llvm-mc %t.o3.s
 # RUN: %clang --target=tms340-unknown-none -mcpu=tms34020 -ffreestanding -mllvm -verify-machineinstrs -O0 -S %S/loop-long.c -o %t.long.s
 # RUN: %python %S/Inputs/run-answer.py tms34020 llvm-mc %t.long.s
+
+# RUN: %clang --target=tms340-unknown-none -mcpu=tms34020 -ffreestanding -mllvm -verify-machineinstrs -O0 -c %S/loop.c -o %t.o0.obj
+# RUN: %python %S/Inputs/run-answer.py tms34020 llvm-mc %t.o0.obj
+# RUN: %clang --target=tms340-unknown-none -mcpu=tms34020 -ffreestanding -mllvm -verify-machineinstrs -O2 -c %S/loop.c -o %t.o2.obj
+# RUN: %python %S/Inputs/run-answer.py tms34020 llvm-mc %t.o2.obj
+# RUN: %clang --target=tms340-unknown-none -mcpu=tms34020 -ffreestanding -mllvm -verify-machineinstrs -O3 -c %S/loop.c -o %t.o3.obj
+# RUN: %python %S/Inputs/run-answer.py tms34020 llvm-mc %t.o3.obj
+# RUN: %clang --target=tms340-unknown-none -mcpu=tms34020 -ffreestanding -mllvm -verify-machineinstrs -O0 -c %S/loop-long.c -o %t.long.obj
+# RUN: %python %S/Inputs/run-answer.py tms34020 llvm-mc %t.long.obj
+# RUN: %clang --target=tms340-unknown-none -mcpu=tms34020 -ffreestanding -mllvm -verify-machineinstrs -O0 -c %S/Inputs/loop-far.c -o %t.far.obj
+# RUN: %python %S/Inputs/run-answer.py tms34020 llvm-mc %t.far.obj --layout-file %S/Inputs/branch-layout.cmd
+# RUN: %clang --target=tms340-unknown-none -mcpu=tms34020 -ffreestanding -mllvm -verify-machineinstrs -O0 -S %S/Inputs/loop-far.c -o %t.far.s
+# RUN: %python %S/Inputs/run-answer.py tms34020 llvm-mc %t.far.s --layout-file %S/Inputs/branch-layout.cmd

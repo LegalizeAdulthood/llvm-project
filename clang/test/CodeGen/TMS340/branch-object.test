@@ -1,0 +1,47 @@
+# REQUIRES: tms340-registered-target
+# DEFINE: %{cc} = %clang --target=tms340-unknown-none -ffreestanding -mllvm -verify-machineinstrs
+# DEFINE: %{coff} = %python %S/../../../../llvm/test/MC/TMS340/Inputs/print-ti-coff.py
+# DEFINE: %{identical} = %python -c "from pathlib import Path; import sys; a,b=map(Path,sys.argv[1:]); assert a.read_bytes() == b.read_bytes(), (a,b)"
+
+# RUN: %{cc} -mcpu=tms34020 -O2 -c %S/loop.c -o %t.short.obj
+# RUN: %{cc} -mcpu=tms34020 -O2 -S %S/loop.c -o %t.short.s
+# RUN: llvm-mc -triple=tms340 -mcpu=tms34020 -filetype=obj %t.short.s -o %t.short.mc.obj
+# RUN: %{identical} %t.short.obj %t.short.mc.obj
+# RUN: %{coff} %t.short.obj | FileCheck %s --check-prefix=SHORT
+# RUN: %{coff} --section-hex=.text %t.short.obj | llvm-mc -triple=tms340 -mcpu=tms34020 --disassemble --hex | FileCheck %s --check-prefix=SHORT-DIS
+
+# RUN: %{cc} -mcpu=tms34010 -O0 -c %S/loop-long.c -o %t.long.obj
+# RUN: %{cc} -mcpu=tms34010 -O0 -S %S/loop-long.c -o %t.long.s
+# RUN: llvm-mc -triple=tms340 -mcpu=tms34010 -filetype=obj %t.long.s -o %t.long.mc.obj
+# RUN: %{identical} %t.long.obj %t.long.mc.obj
+# RUN: %{coff} %t.long.obj | FileCheck %s --check-prefix=LONG
+# RUN: %{coff} --section-hex=.text %t.long.obj | llvm-mc -triple=tms340 -mcpu=tms34010 --disassemble --hex | FileCheck %s --check-prefix=LONG-DIS
+
+# RUN: %{cc} -mcpu=tms34020 -O0 -c %S/Inputs/loop-far.c -o %t.far.obj
+# RUN: %{cc} -mcpu=tms34020 -O0 -S %S/Inputs/loop-far.c -o %t.far.s
+# RUN: llvm-mc -triple=tms340 -mcpu=tms34020 -filetype=obj %t.far.s -o %t.far.mc.obj
+# RUN: %{identical} %t.far.obj %t.far.mc.obj
+# RUN: %{coff} %t.far.obj | FileCheck %s --check-prefix=FAR
+
+# Forward and backward short jumps stay section-relative. Calls to the
+# defined C functions still need TI bit-address relocations.
+# SHORT: .text paddr=0 vaddr=0 bits=3168 {{.*}} reloc={{[0-9]+}}/11 line=0/0 flags=0420
+# SHORT: reloc address=1888 symbol=[[SUM:[0-9]+]] reserved=0 type=0011
+# SHORT-NEXT: reloc address=2016 symbol=[[SUM]] reserved=0 type=0011
+# SHORT: symbol [[SUM]] _signed_sum value=0 section=1 type=0 storage=2 aux=0
+# SHORT-DIS: JRLT $+320
+# SHORT-DIS: JRNE $-160
+# SHORT-DIS: JRLS $+240
+# SHORT-DIS: JRNE $-160
+
+# The displacement is 170 words from the end of the long instruction.
+# LONG: .text paddr=0 vaddr=0 bits=3056 {{.*}} reloc={{[0-9]+}}/51 line=0/0 flags=0420
+# LONG-NEXT: data {{[0-9a-f]*}}480bffff00caaa00
+# LONG-DIS: JREQ $+2752, L
+
+# Past the long-relative limit, the same branch becomes JAEQ. Its
+# address field has a section-relative addend of 0x80100 bits and needs
+# a relocation when GSPLNK places .text.
+# FAR: .text paddr=0 vaddr=0 bits=524672 {{.*}} reloc={{[0-9]+}}/4 line=0/0 flags=0420
+# FAR-NEXT: data {{[0-9a-f]*}}480bffff80ca00010800
+# FAR: reloc address=192 symbol=65535 reserved=0 type=0011

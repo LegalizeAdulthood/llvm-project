@@ -5,3 +5,10 @@
 # RUN: %clang --target=tms340-unknown-none -mcpu=tms34020 -ffreestanding -O2 -S %S/call.c -o %t.caller2.s
 # RUN: %clang --target=tms340-unknown-none -mcpu=tms34020 -ffreestanding -O2 -S %S/Inputs/add.c -o %t.callee2.s
 # RUN: %python %S/Inputs/run-answer.py tms34020 llvm-mc %t.caller2.s --callee %t.callee2.s
+
+# RUN: %clang --target=tms340-unknown-none -mcpu=tms34020 -ffreestanding -mllvm -verify-machineinstrs -O0 -c %S/call.c -o %t.caller0.obj
+# RUN: %clang --target=tms340-unknown-none -mcpu=tms34020 -ffreestanding -mllvm -verify-machineinstrs -O0 -c %S/Inputs/add.c -o %t.callee0.obj
+# RUN: %python %S/Inputs/run-answer.py tms34020 llvm-mc %t.caller0.obj --callee %t.callee0.obj
+# RUN: %clang --target=tms340-unknown-none -mcpu=tms34020 -ffreestanding -mllvm -verify-machineinstrs -O2 -c %S/call.c -o %t.caller2.obj
+# RUN: %clang --target=tms340-unknown-none -mcpu=tms34020 -ffreestanding -mllvm -verify-machineinstrs -O2 -c %S/Inputs/add.c -o %t.callee2.obj
+# RUN: %python %S/Inputs/run-answer.py tms34020 llvm-mc %t.caller2.obj --callee %t.callee2.obj
