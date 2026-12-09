@@ -461,6 +461,11 @@ public:
   /// \param DirectiveID - The token identifying the directive.
   virtual ParseStatus parseDirective(AsmToken DirectiveID);
 
+  /// Try a target directive that uses the leading identifier as an operand.
+  virtual ParseStatus parseLabeledDirective(StringRef Label, SMLoc Loc) {
+    return ParseStatus::NoMatch;
+  }
+
   /// Recognize a series of operands of a parsed
   /// instruction as an actual MCInst and emit it to the specified MCStreamer.
   /// This returns false on success and returns true on failure to match.

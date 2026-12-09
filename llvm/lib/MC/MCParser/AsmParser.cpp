@@ -1835,6 +1835,12 @@ bool AsmParser::parseStatement(ParseStatementInfo &Info,
     return false;
   }
 
+  if (LocalLabelVal == -1 && ID.is(AsmToken::Identifier)) {
+    ParseStatus Status = getTargetParser().parseLabeledDirective(IDVal, IDLoc);
+    if (!Status.isNoMatch())
+      return Status.isFailure();
+  }
+
   // FIXME: Recurse on local labels?
 
   // Check for a label.

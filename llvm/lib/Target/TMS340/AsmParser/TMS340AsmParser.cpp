@@ -12,6 +12,7 @@
 #include "llvm/ADT/DenseMap.h"
 #include "llvm/ADT/StringSwitch.h"
 #include "llvm/ADT/Twine.h"
+#include "llvm/BinaryFormat/ELF.h"
 #include "llvm/MC/MCAssembler.h"
 #include "llvm/MC/MCContext.h"
 #include "llvm/MC/MCExpr.h"
@@ -23,6 +24,7 @@
 #include "llvm/MC/MCParser/MCParsedAsmOperand.h"
 #include "llvm/MC/MCParser/MCTargetAsmParser.h"
 #include "llvm/MC/MCRegisterInfo.h"
+#include "llvm/MC/MCSectionELF.h"
 #include "llvm/MC/MCStreamer.h"
 #include "llvm/MC/MCSubtargetInfo.h"
 #include "llvm/MC/TargetRegistry.h"
@@ -156,6 +158,11 @@ private:
   void appendCoprocessorImmediates(OperandVector &Operands,
                                    ArrayRef<CoprocessorOperand> Fields);
   bool parseBSS();
+  bool parseSection();
+  bool parseUsect(StringRef Name, SMLoc Loc);
+  bool parseStorageSize(StringRef Name, SMLoc Loc, MCSection &Section);
+  MCSectionELF *getTISection(StringRef Name, unsigned Type, SMLoc Loc);
+  ParseStatus parseLabeledDirective(StringRef Label, SMLoc Loc) override;
   bool reserveStorage(MCSection &Section, StringRef Name, SMLoc Loc,
                       uint64_t Bits, bool AlignWord);
   ParseStatus parseDirective(AsmToken DirectiveID) override;
@@ -1439,13 +1446,22 @@ bool TMS340AsmParser::parseBSS() {
   MCAsmParser &Parser = getParser();
   const SMLoc Loc = Parser.getTok().getLoc();
   StringRef Name;
-  int64_t Bits, WordAlignment = 0;
   if (Parser.parseIdentifier(Name))
     return Error(Loc, "expected a symbol name");
-  if (Parser.parseComma() || Parser.parseAbsoluteExpression(Bits))
+  if (Parser.parseComma())
+    return true;
+  return parseStorageSize(
+      Name, Loc, *Parser.getContext().getObjectFileInfo()->getBSSSection());
+}
+
+bool TMS340AsmParser::parseStorageSize(StringRef Name, SMLoc Loc,
+                                       MCSection &Section) {
+  MCAsmParser &Parser = getParser();
+  int64_t Bits, WordAlignment = 0;
+  if (Parser.parseAbsoluteExpression(Bits))
     return true;
   if (Bits < 0 || Bits > UINT32_MAX - 15)
-    return Error(Loc, "invalid TI BSS size in bits");
+    return Error(Loc, "invalid TI reservation size in bits");
   if (parseOptionalToken(AsmToken::Comma) &&
       Parser.parseAbsoluteExpression(WordAlignment))
     return true;
@@ -1454,15 +1470,79 @@ bool TMS340AsmParser::parseBSS() {
 
   MCStreamer &Out = Parser.getStreamer();
   if (Out.hasRawTextSupport()) {
-    Out.emitRawText(Twine("\t.bss ") + Name + ", " + Twine(Bits) + ", " +
-                    Twine(WordAlignment));
+    if (Section.getName() == ".bss")
+      Out.emitRawText(Twine("\t.bss ") + Name + ", " + Twine(Bits) + ", " +
+                      Twine(WordAlignment));
+    else
+      Out.emitRawText(Twine(Name) + ":\t.usect \"" + Section.getName() +
+                      "\", " + Twine(Bits) + ", " + Twine(WordAlignment));
     return false;
   }
-  return reserveStorage(*Out.getContext().getObjectFileInfo()->getBSSSection(),
-                        Name, Loc, Bits, WordAlignment != 0);
+  return reserveStorage(Section, Name, Loc, Bits, WordAlignment != 0);
+}
+
+MCSectionELF *TMS340AsmParser::getTISection(StringRef Name, unsigned Type,
+                                            SMLoc Loc) {
+  if (Name.empty() || Name.size() > 8 || Name.contains('\0')) {
+    Error(Loc, "TI COFF section name must contain 1 to 8 bytes");
+    return nullptr;
+  }
+
+  auto *Sec = getParser().getContext().getELFSection(
+      Name, Type, ELF::SHF_ALLOC | ELF::SHF_WRITE);
+  if (Sec->getType() != Type) {
+    Error(Loc, Twine("conflicting TI section type for '") + Name + "'");
+    return nullptr;
+  }
+  return Sec;
+}
+
+bool TMS340AsmParser::parseSection() {
+  MCAsmParser &Parser = getParser();
+  const SMLoc Loc = Parser.getTok().getLoc();
+  std::string Name;
+  if (Parser.parseEscapedString(Name) || Parser.parseEOL())
+    return true;
+  auto *Section = getTISection(Name, ELF::SHT_PROGBITS, Loc);
+  if (!Section)
+    return true;
+  Parser.getStreamer().switchSection(Section);
+  return false;
+}
+
+bool TMS340AsmParser::parseUsect(StringRef Name, SMLoc Loc) {
+  MCAsmParser &Parser = getParser();
+  const SMLoc SectionLoc = Parser.getTok().getLoc();
+  std::string SectionName;
+  if (Parser.parseEscapedString(SectionName) || Parser.parseComma())
+    return true;
+  auto *Section = getTISection(SectionName, ELF::SHT_NOBITS, SectionLoc);
+  if (!Section)
+    return true;
+  return parseStorageSize(Name, Loc, *Section);
+}
+
+ParseStatus TMS340AsmParser::parseLabeledDirective(StringRef Label, SMLoc Loc) {
+  if (!getSTI().hasFeature(TMS340::FeatureTICOFF))
+    return ParseStatus::NoMatch;
+  MCAsmParser &Parser = getParser();
+  const bool HasColon = Parser.getTok().is(AsmToken::Colon);
+  if (!HasColon && Label.starts_with("."))
+    return ParseStatus::NoMatch;
+  const AsmToken Op = HasColon ? Parser.getLexer().peekTok() : Parser.getTok();
+  if (!Op.is(AsmToken::Identifier) ||
+      !Op.getIdentifier().equals_insensitive(".usect"))
+    return ParseStatus::NoMatch;
+  if (HasColon)
+    Parser.Lex();
+  Parser.Lex();
+  return parseUsect(Label, Loc);
 }
 
 ParseStatus TMS340AsmParser::parseDirective(AsmToken DirectiveID) {
+  if (getSTI().hasFeature(TMS340::FeatureTICOFF) &&
+      DirectiveID.getIdentifier().equals_insensitive(".sect"))
+    return parseSection();
   if (getSTI().hasFeature(TMS340::FeatureTICOFF) &&
       DirectiveID.getIdentifier().equals_insensitive(".bss")) {
     if (getParser().getTok().is(AsmToken::EndOfStatement)) {
