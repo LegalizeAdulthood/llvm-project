@@ -619,6 +619,50 @@ def MWAIT : FixedSystemInst<0x0080, "MWAIT"> {
   let Predicates = [HasTMS34020];
 }
 
+class CoprocessorInst<int Bytes, string Assembly, dag Outs, dag Ins>
+    : Instruction {
+  let Namespace = "TMS340";
+  let Size = Bytes;
+  let AsmString = Assembly;
+  let OutOperandList = Outs;
+  let InOperandList = Ins;
+  let Predicates = [HasTMS34020];
+  let mayLoad = 0;
+  let mayStore = 0;
+  let hasSideEffects = 1;
+}
+
+class CoprocessorCommandInst<string Assembly, dag Outs, dag Ins>
+    : CoprocessorInst<6, Assembly, Outs, Ins> {
+  bits<48> Inst;
+  bits<21> command;
+  bits<3> id;
+  let Inst{31-24} = command{7-0};
+  let Inst{44-32} = command{20-8};
+  let Inst{47-45} = id;
+}
+
+def CEXECS : CoprocessorInst<4, "CEXEC\t$size, $command, $id", (outs),
+                             (ins i32imm:$id, i32imm:$size, i32imm:$command)> {
+  bits<32> Inst;
+  bits<21> command;
+  bits<3> id;
+  bit size;
+  let Inst{15-7} = 0x1b0;
+  let Inst{6-1} = command{5-0};
+  let Inst{0} = size;
+  let Inst{28-16} = command{20-8};
+  let Inst{31-29} = id;
+}
+
+def CEXECL : CoprocessorCommandInst<"CEXEC\t$size, $command, $id, L", (outs),
+                                    (ins i32imm:$id, i32imm:$size, i32imm:$command)> {
+  bit size;
+  let Inst{15-0} = 0x0600;
+  let Inst{22-16} = 0;
+  let Inst{23} = size;
+}
+
 class InterruptReturn<bits<16> Word, string Mnemonic>
     : FixedSystemInst<Word, Mnemonic> {
   let Uses = [SP];

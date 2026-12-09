@@ -190,6 +190,10 @@ static DecodeStatus decodeShortLoopTarget(MCInst &Inst, uint64_t Encoding,
 
 static unsigned getInstructionSize(uint16_t Word, const MCSubtargetInfo &STI) {
   if (STI.hasFeature(TMS340::FeatureTMS34020)) {
+    if (Word == 0x0600) // CEXECL
+      return 6;
+    if ((Word & 0xff80) == 0xd800) // CEXECS
+      return 4;
     if (Word == 0x080f) // TRAPL
       return 4;
     if ((Word & 0xffe0) == 0x0c00) // ADDXYI

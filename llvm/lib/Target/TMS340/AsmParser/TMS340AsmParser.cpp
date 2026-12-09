@@ -57,6 +57,8 @@ public:
                   const MCInstrInfo &MII);
 
 private:
+  unsigned DefaultCoprocessorID = 0;
+
   MCRegister lookupRegister(StringRef Name);
   bool parseRegister(MCRegister &Reg, SMLoc &Start, SMLoc &End) override;
   ParseStatus tryParseRegister(MCRegister &Reg, SMLoc &Start,
@@ -124,6 +126,18 @@ private:
   bool parseXYFill(StringRef Name, SMLoc NameLoc, OperandVector &Operands);
   bool parseBlockMove(StringRef Name, SMLoc NameLoc, OperandVector &Operands);
   bool parseVRAMWrite(StringRef Name, SMLoc NameLoc, OperandVector &Operands);
+  struct CoprocessorOperand {
+    int64_t Value;
+    SMRange Range;
+  };
+  bool parseCoprocessorImmediate(StringRef Name, unsigned Width,
+                                 CoprocessorOperand &Operand);
+  bool parseCoprocessorCommand(CoprocessorOperand &Command,
+                               CoprocessorOperand &ID,
+                               bool *ForceLong = nullptr);
+  bool parseCoprocessorExec(StringRef Name, SMLoc NameLoc,
+                            OperandVector &Operands);
+  ParseStatus parseDirective(AsmToken DirectiveID) override;
   bool parseImmediateWidth(StringRef Name, SMLoc ImmLoc, int64_t &Imm,
                            unsigned LongOpcode, unsigned &Opcode);
   bool parseInstruction(ParseInstructionInfo &Info, StringRef Name,
@@ -1128,6 +1142,85 @@ bool TMS340AsmParser::parseVRAMWrite(StringRef Name, SMLoc NameLoc,
   return false;
 }
 
+bool TMS340AsmParser::parseCoprocessorImmediate(StringRef Name, unsigned Width,
+                                                CoprocessorOperand &Operand) {
+  MCAsmParser &Parser = getParser();
+  const SMLoc Start = Parser.getTok().getLoc();
+  if (Parser.parseAbsoluteExpression(Operand.Value))
+    return true;
+  if (!isUIntN(Width, Operand.Value))
+    return Error(Start, Twine(Name) + " must be between 0 and " +
+                            Twine((1U << Width) - 1));
+  Operand.Range = {Start, Parser.getTok().getLoc()};
+  return false;
+}
+
+bool TMS340AsmParser::parseCoprocessorCommand(CoprocessorOperand &Command,
+                                              CoprocessorOperand &ID,
+                                              bool *ForceLong) {
+  if (parseCoprocessorImmediate("coprocessor command", 21, Command))
+    return true;
+
+  MCAsmParser &Parser = getParser();
+  const SMLoc IDLoc = Parser.getTok().getLoc();
+  ID = {DefaultCoprocessorID, {IDLoc, IDLoc}};
+  if (!parseOptionalToken(AsmToken::Comma))
+    return false;
+
+  const auto IsLongMarker = [&] {
+    const AsmToken &Token = Parser.getTok();
+    return Token.is(AsmToken::Identifier) &&
+           Token.getIdentifier().equals_insensitive("L");
+  };
+  if (!ForceLong || !IsLongMarker()) {
+    if (parseCoprocessorImmediate("coprocessor ID", 3, ID))
+      return true;
+    if (!ForceLong || !parseOptionalToken(AsmToken::Comma))
+      return false;
+  }
+  if (!IsLongMarker())
+    return Error(Parser.getTok().getLoc(), "expected L as the CEXEC length");
+  *ForceLong = true;
+  Parser.Lex();
+  return false;
+}
+
+bool TMS340AsmParser::parseCoprocessorExec(StringRef Name, SMLoc NameLoc,
+                                           OperandVector &Operands) {
+  if (!getSTI().hasFeature(TMS340::FeatureTMS34020))
+    return Error(NameLoc, "instruction requires: TMS34020");
+
+  MCAsmParser &Parser = getParser();
+  CoprocessorOperand Size, Command, ID;
+  bool ForceLong = false;
+  if (parseCoprocessorImmediate("coprocessor size", 1, Size) ||
+      Parser.parseComma() || parseCoprocessorCommand(Command, ID, &ForceLong) ||
+      Parser.parseEOL())
+    return true;
+
+  const unsigned Opcode =
+      ForceLong || (Command.Value & 0xc0) ? TMS340::CEXECL : TMS340::CEXECS;
+  Operands.push_back(std::make_unique<TMS340Operand>(Name, NameLoc, Opcode));
+  for (const CoprocessorOperand &Field : {Size, Command, ID})
+    Operands.push_back(std::make_unique<TMS340Operand>(
+        MCOperand::createImm(Field.Value), Field.Range.Start, Field.Range.End));
+  return false;
+}
+
+ParseStatus TMS340AsmParser::parseDirective(AsmToken DirectiveID) {
+  if (!DirectiveID.getIdentifier().equals_insensitive(".coproc"))
+    return ParseStatus::NoMatch;
+  if (!getSTI().hasFeature(TMS340::FeatureTMS34020))
+    return Error(DirectiveID.getLoc(), "directive requires: TMS34020");
+
+  CoprocessorOperand ID;
+  if (parseCoprocessorImmediate("coprocessor ID", 3, ID) ||
+      getParser().parseEOL())
+    return ParseStatus::Failure;
+  DefaultCoprocessorID = ID.Value;
+  return ParseStatus::Success;
+}
+
 bool TMS340AsmParser::parseImmediateWidth(StringRef Name, SMLoc ImmLoc,
                                           int64_t &Imm, unsigned LongOpcode,
                                           unsigned &Opcode) {
@@ -1167,6 +1260,8 @@ bool TMS340AsmParser::parseInstruction(ParseInstructionInfo &, StringRef Name,
     return parseMove(Name, NameLoc, Operands);
   if (Name.equals_insensitive("SWAPF"))
     return parseSwapField(Name, NameLoc, Operands);
+  if (Name.equals_insensitive("CEXEC"))
+    return parseCoprocessorExec(Name, NameLoc, Operands);
   if (Name.equals_insensitive("PIXT"))
     return parsePixelTransfer(Name, NameLoc, Operands);
   if (Name.equals_insensitive("FILL"))

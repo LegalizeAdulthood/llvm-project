@@ -1,0 +1,6 @@
+; RUN: echo 00 d8 | llvm-mc -triple=tms340 -mcpu=tms34020 -disassemble --hex 2>&1 | FileCheck %s
+; RUN: echo 00 06 00 40 | llvm-mc -triple=tms340 -mcpu=tms34020 -disassemble --hex 2>&1 | FileCheck %s
+
+; CHECK-NOT: CEXEC
+; CHECK: warning: invalid instruction encoding
+; CHECK-NOT: {{CEXEC|invalid instruction encoding}}

@@ -1724,6 +1724,33 @@ See TMS34020 pp. 13-247 to 13-248. [TI manuals][guides]
 [swap-field]: ../../../test/MC/TMS340/swap-field.s
 [swap-field-invalid]: ../../../test/MC/TMS340/swap-field-invalid.s
 
+## TMS34020 coprocessor instructions
+
+Coprocessor commands carry a 21-bit command and a three-bit ID.
+The `.coproc ID` directive changes the ID used when an instruction
+omits it. The initial ID is zero. The printer includes the ID so
+disassembly can be assembled independently of directive state.
+
+### Internal coprocessor execution
+
+[`CEXEC size, command [, ID] [, L]`][td] uses size 0 for 32-bit
+values and size 1 for 64-bit values. When command bits 6 and 7
+are clear, the short encoding starts at `0xd800` and takes two
+words. Other commands take three words starting with `0x0600`.
+The `L` suffix forces the long encoding and the printer retains
+it on long instructions.
+
+[Round trips and CPU gating][coprocessor-exec],
+[operand diagnostics][coprocessor-exec-invalid], and
+[truncation tests][coprocessor-exec-truncated] cover both encodings.
+See TMS34020 pp. 10-5 and 13-51 to 13-54. [TI manuals][guides]
+
+[coprocessor-exec]: ../../../test/MC/TMS340/coprocessor-exec.s
+[coprocessor-exec-invalid]:
+  ../../../test/MC/TMS340/coprocessor-exec-invalid.s
+[coprocessor-exec-truncated]:
+  ../../../test/MC/TMS340/coprocessor-exec-truncated.txt
+
 [guides]: https://bitsavers.org/components/ti/TMS340xx/
 [td]: TMS340.td
 [round-trip]: ../../../test/MC/TMS340/movk.s
