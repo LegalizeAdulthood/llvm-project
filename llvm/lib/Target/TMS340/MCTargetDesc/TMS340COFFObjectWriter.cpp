@@ -25,6 +25,7 @@ constexpr uint16_t NoLineNumbers = 0x0004;
 constexpr uint16_t LittleEndianWords = 0x0040;
 constexpr uint16_t TextSection = 0x0020;
 constexpr uint16_t DataSection = 0x0040;
+constexpr uint16_t BSSSection = 0x0080;
 constexpr uint32_t FileHeaderSize = 20;
 constexpr uint32_t SectionHeaderSize = 40;
 
@@ -60,7 +61,9 @@ void TMS340COFFObjectWriter::recordRelocation(const MCFragment &,
 uint64_t TMS340COFFObjectWriter::writeObject() {
   SmallVector<Section, 4> Sections;
   for (const MCSection &Sec : *Asm) {
-    if (static_cast<const MCSectionELF &>(Sec).getType() != ELF::SHT_PROGBITS) {
+    const unsigned Type = static_cast<const MCSectionELF &>(Sec).getType();
+    const bool IsBSS = Type == ELF::SHT_NOBITS;
+    if (!IsBSS && Type != ELF::SHT_PROGBITS) {
       Asm->reportError(SMLoc(), "section type is unsupported in TI COFF");
       return 0;
     }
@@ -70,13 +73,16 @@ uint64_t TMS340COFFObjectWriter::writeObject() {
                        Twine("TI COFF section name exceeds 8 bytes: ") + Name);
       return 0;
     }
-    uint64_t Size = Asm->getSectionFileSize(Sec);
+    uint64_t Size = Asm->getSectionAddressSize(Sec);
     if (Size > UINT32_MAX / 8 - 1) {
       Asm->reportError(SMLoc(), "TI COFF section size exceeds 32 bits");
       return 0;
     }
-    Sections.push_back({&Sec, static_cast<uint32_t>(alignTo(Size, 2)), 0,
-                        Sec.isText() ? TextSection : DataSection});
+    const uint16_t Flags = IsBSS          ? BSSSection
+                           : Sec.isText() ? TextSection
+                                          : DataSection;
+    Sections.push_back(
+        {&Sec, static_cast<uint32_t>(alignTo(Size, 2)), 0, Flags});
   }
   if (Sections.size() > UINT16_MAX) {
     Asm->reportError(SMLoc(), "too many TI COFF sections");
@@ -86,14 +92,19 @@ uint64_t TMS340COFFObjectWriter::writeObject() {
   // Appendix A.1 puts standard sections before named sections.
   llvm::stable_sort(Sections, [](const Section &A, const Section &B) {
     auto Order = [](StringRef Name) {
-      return Name == ".text" ? 0 : Name == ".data" ? 1 : 2;
+      if (Name == ".text")
+        return 0;
+      if (Name == ".data")
+        return 1;
+      return Name == ".bss" ? 2 : 3;
     };
     return Order(A.MC->getName()) < Order(B.MC->getName());
   });
   uint64_t Offset = FileHeaderSize + Sections.size() * SectionHeaderSize;
   for (Section &Sec : Sections) {
-    if (Sec.Size)
-      Sec.FileOffset = Offset;
+    if (!Sec.Size || Sec.Flags == BSSSection)
+      continue;
+    Sec.FileOffset = Offset;
     Offset += Sec.Size;
     if (Offset > UINT32_MAX) {
       Asm->reportError(SMLoc(), "TI COFF file offset exceeds 32 bits");
@@ -112,6 +123,8 @@ uint64_t TMS340COFFObjectWriter::writeObject() {
   for (const Section &Sec : Sections)
     writeSectionHeader(Sec);
   for (const Section &Sec : Sections) {
+    if (!Sec.FileOffset)
+      continue;
     Asm->writeSectionData(OS, Sec.MC);
     OS.write_zeros(Sec.Size - Asm->getSectionFileSize(*Sec.MC));
   }
