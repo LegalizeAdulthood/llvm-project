@@ -1042,6 +1042,32 @@ Interrupt entry. [TI manuals][guides]
 [software-trap]: ../../../test/MC/TMS340/software-trap.s
 [software-trap-invalid]: ../../../test/MC/TMS340/software-trap-invalid.s
 
+### Interrupt-enable and carry controls
+
+Each mnemonic has no operands and uses an exact 16-bit word.
+`DINT` and `EINT` change the global interrupt enable. `CLRC` and
+`SETC` change carry. The remaining status bits are unaffected.
+
+| Mnemonic | Word | Effect | TMS34010 page |
+| --- | --- | --- | --- |
+| [`CLRC`][td] | `0x0320` | Clear carry | 12-52 |
+| [`DINT`][td] | `0x0360` | Disable maskable interrupts | 12-62 |
+| [`EINT`][td] | `0x0d60` | Enable maskable interrupts | 12-76 |
+| [`SETC`][td] | `0x0de0` | Set carry | 12-236 |
+
+See the corresponding entries in the TMS34020 User's Guide.
+[TI manuals][guides]
+
+[Round trips][status-bit-control],
+[diagnostics][status-bit-control-invalid],
+and [reserved encodings][status-bit-control-reserved] cover both CPUs.
+
+[status-bit-control]: ../../../test/MC/TMS340/status-bit-control.s
+[status-bit-control-invalid]:
+  ../../../test/MC/TMS340/status-bit-control-invalid.s
+[status-bit-control-reserved]:
+  ../../../test/MC/TMS340/status-bit-control-reserved.txt
+
 [guides]: https://bitsavers.org/components/ti/TMS340xx/
 [td]: TMS340.td
 [round-trip]: ../../../test/MC/TMS340/movk.s

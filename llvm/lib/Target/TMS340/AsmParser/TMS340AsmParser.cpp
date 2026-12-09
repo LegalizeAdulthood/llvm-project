@@ -850,6 +850,10 @@ bool TMS340AsmParser::parseInstruction(ParseInstructionInfo &, StringRef Name,
                                        .CaseLower("NOP", TMS340::NOP)
                                        .CaseLower("PUSHST", TMS340::PUSHST)
                                        .CaseLower("POPST", TMS340::POPST)
+                                       .CaseLower("DINT", TMS340::DINT)
+                                       .CaseLower("EINT", TMS340::EINT)
+                                       .CaseLower("CLRC", TMS340::CLRC)
+                                       .CaseLower("SETC", TMS340::SETC)
                                        .Default(0);
   if (NoOperandOpcode) {
     if (getParser().parseEOL())

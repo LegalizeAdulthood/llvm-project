@@ -371,6 +371,23 @@ def TRAP0 : SoftwareTrap<(ins), "TRAP\t0"> {
   let mayStore = 0;
 }
 
+class FixedSystemInst<bits<16> Word, string Mnemonic> : Instruction {
+  bits<16> Inst = Word;
+  let Namespace = "TMS340";
+  let Size = 2;
+  let OutOperandList = (outs);
+  let InOperandList = (ins);
+  let AsmString = Mnemonic;
+  let mayLoad = 0;
+  let mayStore = 0;
+  let hasSideEffects = 1;
+}
+
+def CLRC : FixedSystemInst<0x0320, "CLRC">;
+def DINT : FixedSystemInst<0x0360, "DINT">;
+def EINT : FixedSystemInst<0x0d60, "EINT">;
+def SETC : FixedSystemInst<0x0de0, "SETC">;
+
 def SETF : Instruction {
   bits<16> Inst;
   bits<5> fieldSize;
