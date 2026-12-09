@@ -229,6 +229,27 @@ def RMOrr : SameFileRR<0b0111101, "RMO", (outs GR32:$dst), (ins GR32:$src)> {
   let Predicates = [HasTMS34020];
 }
 
+def JUMP : Instruction {
+  bits<16> Inst;
+  bits<5> src;
+
+  let Namespace = "TMS340";
+  let Size = 2;
+  let OutOperandList = (outs);
+  let InOperandList = (ins GR32:$src);
+  let AsmString = "JUMP\t$src";
+  let isBranch = 1;
+  let isIndirectBranch = 1;
+  let isTerminator = 1;
+  let isBarrier = 1;
+  let mayLoad = 0;
+  let mayStore = 0;
+  let hasSideEffects = 0;
+
+  let Inst{15-5} = 0x00b;
+  let Inst{4-0} = src;
+}
+
 def SETF : Instruction {
   bits<16> Inst;
   bits<5> fieldSize;

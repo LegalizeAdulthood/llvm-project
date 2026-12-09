@@ -738,6 +738,21 @@ and define the register tied to its input.
 [field-extension-invalid]:
   ../../../test/MC/TMS340/field-extension-invalid.s
 
+## Branches
+
+### `JUMP Rs`
+
+The unconditional indirect jump loads the PC from a register in
+either file and clears the low four address bits. The word is
+`00000001011 R SSSS`. See the Jump Indirect entry in both processor
+manuals, including TMS34010 p. 12-98. [TI manuals][guides]
+
+[Round trips][jump-register] and [diagnostics][jump-register-invalid]
+cover both CPUs and LLVM record [`JUMP`][td].
+
+[jump-register]: ../../../test/MC/TMS340/jump-register.s
+[jump-register-invalid]: ../../../test/MC/TMS340/jump-register-invalid.s
+
 [guides]: https://bitsavers.org/components/ti/TMS340xx/
 [td]: TMS340.td
 [round-trip]: ../../../test/MC/TMS340/movk.s

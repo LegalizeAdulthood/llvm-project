@@ -75,6 +75,8 @@ private:
   bool parseOptionalDisplacement(MCOperand &Offset, SMRange &Range);
   bool parseMoveOperand(MoveOperand &Operand);
   bool parseOptionalFieldSelector(MCOperand &Field, SMRange &Range);
+  bool parseJumpRegister(StringRef Name, SMLoc NameLoc,
+                         OperandVector &Operands);
   bool parseSetField(StringRef Name, SMLoc NameLoc, OperandVector &Operands);
   bool parseFieldRegister(StringRef Name, SMLoc NameLoc, unsigned Opcode,
                           OperandVector &Operands);
@@ -237,6 +239,19 @@ bool TMS340AsmParser::parseOptionalFieldSelector(MCOperand &Field,
     return Error(Start, "field selector must be 0 or 1");
   Field = MCOperand::createImm(Value);
   Range = {Start, Parser.getTok().getLoc()};
+  return false;
+}
+
+bool TMS340AsmParser::parseJumpRegister(StringRef Name, SMLoc NameLoc,
+                                        OperandVector &Operands) {
+  MCRegister Reg;
+  SMLoc Start, End;
+  if (parseRegister(Reg, Start, End) || getParser().parseEOL())
+    return true;
+  Operands.push_back(
+      std::make_unique<TMS340Operand>(Name, NameLoc, TMS340::JUMP));
+  Operands.push_back(
+      std::make_unique<TMS340Operand>(MCOperand::createReg(Reg), Start, End));
   return false;
 }
 
@@ -442,6 +457,8 @@ bool TMS340AsmParser::parseInstruction(ParseInstructionInfo &, StringRef Name,
                                        SMLoc NameLoc, OperandVector &Operands) {
   if (Name.equals_insensitive("MOVB") || Name.equals_insensitive("MOVE"))
     return parseMove(Name, NameLoc, Operands);
+  if (Name.equals_insensitive("JUMP"))
+    return parseJumpRegister(Name, NameLoc, Operands);
   if (Name.equals_insensitive("SETF"))
     return parseSetField(Name, NameLoc, Operands);
   const unsigned FieldOpcode = StringSwitch<unsigned>(Name)
