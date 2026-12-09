@@ -1118,7 +1118,7 @@ form uses the low five bits for the register and file.
 
 | Form | Base word | TMS34010 page | TMS34020 page |
 | --- | --- | --- | --- |
-| [`GETPC Rd`][td] | `0x0140` | 12-89 | 13-131 |
+| [`GETPC Rd`][td] | `0x0140` | 12-89 | 13-130 |
 | [`EXGPC Rd`][td] | `0x0120` | 12-79 | 13-112 |
 | [`REV Rd`][td] | `0x0020` | 12-233 | 13-221 |
 
@@ -1875,6 +1875,53 @@ cover this form. See TMS34020 pp. 13-78--13-79. [TI manuals][guides]
   ../../../test/MC/TMS340/memory-to-coprocessor-reg.s
 [memory-to-coprocessor-reg-invalid]:
   ../../../test/MC/TMS340/memory-to-coprocessor-reg-invalid.s
+
+## TMS34020 additions by manual entry
+
+Use the TMS34010 summary (SPVU001A, sec. 12.3) for the common
+instruction forms and the TMS34020 summary (SPVU019, sec. 13.2) for
+the expanded ISA. The table indexes the additions in TMS34020
+sec. 13.8. It uses `CMOVCM` as spelled in the detailed entries on
+pp. 13-61 and 13-63. See the sections above for operand variants,
+restrictions, and diagnostics. The [EMU fixtures][emulation-34020]
+cover the TMS34020 operand added to the existing mnemonic.
+[TI manuals][guides]
+
+| TI entry | [TableGen records][td] | MC round trips |
+| --- | --- | --- |
+| ADDXYI | ADDXYI | [Fixture][coordinate-add-immediate] |
+| BLMOVE | BLMOVE | [Fixture][block-move] |
+| CEXEC | CEXECS, CEXECL | [Fixture][coprocessor-exec] |
+| CLIP | CLIP | [Fixture][coordinate-clip] |
+| CMOVCG | CMOVCG1, CMOVCG2 | [Fixture][coprocessor-read] |
+| CMOVCM | CMOVCMPost32/64 | [Postincrement][coprocessor-to-memory] |
+| CMOVCM | CMOVCMPre32/64 | [Predecrement][coprocessor-to-memory] |
+| CMOVCS | CMOVCS | [Fixture][coprocessor-status] |
+| CMOVGC | CMOVGC1 | [Single register][coprocessor-write-one] |
+| CMOVGC | CMOVGC2 | [Two registers][coprocessor-write-pair] |
+| CMOVMC | CMOVMCPost32/64 | [Postincrement][memory-to-coprocessor] |
+| CMOVMC | CMOVMCPre32/64 | [Predecrement][memory-to-coprocessor] |
+| CMOVMC | CMOVMCReg | [Register count][memory-to-coprocessor-reg] |
+| CMPK | CMPK | [Fixture][compact-compare] |
+| CVDXYL | CVDXYL | [Fixture][coordinate-convert-destination] |
+| CVMXYL | CVMXYL | [Fixture][coordinate-convert-source-mask] |
+| CVSXYL | CVSXYLrr | [Fixture][coordinate-convert-source-mask] |
+| EXGPS, GETPS, RPIX | EXGPS, GETPS, RPIX | [Fixture][pixel-size] |
+| FPIXEQ, FPIXNE | FPIXEQ, FPIXNE | [Fixture][pixel-search] |
+| FLINE | FLINE | [Fixture][draw-fast-line] |
+| IDLE | IDLE | [Fixture][emulation-34020] |
+| LINIT | LINIT | [Fixture][draw-line-init] |
+| MWAIT | MWAIT | [Fixture][memory-wait] |
+| PFILL XY, TFILL XY | PFILLXY, TFILLXY | [Fixture][block-special-fill] |
+| PIXBLT L, M, L | PIXBLTLML | [Fixture][pixel-block-masked] |
+| RETM | RETM | [Fixture][monitor-return] |
+| RMO | RMOrr | [Fixture][bit-scan] |
+| SETCDP, SETCMP | SETCDP, SETCMP | [Fixture][coordinate-pitch] |
+| SETCSP | SETCSP | [Fixture][coordinate-pitch] |
+| SWAPF | SWAPF | [Fixture][swap-field] |
+| TRAPL | TRAPL | [Fixture][software-trap-long] |
+| VBLT B, L and VFILL L | VBLTBL, VFILLL | [Fixture][vram-block] |
+| VLCOL | VLCOL | [Fixture][vram-block] |
 
 [guides]: https://bitsavers.org/components/ti/TMS340xx/
 [td]: TMS340.td
