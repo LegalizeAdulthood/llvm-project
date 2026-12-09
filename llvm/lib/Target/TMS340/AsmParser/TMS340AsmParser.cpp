@@ -389,7 +389,8 @@ bool TMS340AsmParser::parseRelativeJump(StringRef Name, SMLoc NameLoc,
   if (Parser.parseEOL())
     return true;
 
-  unsigned Opcode = TMS340::LongJumpOpcodes[Condition];
+  unsigned Opcode = ForceLong ? TMS340::LongJumpOpcodes[Condition]
+                              : TMS340::ShortJumpOpcodes[Condition];
   if (Target.isImm()) {
     const int64_t ShortOffset = Target.getImm() - 1;
     if (!ForceLong && ShortOffset == 0) {
@@ -400,12 +401,23 @@ bool TMS340AsmParser::parseRelativeJump(StringRef Name, SMLoc NameLoc,
     const bool UseShort =
         !ForceLong && ShortOffset >= -127 && ShortOffset <= 127;
     const int64_t Offset = UseShort ? ShortOffset : Target.getImm() - 2;
-    if (!isInt<16>(Offset))
-      return Error(TargetRange.Start,
-                   "relative jump displacement does not fit signed 16 bits");
-    if (UseShort)
-      Opcode = TMS340::ShortJumpOpcodes[Condition];
-    Target = MCOperand::createImm(Offset);
+    if (!isInt<16>(Offset)) {
+      if (ForceLong)
+        return Error(TargetRange.Start,
+                     "relative jump displacement does not fit signed 16 bits");
+      MCContext &Ctx = Parser.getContext();
+      MCSymbol *Here = Ctx.createTempSymbol();
+      Parser.getStreamer().emitLabel(Here, TargetRange.Start);
+      const MCExpr *Base = MCSymbolRefExpr::create(Here, Ctx);
+      const MCExpr *Bits = MCConstantExpr::create(Target.getImm() * 16, Ctx);
+      Target = MCOperand::createExpr(
+          MCBinaryExpr::createAdd(Base, Bits, Ctx, TargetRange.Start));
+      Opcode = TMS340::AbsoluteJumpOpcodes[Condition];
+    } else {
+      Opcode = UseShort ? TMS340::ShortJumpOpcodes[Condition]
+                        : TMS340::LongJumpOpcodes[Condition];
+      Target = MCOperand::createImm(Offset);
+    }
   }
   Operands.push_back(std::make_unique<TMS340Operand>(Name, NameLoc, Opcode));
   Operands.push_back(std::make_unique<TMS340Operand>(Target, TargetRange.Start,

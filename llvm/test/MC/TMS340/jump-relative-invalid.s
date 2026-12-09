@@ -6,8 +6,8 @@
 ; expected-error@+1 {{branch target must be aligned to 16 bits}}
         JRUC $+1
 ; expected-error@+1 {{relative jump displacement does not fit signed 16 bits}}
-        JRUC $+524320
+        JRUC $+524320, L
 ; expected-error@+1 {{relative jump displacement does not fit signed 16 bits}}
-        JREQ $-524272
+        JREQ $-524272, L
 ; expected-error@+1 {{expected 'L' to select the long jump}}
         JREQ $+32, S

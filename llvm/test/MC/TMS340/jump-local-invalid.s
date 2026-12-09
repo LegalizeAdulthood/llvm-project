@@ -2,8 +2,8 @@
 ; RUN: not llvm-mc -triple=tms340 -mcpu=tms34020 -filetype=obj %s -o %t 2>&1 | FileCheck %s
 
 here:
-        JRUC external, L
-        JRUC elsewhere, L
+        JRUC external
+        JRUC elsewhere
         DSJ A1, here+1
         DSJS A2, 1024
         JRUC 1048576, L

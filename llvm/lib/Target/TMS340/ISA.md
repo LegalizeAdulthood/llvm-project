@@ -859,6 +859,23 @@ an external or cross-section target.
 [jump-local]: ../../../test/MC/TMS340/jump-local.s
 [jump-local-invalid]: ../../../test/MC/TMS340/jump-local-invalid.s
 
+### Relative jump relaxation
+
+An unqualified `JRcc` starts with a short encoding and grows to the
+long relative form as needed. A same-section target beyond the long
+range uses the corresponding absolute jump and bit-address fixup.
+A zero short displacement keeps the single-word `NOP` substitution.
+The explicit `, L` form keeps its 16-bit displacement. Decrement
+jumps keep their selected sizes. LLVM's `--mc-relax-all` uses absolute
+encodings for unqualified numeric and symbolic address expressions.
+
+[Relaxation and range boundaries][jump-relaxation] cover promotion
+in both directions, a cascade across two branches, absolute fallback,
+and the numeric and symbolic target forms on both CPUs.
+[TI manuals][guides]
+
+[jump-relaxation]: ../../../test/MC/TMS340/jump-relaxation.s
+
 [guides]: https://bitsavers.org/components/ti/TMS340xx/
 [td]: TMS340.td
 [round-trip]: ../../../test/MC/TMS340/movk.s

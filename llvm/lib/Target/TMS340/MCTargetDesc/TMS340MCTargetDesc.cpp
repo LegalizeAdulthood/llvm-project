@@ -10,6 +10,7 @@
 #include "MCTargetDesc/TMS340MCTargetDesc.h"
 #include "TargetInfo/TMS340TargetInfo.h"
 #include "llvm/ADT/APInt.h"
+#include "llvm/ADT/STLExtras.h"
 #include "llvm/BinaryFormat/ELF.h"
 #include "llvm/MC/MCAsmBackend.h"
 #include "llvm/MC/MCAsmInfo.h"
@@ -46,10 +47,14 @@ namespace {
 constexpr MCFixupKind fixup_tms340_bitaddr32 = FirstTargetFixupKind;
 constexpr MCFixupKind fixup_tms340_rel16 = FirstTargetFixupKind + 1;
 constexpr MCFixupKind fixup_tms340_dsjs = FirstTargetFixupKind + 2;
+constexpr MCFixupKind fixup_tms340_rel8 = FirstTargetFixupKind + 3;
+constexpr MCFixupKind fixup_tms340_rel16_relax = FirstTargetFixupKind + 4;
+constexpr unsigned RelaxedRelativeJump = 1;
 constexpr unsigned R_TMS340_BIT32 = 1;
 
 static bool isRelativeBranchFixup(MCFixupKind Kind) {
-  return Kind == fixup_tms340_rel16 || Kind == fixup_tms340_dsjs;
+  return Kind == fixup_tms340_rel16 || Kind == fixup_tms340_dsjs ||
+         Kind == fixup_tms340_rel8 || Kind == fixup_tms340_rel16_relax;
 }
 
 static unsigned encodeShortLoopOffset(int64_t Offset) {
@@ -96,9 +101,9 @@ private:
                              const MCSubtargetInfo &STI) const;
   uint32_t getOperandBitOffset(const MCInst &MI, unsigned OpNo,
                                const MCSubtargetInfo &STI) const;
-  void encodeLongRelativeTarget(const MCInst &MI, unsigned OpNo, APInt &Value,
-                                SmallVectorImpl<MCFixup> &Fixups,
-                                const MCSubtargetInfo &STI) const;
+  void encodeRelativeTarget(const MCInst &MI, unsigned OpNo, APInt &Value,
+                            SmallVectorImpl<MCFixup> &Fixups,
+                            const MCSubtargetInfo &STI) const;
   void encodeShortLoopTarget(const MCInst &MI, unsigned OpNo, APInt &Value,
                              SmallVectorImpl<MCFixup> &Fixups,
                              const MCSubtargetInfo &STI) const;
@@ -141,6 +146,13 @@ public:
                                 uint8_t *Data, uint64_t Value, bool IsResolved);
   void applyFixup(const MCFragment &, const MCFixup &Fixup, const MCValue &,
                   uint8_t *, uint64_t, bool) override;
+  bool mayNeedRelaxation(unsigned Opcode, ArrayRef<MCOperand> Operands,
+                         const MCSubtargetInfo &STI) const override;
+  bool fixupNeedsRelaxationAdvanced(const MCFragment &, const MCFixup &Fixup,
+                                    const MCValue &, uint64_t Value,
+                                    bool Resolved) const override;
+  void relaxInstruction(MCInst &Inst,
+                        const MCSubtargetInfo &STI) const override;
   bool writeNopData(raw_ostream &, uint64_t Count,
                     const MCSubtargetInfo *) const override {
     return Count == 0;
@@ -226,16 +238,22 @@ void TMS340MCCodeEmitter::encodeInstruction(const MCInst &MI,
         llvm::endianness::little);
 }
 
-void TMS340MCCodeEmitter::encodeLongRelativeTarget(
-    const MCInst &MI, unsigned OpNo, APInt &Value,
-    SmallVectorImpl<MCFixup> &Fixups, const MCSubtargetInfo &) const {
+void TMS340MCCodeEmitter::encodeRelativeTarget(const MCInst &MI, unsigned OpNo,
+                                               APInt &Value,
+                                               SmallVectorImpl<MCFixup> &Fixups,
+                                               const MCSubtargetInfo &) const {
   const MCOperand &Op = MI.getOperand(OpNo);
   if (Op.isImm()) {
     Value = static_cast<uint64_t>(Op.getImm());
     return;
   }
-  Fixups.push_back(MCFixup::create(2, Op.getExpr(), fixup_tms340_rel16,
-                                   /*PCRel=*/true));
+  const bool IsShort = MII.get(MI.getOpcode()).getSize() == 2;
+  MCFixupKind Kind = fixup_tms340_rel8;
+  if (!IsShort)
+    Kind = MI.getFlags() & RelaxedRelativeJump ? fixup_tms340_rel16_relax
+                                               : fixup_tms340_rel16;
+  Fixups.push_back(
+      MCFixup::create(IsShort ? 0 : 2, Op.getExpr(), Kind, /*PCRel=*/true));
   Value = 0;
 }
 
@@ -329,6 +347,10 @@ MCFixupKindInfo TMS340AsmBackend::getFixupKindInfo(MCFixupKind Kind) const {
     return {"fixup_tms340_rel16", 0, 16, 0};
   if (Kind == fixup_tms340_dsjs)
     return {"fixup_tms340_dsjs", 5, 6, 0};
+  if (Kind == fixup_tms340_rel8)
+    return {"fixup_tms340_rel8", 0, 8, 0};
+  if (Kind == fixup_tms340_rel16_relax)
+    return {"fixup_tms340_rel16_relax", 0, 16, 0};
   return MCAsmBackend::getFixupKindInfo(Kind);
 }
 
@@ -381,6 +403,16 @@ void TMS340AsmBackend::applyRelativeBranchFixup(const MCFixup &Fixup,
   }
 
   const int64_t Words = Bits / 16;
+  if (Fixup.getKind() == fixup_tms340_rel8) {
+    if (Words == 0)
+      support::endian::write16le(Data, 0x0300); // NOP
+    else if (Words >= -127 && Words <= 127)
+      Data[0] = static_cast<uint8_t>(Words);
+    else
+      getContext().reportError(Fixup.getLoc(),
+                               "short jump displacement is out of range");
+    return;
+  }
   if (Fixup.getKind() == fixup_tms340_dsjs) {
     if (Words < -31 || Words > 31) {
       getContext().reportError(
@@ -430,6 +462,50 @@ void TMS340AsmBackend::applyFixup(const MCFragment &F, const MCFixup &Fixup,
   }
   maybeAddReloc(F, Fixup, Target, Value, IsResolved);
   support::endian::write32le(Data, static_cast<uint32_t>(Value));
+}
+
+bool TMS340AsmBackend::mayNeedRelaxation(unsigned Opcode,
+                                         ArrayRef<MCOperand> Operands,
+                                         const MCSubtargetInfo &) const {
+  if (Operands.empty() || !Operands.front().isExpr())
+    return false;
+  // A forced long instruction must keep its encoding under -mc-relax-all.
+  return llvm::is_contained(TMS340::ShortJumpOpcodes, Opcode) ||
+         (!Asm->getRelaxAll() &&
+          llvm::is_contained(TMS340::LongJumpOpcodes, Opcode));
+}
+
+bool TMS340AsmBackend::fixupNeedsRelaxationAdvanced(const MCFragment &,
+                                                    const MCFixup &Fixup,
+                                                    const MCValue &,
+                                                    uint64_t Value,
+                                                    bool Resolved) const {
+  const int64_t Bits = static_cast<int64_t>(Value);
+  if (!Resolved || Bits % 16)
+    return false;
+  const int64_t Words = Bits / 16;
+  if (Fixup.getKind() == fixup_tms340_rel8)
+    return Words < -127 || Words > 127;
+  return Fixup.getKind() == fixup_tms340_rel16_relax && !isInt<16>(Words);
+}
+
+void TMS340AsmBackend::relaxInstruction(MCInst &Inst,
+                                        const MCSubtargetInfo &) const {
+  const ArrayRef<unsigned> Short = TMS340::ShortJumpOpcodes;
+  if (auto I = llvm::find(Short, Inst.getOpcode()); I != Short.end()) {
+    const unsigned Condition = I - Short.begin();
+    if (Asm->getRelaxAll()) {
+      Inst.setOpcode(TMS340::AbsoluteJumpOpcodes[Condition]);
+    } else {
+      Inst.setOpcode(TMS340::LongJumpOpcodes[Condition]);
+      Inst.setFlags(Inst.getFlags() | RelaxedRelativeJump);
+    }
+    return;
+  }
+  const ArrayRef<unsigned> Long = TMS340::LongJumpOpcodes;
+  const auto I = llvm::find(Long, Inst.getOpcode());
+  assert(I != Long.end() && "expected a relative conditional jump");
+  Inst.setOpcode(TMS340::AbsoluteJumpOpcodes[I - Long.begin()]);
 }
 
 #include "TMS340GenAsmWriter.inc"
