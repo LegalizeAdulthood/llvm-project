@@ -678,6 +678,12 @@ def MOVBmm : SameFileRR<0b1001110, "MOVB", (outs), (ins GR32:$dst, GR32:$src)> {
   let hasSideEffects = 0;
 }
 
+def PIXTrm : SameFileRR<0b1111100, "PIXT", (outs), (ins GR32:$dst, GR32:$src)> {
+  let AsmString = "PIXT\t$src, *$dst";
+  let mayLoad = 1; // Pixel processing may read the old destination pixel.
+  let mayStore = 1;
+}
+
 class SameFileRROffset<bits<7> Opcode, string Mnemonic, dag Outs, dag Ins>
     : SameFileRRBase<Opcode, Mnemonic, Outs, Ins, 4> {
   bits<32> Inst;

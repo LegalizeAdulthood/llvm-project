@@ -1337,6 +1337,27 @@ forms and CPU gating. [TI manuals][guides]
 
 [coordinate-pitch]: ../../../test/MC/TMS340/coordinate-pitch.s
 
+## Pixel transfers and operations
+
+### Linear pixel stores
+
+[`PIXT Rs, *Rd`][td] takes a pixel from Rs and writes it to the
+linear bit address in Rd. PSIZE selects the low bits of Rs.
+The transfer can apply pixel processing, transparency, and
+plane masking. Both explicit registers share the file bit.
+
+| Form | Base word | TMS34010 page | TMS34020 page |
+| --- | --- | --- | --- |
+| `PIXT Rs, *Rd` | `0xf800` | 12-213 | 13-207 |
+
+[Round trips and MC operands][pixel-linear-store] and
+[operand diagnostics][pixel-linear-store-invalid] cover both CPUs.
+[TI manuals][guides]
+
+[pixel-linear-store]: ../../../test/MC/TMS340/pixel-linear-store.s
+[pixel-linear-store-invalid]:
+  ../../../test/MC/TMS340/pixel-linear-store-invalid.s
+
 [guides]: https://bitsavers.org/components/ti/TMS340xx/
 [td]: TMS340.td
 [round-trip]: ../../../test/MC/TMS340/movk.s

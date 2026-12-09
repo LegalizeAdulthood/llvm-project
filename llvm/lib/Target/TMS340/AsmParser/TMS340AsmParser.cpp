@@ -104,6 +104,8 @@ private:
   bool parseFieldRegister(StringRef Name, SMLoc NameLoc, unsigned Opcode,
                           OperandVector &Operands);
   bool parseMove(StringRef Name, SMLoc NameLoc, OperandVector &Operands);
+  bool parsePixelTransfer(StringRef Name, SMLoc NameLoc,
+                          OperandVector &Operands);
   bool parseImmediateWidth(StringRef Name, SMLoc ImmLoc, int64_t &Imm,
                            unsigned LongOpcode, unsigned &Opcode);
   bool parseInstruction(ParseInstructionInfo &Info, StringRef Name,
@@ -814,6 +816,29 @@ bool TMS340AsmParser::parseMove(StringRef Name, SMLoc NameLoc,
   return false;
 }
 
+bool TMS340AsmParser::parsePixelTransfer(StringRef Name, SMLoc NameLoc,
+                                         OperandVector &Operands) {
+  MCAsmParser &Parser = getParser();
+  MCRegister Src, Dst;
+  SMRange SrcRange, DstRange;
+  if (parseRegister(Src, SrcRange.Start, SrcRange.End) || Parser.parseComma())
+    return true;
+  if (!parseOptionalToken(AsmToken::Star))
+    return Error(Parser.getTok().getLoc(),
+                 "PIXT requires at least one indirect operand");
+  if (parseRegister(Dst, DstRange.Start, DstRange.End) ||
+      matchRegisterFiles(Src, SrcRange, Dst, DstRange) || Parser.parseEOL())
+    return true;
+
+  Operands.push_back(
+      std::make_unique<TMS340Operand>(Name, NameLoc, TMS340::PIXTrm));
+  Operands.push_back(std::make_unique<TMS340Operand>(
+      MCOperand::createReg(Src), SrcRange.Start, SrcRange.End));
+  Operands.push_back(std::make_unique<TMS340Operand>(
+      MCOperand::createReg(Dst), DstRange.Start, DstRange.End));
+  return false;
+}
+
 bool TMS340AsmParser::parseImmediateWidth(StringRef Name, SMLoc ImmLoc,
                                           int64_t &Imm, unsigned LongOpcode,
                                           unsigned &Opcode) {
@@ -851,6 +876,8 @@ bool TMS340AsmParser::parseInstruction(ParseInstructionInfo &, StringRef Name,
                                        SMLoc NameLoc, OperandVector &Operands) {
   if (Name.equals_insensitive("MOVB") || Name.equals_insensitive("MOVE"))
     return parseMove(Name, NameLoc, Operands);
+  if (Name.equals_insensitive("PIXT"))
+    return parsePixelTransfer(Name, NameLoc, Operands);
   if (Name.equals_insensitive("JUMP"))
     return parseControlRegister(Name, NameLoc, TMS340::JUMP, Operands);
   if (Name.equals_insensitive("CALL"))
