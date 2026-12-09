@@ -1653,6 +1653,29 @@ See TMS34020 pp. 13-44 to 13-45. [TI manuals][guides]
 [block-move]: ../../../test/MC/TMS340/block-move.s
 [block-move-invalid]: ../../../test/MC/TMS340/block-move-invalid.s
 
+### VRAM block graphics
+
+TMS34020 `VLCOL` loads the external VRAM color latches from B9
+(COLOR1). `VFILL L` fills a linear destination from those
+latches. `VBLT B, L` uses a binary source as a write mask for
+the linear destination. The block forms use dimensions in B7
+and require VRAM block-write hardware. The destination pitch
+in B3 must be a multiple of 128 bits. Supported pixel sizes
+are 4, 8, 16, and 32 bits.
+
+| Form | Word | TMS34020 page |
+| --- | --- | --- |
+| [`VBLT B, L`][td] | `0x0857` | 13-259 |
+| [`VFILL L`][td] | `0x0a57` | 13-262 |
+| [`VLCOL`][td] | `0x0a00` | 13-264 |
+
+[Round trips and CPU gating][vram-block] and
+[operand diagnostics][vram-block-invalid] cover all three forms.
+[TI manuals][guides]
+
+[vram-block]: ../../../test/MC/TMS340/vram-block.s
+[vram-block-invalid]: ../../../test/MC/TMS340/vram-block-invalid.s
+
 [guides]: https://bitsavers.org/components/ti/TMS340xx/
 [td]: TMS340.td
 [round-trip]: ../../../test/MC/TMS340/movk.s

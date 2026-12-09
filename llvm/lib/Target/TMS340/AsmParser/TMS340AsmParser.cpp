@@ -122,6 +122,7 @@ private:
   bool parseDrawLine(StringRef Name, SMLoc NameLoc, OperandVector &Operands);
   bool parseXYFill(StringRef Name, SMLoc NameLoc, OperandVector &Operands);
   bool parseBlockMove(StringRef Name, SMLoc NameLoc, OperandVector &Operands);
+  bool parseVRAMWrite(StringRef Name, SMLoc NameLoc, OperandVector &Operands);
   bool parseImmediateWidth(StringRef Name, SMLoc ImmLoc, int64_t &Imm,
                            unsigned LongOpcode, unsigned &Opcode);
   bool parseInstruction(ParseInstructionInfo &Info, StringRef Name,
@@ -1060,6 +1061,36 @@ bool TMS340AsmParser::parseBlockMove(StringRef Name, SMLoc NameLoc,
   return false;
 }
 
+bool TMS340AsmParser::parseVRAMWrite(StringRef Name, SMLoc NameLoc,
+                                     OperandVector &Operands) {
+  if (!getSTI().hasFeature(TMS340::FeatureTMS34020))
+    return Error(NameLoc, "instruction requires: TMS34020");
+
+  MCAsmParser &Parser = getParser();
+  const bool Transfer = Name.equals_insensitive("VBLT");
+  StringRef Mode;
+  if (Transfer) {
+    const SMLoc SrcLoc = Parser.getTok().getLoc();
+    if (parseGraphicsMode(Mode))
+      return true;
+    if (!Mode.equals_insensitive("B"))
+      return Error(SrcLoc, "VBLT requires B as the source mode");
+    if (Parser.parseComma())
+      return true;
+  }
+  const SMLoc DstLoc = Parser.getTok().getLoc();
+  if (parseGraphicsMode(Mode))
+    return true;
+  if (!Mode.equals_insensitive("L"))
+    return Error(DstLoc, "VRAM write requires L as the destination mode");
+  if (Parser.parseEOL())
+    return true;
+
+  const unsigned Opcode = Transfer ? TMS340::VBLTBL : TMS340::VFILLL;
+  Operands.push_back(std::make_unique<TMS340Operand>(Name, NameLoc, Opcode));
+  return false;
+}
+
 bool TMS340AsmParser::parseImmediateWidth(StringRef Name, SMLoc ImmLoc,
                                           int64_t &Imm, unsigned LongOpcode,
                                           unsigned &Opcode) {
@@ -1107,6 +1138,8 @@ bool TMS340AsmParser::parseInstruction(ParseInstructionInfo &, StringRef Name,
     return parsePixelBlockTransfer(Name, NameLoc, Operands);
   if (Name.equals_insensitive("BLMOVE"))
     return parseBlockMove(Name, NameLoc, Operands);
+  if (Name.equals_insensitive("VBLT") || Name.equals_insensitive("VFILL"))
+    return parseVRAMWrite(Name, NameLoc, Operands);
   if (Name.equals_insensitive("LINE") || Name.equals_insensitive("FLINE"))
     return parseDrawLine(Name, NameLoc, Operands);
   if (Name.equals_insensitive("JUMP"))
@@ -1180,6 +1213,7 @@ bool TMS340AsmParser::parseInstruction(ParseInstructionInfo &, StringRef Name,
                                        .CaseLower("FPIXEQ", TMS340::FPIXEQ)
                                        .CaseLower("FPIXNE", TMS340::FPIXNE)
                                        .CaseLower("LINIT", TMS340::LINIT)
+                                       .CaseLower("VLCOL", TMS340::VLCOL)
                                        .Default(0);
   if (NoOperandOpcode) {
     const bool RequiresTMS34020 =
@@ -1188,7 +1222,8 @@ bool TMS340AsmParser::parseInstruction(ParseInstructionInfo &, StringRef Name,
         NoOperandOpcode == TMS340::SETCSP ||
         NoOperandOpcode == TMS340::SETCMP ||
         NoOperandOpcode == TMS340::FPIXEQ ||
-        NoOperandOpcode == TMS340::FPIXNE || NoOperandOpcode == TMS340::LINIT;
+        NoOperandOpcode == TMS340::FPIXNE || NoOperandOpcode == TMS340::LINIT ||
+        NoOperandOpcode == TMS340::VLCOL;
     if (RequiresTMS34020 && !getSTI().hasFeature(TMS340::FeatureTMS34020))
       return Error(NameLoc, "instruction requires: TMS34020");
     if (getParser().parseEOL())

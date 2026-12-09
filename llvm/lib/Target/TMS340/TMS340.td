@@ -597,6 +597,18 @@ def BLMOVE : Instruction {
   let Inst{0} = dst;
 }
 
+let Predicates = [HasTMS34020] in {
+  def VBLTBL : PixelBlockWrite<0x0857, "VBLT\tB, L", [B0, B1, B2, B3, B7],
+                                [B0, B2, B14]>;
+  def VFILLL : PixelBlockWrite<0x0a57, "VFILL\tL", [B2, B3, B7], [B2]> {
+    let mayLoad = 0;
+  }
+  def VLCOL : FixedSystemInst<0x0a00, "VLCOL"> {
+    let Uses = [B9];
+    let mayStore = 1;
+  }
+}
+
 class InterruptReturn<bits<16> Word, string Mnemonic>
     : FixedSystemInst<Word, Mnemonic> {
   let Uses = [SP];
