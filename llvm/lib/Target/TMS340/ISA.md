@@ -1951,6 +1951,20 @@ at `0x2000`. A second object defines `EXT` on a `RETS` and `DAT`
 on one long word. GSPLNK produces the same placed bytes with the
 LLVM caller or callee as with two TI objects.
 
+The [application link test][ti-coff-link] links LLVM startup, routine,
+and data objects with GSPLNK 5.01. It checks the executable's entry,
+section placement, serialized payloads, packed bit addresses, relocated
+instructions, and diagnostics. It also verifies that GSPLNK extracts the
+routine from a GSPAR 5.01 archive and leaves the unused member unlinked.
+
+Set `TMS340_TI_TOOLS` to the directory containing `gsplnk.exe` and
+`gspar.exe` from the first Code Generation Tools 5.01 disk, and set
+`TMS340_DOSBOX` to the path of the [DOSBox-X][dosbox-x] executable.
+Run the TMS340 MC tests with both variables in the test environment.
+The link test runs both CPUs when these paths are supplied.
+
+[ti-coff-link]: ../../../test/MC/TMS340/ti-coff-link.test
+[dosbox-x]: https://dosbox-x.com/
 [ti-reference-tools]:
   https://bitsavers.org/components/ti/TMS340xx/TMS340_Tools_199011/
 [ti-coff-interop]: ../../../test/MC/TMS340/ti-coff-interop.s

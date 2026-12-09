@@ -1,0 +1,60 @@
+; REQUIRES: tms340-ti-linker
+; RUN: split-file %S/ti-coff-link-inputs.s %t
+; RUN: %python %S/Inputs/run-ti-link.py llvm-mc %t
+; RUN: %python %S/Inputs/print-ti-coff.py %t/10.direct.out | FileCheck %s -DCPU=1 --implicit-check-not=UNUSED
+; RUN: %python %S/Inputs/print-ti-coff.py %t/10.archiv.out | FileCheck %s -DCPU=1 --implicit-check-not=UNUSED
+; RUN: %python %S/Inputs/print-ti-coff.py %t/20.direct.out | FileCheck %s -DCPU=2 --implicit-check-not=UNUSED
+; RUN: %python %S/Inputs/print-ti-coff.py %t/20.archiv.out | FileCheck %s -DCPU=2 --implicit-check-not=UNUSED
+; RUN: %python %S/Inputs/print-ti-coff.py --section-hex=.text %t/10.direct.out | llvm-mc -triple=tms340 -mcpu=tms34010 --disassemble --hex | FileCheck %s --check-prefix=DIS
+; RUN: %python %S/Inputs/print-ti-coff.py --section-hex=.text %t/20.direct.out | llvm-mc -triple=tms340 -mcpu=tms34020 --disassemble --hex | FileCheck %s --check-prefix=DIS
+; RUN: FileCheck %s --check-prefix=AR < %t/10.ar.log
+; RUN: FileCheck %s --check-prefix=AR < %t/20.ar.log
+; RUN: FileCheck %s --check-prefix=DUPE < %t/10.dupe.log
+; RUN: FileCheck %s --check-prefix=DUPE < %t/20.dupe.log
+; RUN: FileCheck %s --check-prefix=UNDEF < %t/10.undef.log
+; RUN: FileCheck %s --check-prefix=UNDEF < %t/20.undef.log
+; RUN: FileCheck %s --check-prefix=OVER < %t/10.over.log
+; RUN: FileCheck %s --check-prefix=OVER < %t/20.over.log
+; RUN: %python %S/Inputs/print-ti-coff.py %t/10.over.out | FileCheck %s -DCPU=1 --check-prefix=NOT-EXEC
+; RUN: %python %S/Inputs/print-ti-coff.py %t/20.over.out | FileCheck %s -DCPU=2 --check-prefix=NOT-EXEC
+
+; Startup occupies 256 bits at 0x1000, so ROUTINE is at 0x1100.
+; CALLR starts at 0x1040 and ends at 0x1060. The target is 0x1110,
+; giving an encoded displacement of (0x1110 - 0x1060) / 16 = 11.
+; PIXELS+16 is 0x2010, SCRATCH+1 is 0x3011, and FLAG+2 is 0x3002.
+; The vector contains ROUTINE+16. BSS occupies 32 bits in memory only.
+; CHECK:      magic=0090 sections=4 {{.*}} symbols=252 count=24 optional=28 flags=01[[CPU]]3
+; CHECK-NEXT: version=501 entry=4112 text=288 data=32 bss=32 code=4096 data_start=8192
+; CHECK-NEXT: .text paddr=4096 vaddr=4096 bits=288 raw=208 reloc=0/0
+; CHECK-NEXT:   data 00035f0d001100003f0d0b00a10510200000a20511300000a30502300000600900036009
+; CHECK-NEXT: .data paddr=8192 vaddr=8192 bits=32 raw=244 reloc=0/0
+; CHECK-NEXT:   data 34127856
+; CHECK-NEXT: vectors paddr=8448 vaddr=8448 bits=32 raw=248 reloc=0/0
+; CHECK-NEXT:   data 10110000
+; CHECK-NEXT: .bss paddr=12288 vaddr=12288 bits=32 raw=0 reloc=0/0
+; CHECK-DAG:  START value=4112 section=1 type=0 storage=2
+; CHECK-DAG:  ROUTINE value=4352 section=1 type=0 storage=2
+; CHECK-DAG:  PIXELS value=8192 section=2 type=0 storage=2
+; CHECK-DAG:  SCRATCH value=12304 section=4 type=0 storage=2
+; CHECK-DAG:  FLAG value=12288 section=4 type=0 storage=2
+; CHECK-DAG:  VECTOR value=8448 section=3 type=0 storage=2
+; CHECK:      file size=684
+
+; DIS:      NOP
+; DIS-NEXT: CALLA 4352
+; DIS-NEXT: CALLR $+208
+; DIS-NEXT: MOVE @8208, A1, 0
+; DIS-NEXT: MOVE @12305, A2, 0
+; DIS-NEXT: MOVE @12290, A3, 0
+; DIS-NEXT: RETS 0
+; DIS-NEXT: NOP
+; DIS-NEXT: RETS 0
+
+; AR: GSP Archiver Version 5.01
+; DUPE: Symbol ROUTINE in dupe.obj is multiply defined. First defined in routine.obj
+; UNDEF: undefined
+; UNDEF: ROUTINE start.obj
+; UNDEF: Symbol referencing errors - undef.out not built
+; OVER: pc-relative displacement overflow at 00000010 in file overflow.obj(.text)
+; OVER-NEXT: >> warning: output file over.out not executable
+; NOT-EXEC: magic=0090 {{.*}} flags=01[[CPU]]1
