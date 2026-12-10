@@ -37,27 +37,26 @@ def build(clang, mc, tools, dosbox, sysroot):
     sysroot.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="tms340-builtins-", dir=sysroot) as tmp:
         work = Path(tmp)
-        assembly = []
-        for path in sources:
-            asm = work / f"{path.stem}.s"
+        objects = []
+        for index, path in enumerate(sources):
+            obj = f"rt{index}.obj"
             subprocess.run(
                 [
-                    clang, "--target=tms340-unknown-none", "-ffreestanding",
-                    "-fno-builtin", "-O2", "-S", str(path), "-o", str(asm),
+                    clang, "--target=tms340-unknown-none", "-mcpu=tms34010",
+                    "-ffreestanding", "-fno-builtin", "-O2", "-c", str(path),
+                    "-o", str(work / obj),
                 ],
                 check=True,
             )
-            assembly.append(asm)
-        assembly.append(source / "muldi3.s")
-        objects = []
-        for index, asm in enumerate(assembly):
-            obj = f"rt{index}.obj"
-            subprocess.run(
-                [mc, "-triple=tms340", "-filetype=obj", str(asm),
-                 "-o", str(work / obj)],
-                check=True,
-            )
             objects.append(obj)
+
+        obj = f"rt{len(objects)}.obj"
+        subprocess.run(
+            [mc, "-triple=tms340", "-mcpu=tms34010", "-filetype=obj",
+             str(source / "muldi3.s"), "-o", str(work / obj)],
+            check=True,
+        )
+        objects.append(obj)
 
         shutil.copyfile(tools / "gspar.exe", work / "gspar.exe")
         commands = ["@echo off"]

@@ -18,6 +18,29 @@ The integrated assembler is required for `clang -c` native output.
 Compiler-generated C/C++ debug information is pending. See the
 [TI COFF records and linkage tests][coff].
 
+## Freestanding C
+
+The executable tests cover scalar and aggregate calls, recursion, function
+pointers, varargs, initialized and zero-initialized data, packed fields,
+volatile device accesses, inline assembly, integer and software
+floating-point arithmetic, and byte copy, move, and fill operations.
+See [the C ABI](ABI.md) for type layout and calling conventions.
+
+[Build the runtime archive][builtins] into a target sysroot. Compile the
+application with that `--sysroot`. Use `-isystem <sysroot>/include`
+for the runtime declarations. Assemble the startup with `llvm-mc`,
+then pass it and the native objects to GSPLNK with the linker command
+file and `-lbuiltins.lib` after the objects that reference its helpers.
+Set the linker module search path to `<sysroot>/lib`. The common runtime
+archive works on both CPUs. The application supplies startup and
+performs zero initialization and TI ROM-model `.cinit` processing.
+It also supplies any additional C library or operating system services.
+
+Clang diagnoses atomic operations and fences that require native code,
+thread-local storage, dynamic stack allocation, and PIC. Keep addresses
+within the static ABI and use fixed-size stack storage. The LLVM IR
+output mode remains available for atomic IR.
+
 ## Experimental ELF load image
 
 With `-mattr=-ti-coff`, `llvm-mc` emits little-endian ELF32 relocatable
@@ -39,5 +62,6 @@ llvm-objcopy -j .text -O ihex placed.o movk.hex
 ```
 
 The Intel HEX data record contains bytes `b3 18` at byte address `0x200`.
+[builtins]: ../../../../compiler-rt/lib/builtins/tms340/README.md
 [coff]: ISA.md#ti-coff-object-files
 [elf-machines]: https://gabi.xinuos.com/elf/a-emachine.html

@@ -33,6 +33,9 @@
 #include "llvm/Frontend/Driver/CodeGenOptions.h"
 #include "llvm/IR/DataLayout.h"
 #include "llvm/IR/DebugInfo.h"
+#include "llvm/IR/InstIterator.h"
+#include "llvm/IR/Instructions.h"
+#include "llvm/IR/Intrinsics.h"
 #include "llvm/IR/LLVMRemarkStreamer.h"
 #include "llvm/IR/LegacyPassManager.h"
 #include "llvm/IR/Module.h"
@@ -1261,6 +1264,32 @@ void EmitAssemblyHelper::RunOptimizationPipeline(
   }
 }
 
+static StringRef getUnsupportedTMS340IR(const llvm::Module &M) {
+  for (const GlobalVariable &GV : M.globals())
+    if (GV.isThreadLocal())
+      return "thread-local storage";
+
+  for (const Function &F : M) {
+    // Clang can lower unaligned or wide atomics to runtime calls in IR.
+    if (!F.use_empty() &&
+        (F.getName().starts_with("__atomic_") ||
+         F.getName().starts_with("__sync_") ||
+         F.getIntrinsicID() == Intrinsic::memcpy_element_unordered_atomic ||
+         F.getIntrinsicID() == Intrinsic::memmove_element_unordered_atomic ||
+         F.getIntrinsicID() == Intrinsic::memset_element_unordered_atomic))
+      return "atomics or fences";
+
+    for (const Instruction &I : instructions(F)) {
+      if (I.isAtomic())
+        return "atomics or fences";
+      if (const auto *Alloc = dyn_cast<AllocaInst>(&I);
+          Alloc && !isa<ConstantInt>(Alloc->getArraySize()))
+        return "dynamic stack allocation";
+    }
+  }
+  return {};
+}
+
 void EmitAssemblyHelper::RunCodegenPipeline(
     BackendAction Action, std::unique_ptr<raw_pwrite_stream> &OS,
     std::unique_ptr<llvm::ToolOutputFile> &DwoOS) {
@@ -1285,6 +1314,17 @@ void EmitAssemblyHelper::RunCodegenPipeline(
             !CodeGenOpts.VerifyModule, /*DisableSimplifyLibCalls=*/false,
             /*MSI=*/nullptr, CI.getVirtualFileSystemPtr()))
       return;
+  }
+
+  if (TheModule->getTargetTriple().getArch() == llvm::Triple::tms340) {
+    if (StringRef Unsupported = getUnsupportedTMS340IR(*TheModule);
+        !Unsupported.empty()) {
+      Diags.Report(diag::err_fe_backend_unsupported)
+          << (Twine("TMS340 native code emission does not support ") +
+              Unsupported)
+                 .str();
+      return;
+    }
   }
 
   TimeCodegenPasses([&]() {

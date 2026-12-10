@@ -1,25 +1,29 @@
 # REQUIRES: tms340-registered-target, tms340-gspsim
 
-# RUN: %clang --target=tms340-unknown-none -mcpu=tms34010 -ffreestanding -mllvm -verify-machineinstrs -O0 -S %S/stack-calls.c -o %t.use.s
-# RUN: %clang --target=tms340-unknown-none -mcpu=tms34010 -ffreestanding -mllvm -verify-machineinstrs -O0 -S %S/Inputs/stack-callee.c -o %t.def.s
-# RUN: %python %S/Inputs/run-answer.py tms34010 llvm-mc %t.use.s 42 --callee %t.def.s --probe %S/Inputs/stack-probe.s --layout-file %S/Inputs/stack-layout.cmd
+# RUN: %clang --target=tms340-unknown-none -mcpu=tms34010 -ffreestanding -mllvm -verify-machineinstrs -O0 -c %S/stack-calls.c -o %t.use.obj
+# RUN: %clang --target=tms340-unknown-none -mcpu=tms34010 -ffreestanding -mllvm -verify-machineinstrs -O0 -c %S/Inputs/stack-callee.c -o %t.def.obj
+# RUN: %python %S/Inputs/run-answer.py tms34010 llvm-mc %t.use.obj 42 --callee %t.def.obj --probe %S/Inputs/stack-probe.s --layout-file %S/Inputs/stack-layout.cmd
 
-# RUN: %clang --target=tms340-unknown-none -mcpu=tms34010 -ffreestanding -mllvm -verify-machineinstrs -O1 -S %S/stack-calls.c -o %t.use.s
-# RUN: %clang --target=tms340-unknown-none -mcpu=tms34010 -ffreestanding -mllvm -verify-machineinstrs -O1 -S %S/Inputs/stack-callee.c -o %t.def.s
-# RUN: %python %S/Inputs/run-answer.py tms34010 llvm-mc %t.use.s 42 --callee %t.def.s --probe %S/Inputs/stack-probe.s --layout-file %S/Inputs/stack-layout.cmd
+# RUN: %clang --target=tms340-unknown-none -mcpu=tms34010 -ffreestanding -mllvm -verify-machineinstrs -O1 -c %S/stack-calls.c -o %t.use.obj
+# RUN: %clang --target=tms340-unknown-none -mcpu=tms34010 -ffreestanding -mllvm -verify-machineinstrs -O1 -c %S/Inputs/stack-callee.c -o %t.def.obj
+# RUN: %python %S/Inputs/run-answer.py tms34010 llvm-mc %t.use.obj 42 --callee %t.def.obj --probe %S/Inputs/stack-probe.s --layout-file %S/Inputs/stack-layout.cmd
+
+# RUN: %clang --target=tms340-unknown-none -mcpu=tms34010 -ffreestanding -mllvm -verify-machineinstrs -O2 -c %S/stack-calls.c -o %t.use.obj
+# RUN: %clang --target=tms340-unknown-none -mcpu=tms34010 -ffreestanding -mllvm -verify-machineinstrs -O2 -c %S/Inputs/stack-callee.c -o %t.def.obj
+# RUN: %python %S/Inputs/run-answer.py tms34010 llvm-mc %t.use.obj 42 --callee %t.def.obj --probe %S/Inputs/stack-probe.s --layout-file %S/Inputs/stack-layout.cmd
+
+# RUN: %clang --target=tms340-unknown-none -mcpu=tms34010 -ffreestanding -mllvm -verify-machineinstrs -O3 -c %S/stack-calls.c -o %t.use.obj
+# RUN: %clang --target=tms340-unknown-none -mcpu=tms34010 -ffreestanding -mllvm -verify-machineinstrs -O3 -c %S/Inputs/stack-callee.c -o %t.def.obj
+# RUN: %python %S/Inputs/run-answer.py tms34010 llvm-mc %t.use.obj 42 --callee %t.def.obj --probe %S/Inputs/stack-probe.s --layout-file %S/Inputs/stack-layout.cmd
+
+# RUN: %clang --target=tms340-unknown-none -mcpu=tms34010 -ffreestanding -mllvm -verify-machineinstrs -Os -c %S/stack-calls.c -o %t.use.obj
+# RUN: %clang --target=tms340-unknown-none -mcpu=tms34010 -ffreestanding -mllvm -verify-machineinstrs -Os -c %S/Inputs/stack-callee.c -o %t.def.obj
+# RUN: %python %S/Inputs/run-answer.py tms34010 llvm-mc %t.use.obj 42 --callee %t.def.obj --probe %S/Inputs/stack-probe.s --layout-file %S/Inputs/stack-layout.cmd
+
+# RUN: %clang --target=tms340-unknown-none -mcpu=tms34010 -ffreestanding -mllvm -verify-machineinstrs -Oz -c %S/stack-calls.c -o %t.use.obj
+# RUN: %clang --target=tms340-unknown-none -mcpu=tms34010 -ffreestanding -mllvm -verify-machineinstrs -Oz -c %S/Inputs/stack-callee.c -o %t.def.obj
+# RUN: %python %S/Inputs/run-answer.py tms34010 llvm-mc %t.use.obj 42 --callee %t.def.obj --probe %S/Inputs/stack-probe.s --layout-file %S/Inputs/stack-layout.cmd
 
 # RUN: %clang --target=tms340-unknown-none -mcpu=tms34010 -ffreestanding -mllvm -verify-machineinstrs -O2 -S %S/stack-calls.c -o %t.use.s
 # RUN: %clang --target=tms340-unknown-none -mcpu=tms34010 -ffreestanding -mllvm -verify-machineinstrs -O2 -S %S/Inputs/stack-callee.c -o %t.def.s
-# RUN: %python %S/Inputs/run-answer.py tms34010 llvm-mc %t.use.s 42 --callee %t.def.s --probe %S/Inputs/stack-probe.s --layout-file %S/Inputs/stack-layout.cmd
-
-# RUN: %clang --target=tms340-unknown-none -mcpu=tms34010 -ffreestanding -mllvm -verify-machineinstrs -O3 -S %S/stack-calls.c -o %t.use.s
-# RUN: %clang --target=tms340-unknown-none -mcpu=tms34010 -ffreestanding -mllvm -verify-machineinstrs -O3 -S %S/Inputs/stack-callee.c -o %t.def.s
-# RUN: %python %S/Inputs/run-answer.py tms34010 llvm-mc %t.use.s 42 --callee %t.def.s --probe %S/Inputs/stack-probe.s --layout-file %S/Inputs/stack-layout.cmd
-
-# RUN: %clang --target=tms340-unknown-none -mcpu=tms34010 -ffreestanding -mllvm -verify-machineinstrs -Os -S %S/stack-calls.c -o %t.use.s
-# RUN: %clang --target=tms340-unknown-none -mcpu=tms34010 -ffreestanding -mllvm -verify-machineinstrs -Os -S %S/Inputs/stack-callee.c -o %t.def.s
-# RUN: %python %S/Inputs/run-answer.py tms34010 llvm-mc %t.use.s 42 --callee %t.def.s --probe %S/Inputs/stack-probe.s --layout-file %S/Inputs/stack-layout.cmd
-
-# RUN: %clang --target=tms340-unknown-none -mcpu=tms34010 -ffreestanding -mllvm -verify-machineinstrs -Oz -S %S/stack-calls.c -o %t.use.s
-# RUN: %clang --target=tms340-unknown-none -mcpu=tms34010 -ffreestanding -mllvm -verify-machineinstrs -Oz -S %S/Inputs/stack-callee.c -o %t.def.s
 # RUN: %python %S/Inputs/run-answer.py tms34010 llvm-mc %t.use.s 42 --callee %t.def.s --probe %S/Inputs/stack-probe.s --layout-file %S/Inputs/stack-layout.cmd

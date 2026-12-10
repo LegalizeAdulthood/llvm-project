@@ -1,8 +1,8 @@
 # REQUIRES: tms340-registered-target, tms340-mame
 
-# RUN: %clang --target=tms340-unknown-none -mcpu=tms34020 -ffreestanding -mllvm -verify-machineinstrs -O0 -S %S/records.c -o %t.use.s
-# RUN: %clang --target=tms340-unknown-none -mcpu=tms34020 -ffreestanding -mllvm -verify-machineinstrs -O0 -S %S/Inputs/records-data.c -o %t.def.s
-# RUN: %python %S/Inputs/run-answer.py tms34020 llvm-mc %t.use.s 42 --callee %t.def.s --probe %S/Inputs/records-probe.s
+# RUN: %clang --target=tms340-unknown-none -mcpu=tms34020 -ffreestanding -mllvm -verify-machineinstrs -O0 -c %S/records.c -o %t.use.obj
+# RUN: %clang --target=tms340-unknown-none -mcpu=tms34020 -ffreestanding -mllvm -verify-machineinstrs -O0 -c %S/Inputs/records-data.c -o %t.def.obj
+# RUN: %python %S/Inputs/run-answer.py tms34020 llvm-mc %t.use.obj 42 --callee %t.def.obj --probe %S/Inputs/records-probe.s
 
 # Serialize each optimized translation unit before lowering and linking.
 # DEFINE: %{load} = %python %S/../../../../llvm/test/MC/TMS340/Inputs/print-ti-coff.py --load-image

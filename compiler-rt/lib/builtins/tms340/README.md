@@ -6,6 +6,10 @@ directory containing TI GSPAR and `TMS340_DOSBOX` to DOSBox-X. Run
 `--llvm-mc PATH` to select the tools. The script installs
 `lib/builtins.lib` and `include/tms340/builtins.h` in that sysroot.
 
+Clang emits the C members directly as TI COFF objects. The builder
+assembles the hand-written multiplication member with `llvm-mc` and
+packages everything with TI GSPAR.
+
 The TI COFF archive contains integer, software IEEE floating-point, and
 memory helpers for the common TMS34010/TMS34020 instruction set. The
 `memcpy`, `memmove`, and `memset` routines take lengths in C bytes and

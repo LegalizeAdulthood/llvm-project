@@ -2,13 +2,13 @@
 
 # RUN: %python %S/../../../../compiler-rt/lib/builtins/tms340/build.py --clang %clang --llvm-mc llvm-mc --sysroot %t.sysroot
 
-# RUN: %clang --target=tms340-unknown-none -mcpu=tms34010 -ffreestanding -mllvm -verify-machineinstrs -O0 -S %S/copies.c -o %t.s
-# RUN: %python %S/Inputs/run-answer.py tms34010 llvm-mc %t.s 42 --probe %S/Inputs/copies-probe.s --layout-file %S/Inputs/floating-layout.cmd --library %t.sysroot/lib/builtins.lib --steps 50000
-
-# RUN: %clang --target=tms340-unknown-none -mcpu=tms34010 -ffreestanding -mllvm -verify-machineinstrs -O2 -S %S/copies.c -o %t.s
-# RUN: %python %S/Inputs/run-answer.py tms34010 llvm-mc %t.s 42 --probe %S/Inputs/copies-probe.s --layout-file %S/Inputs/floating-layout.cmd --library %t.sysroot/lib/builtins.lib --steps 50000
-# RUN: %clang --target=tms340-unknown-none -mcpu=tms34010 -ffreestanding -mllvm -verify-machineinstrs -O2 -c %S/copies.c -o %t.obj
+# RUN: %clang --target=tms340-unknown-none -mcpu=tms34010 --sysroot=%t.sysroot -ffreestanding -mllvm -verify-machineinstrs -O0 -c %S/copies.c -o %t.obj
 # RUN: %python %S/Inputs/run-answer.py tms34010 llvm-mc %t.obj 42 --probe %S/Inputs/copies-probe.s --layout-file %S/Inputs/floating-layout.cmd --library %t.sysroot/lib/builtins.lib --steps 50000
 
-# RUN: %clang --target=tms340-unknown-none -mcpu=tms34010 -ffreestanding -mllvm -verify-machineinstrs -Oz -S %S/copies.c -o %t.s
+# RUN: %clang --target=tms340-unknown-none -mcpu=tms34010 --sysroot=%t.sysroot -ffreestanding -mllvm -verify-machineinstrs -O2 -S %S/copies.c -o %t.s
 # RUN: %python %S/Inputs/run-answer.py tms34010 llvm-mc %t.s 42 --probe %S/Inputs/copies-probe.s --layout-file %S/Inputs/floating-layout.cmd --library %t.sysroot/lib/builtins.lib --steps 50000
+# RUN: %clang --target=tms340-unknown-none -mcpu=tms34010 --sysroot=%t.sysroot -ffreestanding -mllvm -verify-machineinstrs -O2 -c %S/copies.c -o %t.obj
+# RUN: %python %S/Inputs/run-answer.py tms34010 llvm-mc %t.obj 42 --probe %S/Inputs/copies-probe.s --layout-file %S/Inputs/floating-layout.cmd --library %t.sysroot/lib/builtins.lib --steps 50000
+
+# RUN: %clang --target=tms340-unknown-none -mcpu=tms34010 --sysroot=%t.sysroot -ffreestanding -mllvm -verify-machineinstrs -Oz -c %S/copies.c -o %t.obj
+# RUN: %python %S/Inputs/run-answer.py tms34010 llvm-mc %t.obj 42 --probe %S/Inputs/copies-probe.s --layout-file %S/Inputs/floating-layout.cmd --library %t.sysroot/lib/builtins.lib --steps 50000

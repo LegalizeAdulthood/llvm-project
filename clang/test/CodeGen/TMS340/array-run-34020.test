@@ -1,13 +1,13 @@
 # REQUIRES: tms340-registered-target, tms340-mame
-# RUN: %clang --target=tms340-unknown-none -mcpu=tms34020 -ffreestanding -mllvm -verify-machineinstrs -O0 -S %S/array.c -o %t.O0.s
-# RUN: %python %S/Inputs/run-answer.py tms34020 llvm-mc %t.O0.s 42 --callee %S/Inputs/array-advance.s
+# RUN: %clang --target=tms340-unknown-none -mcpu=tms34020 -ffreestanding -mllvm -verify-machineinstrs -O0 -c %S/array.c -o %t.O0.obj
+# RUN: %python %S/Inputs/run-answer.py tms34020 llvm-mc %t.O0.obj 42 --callee %S/Inputs/array-advance.s
 # RUN: %clang --target=tms340-unknown-none -mcpu=tms34020 -ffreestanding -mllvm -verify-machineinstrs -O2 -S %S/array.c -o %t.O2.s
 # RUN: %python %S/Inputs/run-answer.py tms34020 llvm-mc %t.O2.s 42 --callee %S/Inputs/array-advance.s
 # RUN: %clang --target=tms340-unknown-none -mcpu=tms34020 -ffreestanding -mllvm -verify-machineinstrs -O2 -c %S/array.c -o %t.O2.obj
 # RUN: %python %S/Inputs/run-answer.py tms34020 llvm-mc %t.O2.obj 42 --callee %S/Inputs/array-advance.s
-# RUN: %clang --target=tms340-unknown-none -mcpu=tms34020 -ffreestanding -mllvm -verify-machineinstrs -O3 -S %S/array.c -o %t.O3.s
-# RUN: %python %S/Inputs/run-answer.py tms34020 llvm-mc %t.O3.s 42 --callee %S/Inputs/array-advance.s
-# RUN: %clang --target=tms340-unknown-none -mcpu=tms34020 -ffreestanding -mllvm -verify-machineinstrs -Os -S %S/array.c -o %t.Os.s
-# RUN: %python %S/Inputs/run-answer.py tms34020 llvm-mc %t.Os.s 42 --callee %S/Inputs/array-advance.s
-# RUN: %clang --target=tms340-unknown-none -mcpu=tms34020 -ffreestanding -mllvm -verify-machineinstrs -Oz -S %S/array.c -o %t.Oz.s
-# RUN: %python %S/Inputs/run-answer.py tms34020 llvm-mc %t.Oz.s 42 --callee %S/Inputs/array-advance.s
+# RUN: %clang --target=tms340-unknown-none -mcpu=tms34020 -ffreestanding -mllvm -verify-machineinstrs -O3 -c %S/array.c -o %t.O3.obj
+# RUN: %python %S/Inputs/run-answer.py tms34020 llvm-mc %t.O3.obj 42 --callee %S/Inputs/array-advance.s
+# RUN: %clang --target=tms340-unknown-none -mcpu=tms34020 -ffreestanding -mllvm -verify-machineinstrs -Os -c %S/array.c -o %t.Os.obj
+# RUN: %python %S/Inputs/run-answer.py tms34020 llvm-mc %t.Os.obj 42 --callee %S/Inputs/array-advance.s
+# RUN: %clang --target=tms340-unknown-none -mcpu=tms34020 -ffreestanding -mllvm -verify-machineinstrs -Oz -c %S/array.c -o %t.Oz.obj
+# RUN: %python %S/Inputs/run-answer.py tms34020 llvm-mc %t.Oz.obj 42 --callee %S/Inputs/array-advance.s
