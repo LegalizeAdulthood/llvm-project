@@ -30,20 +30,28 @@ def linked_symbols(image):
     return symbols
 
 
-def read_gspsim_state(dosbox, work, simulator, image, registers, addresses, steps):
+def read_gspsim_state(
+    dosbox, work, simulator, image, registers, addresses, steps, report_cycles
+):
     entry = struct.unpack_from("<I", image.read_bytes(), 36)[0]
     # The answer fixtures stop in a self-loop, including the longer O0
     # pointer round-trip cases.
-    commands = [f"L {image.name} 0", f"PC {entry:X}", f"RUN {steps}", "SMS 30"]
+    commands = [f"L {image.name} 0", f"PC {entry:X}"]
+    if report_cycles:
+        commands.append("Z")
+    commands.extend([f"RUN {steps}", "SMS 30"])
     commands.extend(
         f"SMI {addr:X} {addr + 31:X} {index}"
         for index, addr in enumerate(addresses, 31)
     )
     outputs = run_gspsim(dosbox, work, simulator, commands)
     state = outputs["smsfil.030"].read_text(encoding="ascii").splitlines()
-    pc = int(state[0].split()[1], 16)
+    status = state[0].split()
+    if report_cycles:
+        print(f"GSPSIM cycles: {int(status[4], 16)}")
     words = [int(word, 16) for word in state[1].split()]
-    regs = {"PC": pc, "SP": words[15], "ST": int(state[0].split()[0], 16)}
+    regs = {"PC": int(status[1], 16), "SP": words[15],
+            "ST": int(status[0], 16)}
     regs.update((f"A{i}", value) for i, value in enumerate(words[:15]))
     regs.update((f"B{i}", value) for i, value in enumerate(words[16:]))
     values = []
@@ -59,7 +67,7 @@ def read_gspsim_state(dosbox, work, simulator, image, registers, addresses, step
 
 def main(cpu, mc, answer, global_result=None, callee=None, narrow=False,
          probe=None, layout_file=None, library=None, steps=2048,
-         image_output=None, cxx_sysroot=None):
+         image_output=None, cxx_sysroot=None, report_cycles=False):
     inputs = Path(__file__).resolve().parent
     tools = Path(os.environ["TMS340_TI_TOOLS"]).resolve()
     dosbox = Path(os.environ["TMS340_DOSBOX"]).resolve()
@@ -137,7 +145,8 @@ def main(cpu, mc, answer, global_result=None, callee=None, narrow=False,
         if cpu == "tms34010":
             simulator = Path(os.environ["TMS340_GSPSIM"]).resolve()
             state = read_gspsim_state(
-                dosbox, work, simulator, image, registers, addresses, steps
+                dosbox, work, simulator, image, registers, addresses, steps,
+                report_cycles
             )
         else:
             mame = Path(os.environ["TMS340_MAME"]).resolve()
@@ -172,4 +181,9 @@ if __name__ == "__main__":
     parser.add_argument("--steps", type=int, default=2048)
     parser.add_argument("--image-output", type=lambda name: Path(name).resolve())
     parser.add_argument("--cxx-sysroot", type=lambda name: Path(name).resolve())
-    main(**vars(parser.parse_args()))
+    parser.add_argument("--report-cycles", action="store_true",
+                        help="report GSPSIM clock cycles after --steps")
+    args = parser.parse_args()
+    if args.report_cycles and args.cpu != "tms34010":
+        parser.error("--report-cycles requires tms34010")
+    main(**vars(args))

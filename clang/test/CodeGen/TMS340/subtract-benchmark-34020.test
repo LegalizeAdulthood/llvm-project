@@ -1,0 +1,8 @@
+# REQUIRES: tms340-registered-target, tms340-mame
+
+# RUN: %clang --target=tms340-unknown-none -mcpu=tms34020 -ffreestanding -O2 -fno-unroll-loops -mllvm -verify-machineinstrs -c %S/Inputs/subtract-benchmark.c -o %t.obj
+# RUN: %python %S/../../../../llvm/test/MC/TMS340/Inputs/print-ti-coff.py %t.obj | FileCheck %s --check-prefix=COFF
+# RUN: %python %S/Inputs/run-answer.py tms34020 llvm-mc %t.obj
+
+# COFF: magic=0090 {{.*}} flags=0120
+# COFF-NEXT: .text {{.*}} bits=560 raw=

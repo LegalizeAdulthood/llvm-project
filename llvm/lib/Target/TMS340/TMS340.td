@@ -213,6 +213,14 @@ def : Pat<(add i32:$src, AddKImm:$imm), (ADDK $src, (i32 imm:$imm))>;
 def SUBK : CompactArithInst<0b000101, "SUBK">;
 def : Pat<(sub i32:$src, AddKImm:$imm), (SUBK $src, (i32 imm:$imm))>;
 
+// SelectionDAG canonicalizes subtraction of a constant into addition.
+def NegateKImm : SDNodeXForm<imm, [{
+  return CurDAG->getTargetConstant(-N->getAPIntValue(), SDLoc(N), MVT::i32);
+}]>;
+def NegativeKImm : ImmLeaf<i32, [{ return Imm >= -32 && Imm <= -1; }]>;
+def : Pat<(add i32:$src, NegativeKImm:$imm),
+          (SUBK $src, (NegateKImm imm:$imm))>;
+
 def ComplementedBitIndex : Operand<i32> {
   let EncoderMethod = "encodeComplementedImmediate";
   let DecoderMethod = "decodeComplementedBitIndex";

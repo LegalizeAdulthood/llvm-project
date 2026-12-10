@@ -80,6 +80,41 @@ ThinLTO and fat LTO are unsupported. The application supplies any hosted
 library services it uses. Source-level debugging of optimized LTO output
 is unverified.
 
+## Measuring generated code
+
+The rotate-and-subtract benchmark performs 47 rounds from a volatile
+seed. Its computed word must be `0x663c26dd` for the linked image to
+return 42. Both TMS340 CPUs use `SUBK` for subtraction by 1 through 32
+when SelectionDAG represents it as addition of a negative constant.
+
+| Measurement | Before | After |
+| --- | ---: | ---: |
+| Benchmark TI COFF `.text` bytes, both CPUs | 78 | 70 |
+| TMS34010 instructions from START to DONE | 354 | 260 |
+| TMS34010 GSPSIM clock cycles from START to DONE | 731 | 534 |
+
+Run these commands from the source root with the built tools on PATH.
+Set `TMS340_TI_TOOLS`, `TMS340_DOSBOX`, and `TMS340_GSPSIM` for the
+TMS34010 run. The COFF dump reports `.text` in bits. Use the first
+instruction count at which the image reaches `DONE` to exclude the
+terminal loop from the timing.
+
+```sh
+clang --target=tms340-unknown-none -mcpu=tms34010 -ffreestanding \
+  -O2 -fno-unroll-loops -c \
+  clang/test/CodeGen/TMS340/Inputs/subtract-benchmark.c -o subtract.obj
+python llvm/test/MC/TMS340/Inputs/print-ti-coff.py subtract.obj
+python clang/test/CodeGen/TMS340/Inputs/run-answer.py \
+  tms34010 llvm-mc subtract.obj --steps 260 --report-cycles
+```
+
+Build the baseline compiler at commit `de9c92aac39d` and compile this
+fixture with it. Use `--steps 354` for the before measurement.
+For TMS34020, set `TMS340_MAME`, substitute `tms34020` in the commands,
+and omit `--steps` and `--report-cycles`. See the SMS command on page
+11-111 of the 1987 [TI assembly tools guide][ti-guides] for the saved
+clock field.
+
 ## Experimental ELF load image
 
 With `-mattr=-ti-coff`, `llvm-mc` emits little-endian ELF32 relocatable
@@ -104,3 +139,4 @@ The Intel HEX data record contains bytes `b3 18` at byte address `0x200`.
 [builtins]: ../../../../compiler-rt/lib/builtins/tms340/README.md
 [coff]: ISA.md#ti-coff-object-files
 [elf-machines]: https://gabi.xinuos.com/elf/a-emachine.html
+[ti-guides]: https://bitsavers.org/components/ti/TMS340xx/
