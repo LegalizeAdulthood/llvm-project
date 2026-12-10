@@ -43,6 +43,7 @@
 #include "clang/Basic/AddressSpaces.h"
 #include "clang/Basic/BuiltinTraits.h"
 #include "clang/Basic/Diagnostic.h"
+#include "clang/Basic/DiagnosticFrontend.h"
 #include "clang/Basic/DiagnosticSema.h"
 #include "clang/Basic/IdentifierTable.h"
 #include "clang/Basic/LLVM.h"
@@ -2543,6 +2544,10 @@ bool Sema::CheckTSBuiltinFunctionCall(const TargetInfo &TI, unsigned BuiltinID,
       return SPIRV().CheckSPIRVBuiltinFunctionCall(TI, BuiltinID, TheCall);
     return false;
   case llvm::Triple::tms340:
+    if (BuiltinID == TMS340::BI__builtin_tms340_rmo &&
+        !TI.hasFeature("tms34020"))
+      return Diag(TheCall->getBeginLoc(), diag::err_builtin_needs_feature)
+             << "__builtin_tms340_rmo" << "tms34020";
     return (BuiltinID == TMS340::BI__builtin_tms340_read_bits ||
             BuiltinID == TMS340::BI__builtin_tms340_write_bits) &&
            BuiltinConstantArgRange(TheCall, 1, 1, 32);

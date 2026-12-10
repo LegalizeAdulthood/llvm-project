@@ -1,0 +1,4 @@
+# REQUIRES: tms340-registered-target, tms340-mame
+
+# RUN: %clang --target=tms340-unknown-none -mcpu=tms34020 -ffreestanding -mllvm -verify-machineinstrs -O2 -c %S/bit-scan.c -o %t.obj
+# RUN: %python %S/Inputs/run-answer.py tms34020 llvm-mc %t.obj 42 --steps 10000

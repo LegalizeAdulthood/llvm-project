@@ -398,6 +398,25 @@ The [round-trip tests][bit-scan] cover the encodings and CPU selection.
 [Operand diagnostics][bit-scan-invalid] cover register files and
 malformed operands. [TI manuals][guides]
 
+Clang's `__builtin_tms340_rmo(unsigned)` requires `-mcpu=tms34020`
+and a nonzero input. For portable code, `__builtin_ctz(x)` has the same
+nonzero contract. It selects `RMO` on TMS34020. On TMS34010, it isolates
+the lowest set bit with `x & -x` and computes its index with
+`31 ^ LMO(x & -x)`. Use `x ? __builtin_ctz(x) : 32` for a result
+defined on zero.
+
+For an out-of-line `return __builtin_ctz(x)` at `-O2` with
+`x = 0x80000000`, all versions returned 31. Size is the TI COFF
+`.text` size, and cycles are MAME 0.289 TMS34020 debugger
+`totalcycles` from function entry to the caller's return address.
+The fallback ran on the same model for this comparison.
+
+| Code path | Bytes | Emulated cycles |
+| --- | ---: | ---: |
+| Previous generic expansion | 92 | 86 |
+| TMS34010-compatible sequence | 32 | 34 |
+| TMS34020 `RMO` | 18 | 24 |
+
 [bit-scan]: ../../../test/MC/TMS340/bit-scan.s
 [bit-scan-invalid]: ../../../test/MC/TMS340/bit-scan-invalid.s
 

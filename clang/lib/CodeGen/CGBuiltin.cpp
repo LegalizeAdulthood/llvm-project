@@ -147,6 +147,12 @@ static Value *EmitTargetArchBuiltinExpr(CodeGenFunction *CGF,
   case llvm::Triple::spirv:
     return CGF->EmitSPIRVBuiltinExpr(BuiltinID, E);
   case llvm::Triple::tms340:
+    if (BuiltinID == TMS340::BI__builtin_tms340_rmo) {
+      Value *Word = CGF->EmitScalarExpr(E->getArg(0));
+      // As with __builtin_ctz, the operand must be nonzero.
+      return CGF->Builder.CreateIntrinsic(Intrinsic::cttz, {Word->getType()},
+                                          {Word, CGF->Builder.getTrue()});
+    }
     return emitTMS340BitAccess(*CGF, BuiltinID, E);
   case llvm::Triple::avr:
     return CGF->EmitAVRBuiltinExpr(BuiltinID, E);

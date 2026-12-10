@@ -21,12 +21,13 @@ def FeatureTICOFF
 def FeatureTMS34020
     : SubtargetFeature<"tms34020", "HasTMS34020", "true",
                        "Enable TMS34020 instructions">;
-def HasTMS34020 : Predicate<"Subtarget->hasTMS34020()">,
-                  AssemblerPredicate<(all_of FeatureTMS34020), "TMS34020">;
+def HasTMS34020
+    : Predicate<"MF->getSubtarget().hasFeature(TMS340::FeatureTMS34020)">,
+      AssemblerPredicate<(all_of FeatureTMS34020), "TMS34020">;
 
-def NoTMS34020 : Predicate<"!Subtarget->hasTMS34020()">,
-                 AssemblerPredicate<(all_of (not FeatureTMS34020)),
-                                    "TMS34010">;
+def NoTMS34020
+    : Predicate<"!MF->getSubtarget().hasFeature(TMS340::FeatureTMS34020)">,
+      AssemblerPredicate<(all_of (not FeatureTMS34020)), "TMS34010">;
 
 def : Processor<"tms34010", NoItineraries, [FeatureTICOFF]>;
 def : Processor<"tms34020", NoItineraries, [FeatureTMS34020, FeatureTICOFF]>;
@@ -282,6 +283,7 @@ class UnaryArith<bits<11> Opcode, string Mnemonic> : Instruction {
 
 def ABS : UnaryArith<0x01c, "ABS">;
 def NEG : UnaryArith<0x01d, "NEG">;
+def : Pat<(sub 0, GR32:$src), (NEG $src)>;
 def NEGB : UnaryArith<0x01e, "NEGB">;
 def NOT : UnaryArith<0x01f, "NOT">;
 
@@ -382,7 +384,9 @@ def : Pat<(srl GR32:$src, GR32:$count), (SRLrr $src, (NEG $count))>;
 
 def RLrr : ArithRR<0b0110100, "RL">;
 
-def LMOrr : SameFileRR<0b0110101, "LMO", (outs GR32:$dst), (ins GR32:$src)>;
+def LMOrr : SameFileRR<0b0110101, "LMO", (outs GR32:$dst), (ins GR32:$src)> {
+  let hasSideEffects = 0; // The Z flag update is modeled by Defs = [ST].
+}
 
 def MODSrr : ArithRR<0b0110110, "MODS">;
 def MODUrr : ArithRR<0b0110111, "MODU">;
@@ -420,7 +424,11 @@ def CVSXYLrr : ArithRR<0b1110101, "CVSXYL"> {
 
 def RMOrr : SameFileRR<0b0111101, "RMO", (outs GR32:$dst), (ins GR32:$src)> {
   let Predicates = [HasTMS34020];
+  let hasSideEffects = 0; // The Z flag update is modeled by Defs = [ST].
 }
+
+let Predicates = [HasTMS34020] in
+def : Pat<(cttz_zero_poison GR32:$src), (RMOrr $src)>;
 
 def JUMP : Instruction {
   bits<16> Inst;

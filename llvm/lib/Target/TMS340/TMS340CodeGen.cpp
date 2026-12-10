@@ -581,6 +581,8 @@ TMS340TargetLowering::TMS340TargetLowering(const TargetMachine &TM,
                       ISD::CTPOP, ISD::FSHL, ISD::FSHR},
                      MVT::i32, Expand);
   setOperationAction(ISD::CTLZ_ZERO_POISON, MVT::i32, Legal);
+  setOperationAction(ISD::CTTZ_ZERO_POISON, MVT::i32,
+                     STI.hasFeature(TMS340::FeatureTMS34020) ? Legal : Custom);
   setOperationAction(ISD::SELECT_CC, MVT::i32, Custom);
   setOperationAction(ISD::SETCC, MVT::i32, Custom);
   for (MVT Width : {MVT::i8, MVT::i16}) {
@@ -694,6 +696,15 @@ static SDValue rotatePointer(SelectionDAG &DAG, const SDLoc &DL, SDValue Value,
 SDValue TMS340TargetLowering::LowerOperation(SDValue Op,
                                              SelectionDAG &DAG) const {
   SDLoc DL(Op);
+  if (Op.getOpcode() == ISD::CTTZ_ZERO_POISON) {
+    // Isolate the low bit and turn the leading-zero count into its index.
+    SDValue X = Op.getOperand(0);
+    SDValue LowBit = DAG.getNode(ISD::AND, DL, MVT::i32, X,
+                                 DAG.getNegative(X, DL, MVT::i32));
+    SDValue Leading = DAG.getNode(ISD::CTLZ_ZERO_POISON, DL, MVT::i32, LowBit);
+    return DAG.getNode(ISD::XOR, DL, MVT::i32, Leading,
+                       DAG.getConstant(31, DL, MVT::i32));
+  }
   if (Op.getOpcode() == ISD::VASTART) {
     const auto &MF = DAG.getMachineFunction();
     int FI = MF.getInfo<TMS340MachineFunctionInfo>()->VarArgsFrameIndex;
