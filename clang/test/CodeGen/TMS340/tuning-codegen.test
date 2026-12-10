@@ -9,3 +9,11 @@
 # CHECK-LABEL: _read_far:
 # CHECK: MOVI 4096, {{A[0-9]+}}, W
 # CHECK: MOVE *{{A[0-9]+}}, {{A[0-9]+}}, 1
+
+# CHECK-LABEL: _write_field:
+# CHECK: MOVE {{A[0-9]+}}, *{{A[0-9]+}}(32), 1
+# CHECK-LABEL: _write_previous:
+# CHECK: MOVE {{A[0-9]+}}, *{{A[0-9]+}}(-32), 1
+# CHECK-LABEL: _write_far:
+# CHECK: MOVI 4096, {{A[0-9]+}}, W
+# CHECK: MOVE {{A[0-9]+}}, *{{A[0-9]+}}, 1

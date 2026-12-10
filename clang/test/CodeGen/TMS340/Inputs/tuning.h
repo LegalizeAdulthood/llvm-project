@@ -7,3 +7,6 @@ struct Row {
 unsigned read_field(const struct Row *row);
 unsigned read_previous(const unsigned *p);
 unsigned read_far(const unsigned *p);
+void write_field(struct Row *row, unsigned value);
+void write_previous(unsigned *p, unsigned value);
+void write_far(unsigned *p, unsigned value);

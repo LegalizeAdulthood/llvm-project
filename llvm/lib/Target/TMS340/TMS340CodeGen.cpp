@@ -1263,19 +1263,33 @@ void TMS340ISel::Select(SDNode *Node) {
   }
   SDLoc DL(Node);
   switch (Node->getOpcode()) {
-  case ISD::LOAD: {
-    auto *Load = cast<LoadSDNode>(Node);
-    if (Load->getAddressSpace() || Load->getMemoryVT() != MVT::i32 ||
-        Load->getAddressingMode() != ISD::UNINDEXED)
+  case ISD::LOAD:
+  case ISD::STORE: {
+    auto *Mem = cast<LSBaseSDNode>(Node);
+    if (Mem->getAddressSpace() || Mem->getMemoryVT() != MVT::i32)
+      break;
+    if (Mem->getAddressingMode() != ISD::UNINDEXED)
       break;
     SDValue Base, Offset;
-    if (!selectNativeOffset(Load->getBasePtr(), Base, Offset))
+    if (!selectNativeOffset(Mem->getBasePtr(), Base, Offset))
       break;
-    MachineMemOperand *MMO = Load->getMemOperand();
-    SDNode *Selected = CurDAG->SelectNodeTo(
-        Node, TMS340::MOVEmor, MVT::i32, MVT::Other,
-        {Base, Offset, CurDAG->getTargetConstant(1, DL, MVT::i32),
-         Load->getChain()});
+    MachineMemOperand *MMO = Mem->getMemOperand();
+    SmallVector<SDValue, 5> Ops{Base};
+    const bool IsStore = isa<StoreSDNode>(Node);
+    if (IsStore)
+      Ops.push_back(cast<StoreSDNode>(Node)->getValue());
+    if (Offset)
+      Ops.push_back(Offset);
+    Ops.push_back(CurDAG->getTargetConstant(1, DL, MVT::i32));
+    Ops.push_back(Mem->getChain());
+    SDNode *Selected;
+    if (IsStore)
+      Selected = CurDAG->SelectNodeTo(
+          Node, Offset ? TMS340::MOVErmo : TMS340::MOVErm, MVT::Other, Ops);
+    else
+      Selected =
+          CurDAG->SelectNodeTo(Node, Offset ? TMS340::MOVEmor : TMS340::MOVEmr,
+                               MVT::i32, MVT::Other, Ops);
     CurDAG->setNodeMemRefs(cast<MachineSDNode>(Selected), {MMO});
     return;
   }

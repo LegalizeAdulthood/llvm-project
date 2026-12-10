@@ -17,11 +17,29 @@ static int loads(void) {
          read_far(far_words) == 11;
 }
 
+static int stores(void) {
+  for (unsigned i = 0; i != 64; ++i) {
+    records[i].before = 0x11223344;
+    records[i].value = 0;
+    records[i].after = 0x55667788;
+    write_field(&records[i], i + 1);
+  }
+  for (unsigned i = 0; i != 64; ++i)
+    if (records[i].before != 0x11223344 || records[i].value != i + 1 ||
+        records[i].after != 0x55667788)
+      return 0;
+  write_previous(words + 1, 9);
+  write_far(far_words, 11);
+  return words[0] == 9 && far_words[1024] == 11;
+}
+
 #ifndef BENCH
 #define BENCH 0
 #endif
 int answer(void) {
   if (BENCH == 28)
     return loads() ? 42 : 0;
-  return loads() ? 42 : 0;
+  if (BENCH == 29)
+    return stores() ? 42 : 0;
+  return loads() && stores() ? 42 : 0;
 }
