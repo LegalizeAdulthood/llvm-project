@@ -255,8 +255,11 @@ std::optional<DebugType> TMS340Debug::getType(const DIType *T) {
 }
 
 std::optional<DebugType> TMS340Debug::getRecordType(const DICompositeType &T) {
-  const bool IsUnion = T.getTag() == dwarf::DW_TAG_union_type;
-  if ((!IsUnion && T.getTag() != dwarf::DW_TAG_structure_type) ||
+  const auto TagKind = T.getTag();
+  const bool IsUnion = TagKind == dwarf::DW_TAG_union_type;
+  // TI COFF uses a structure tag for the instance layout of a C++ class.
+  if ((!IsUnion && TagKind != dwarf::DW_TAG_structure_type &&
+       TagKind != dwarf::DW_TAG_class_type) ||
       T.isForwardDecl() || !isUInt<16>(T.getSizeInBits()))
     return std::nullopt;
   if (auto It = Tags.find(&T); It != Tags.end())
@@ -274,7 +277,8 @@ std::optional<DebugType> TMS340Debug::getRecordType(const DICompositeType &T) {
   for (const DINode *Element : T.getElements()) {
     const auto *Member = dyn_cast<DIDerivedType>(Element);
     if (!Member || Member->getTag() != dwarf::DW_TAG_member ||
-        Member->getName().empty() || !isUInt<16>(Member->getSizeInBits()))
+        Member->isStaticMember() || Member->getName().empty() ||
+        !isUInt<16>(Member->getSizeInBits()))
       continue;
     auto Type = getType(Member->getBaseType());
     if (!Type)

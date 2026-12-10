@@ -460,6 +460,20 @@ without debug records.
 
 [mixed-debug]: ../../../../clang/test/CodeGen/TMS340/graphics-debug.test
 
+### C++ callers
+
+TI COFF represents ordinary C++ class instances with structure tags.
+The member records describe the offset and size of each supported
+instance field in bits. Static members have separate storage. The
+implicit `this` argument uses a pointer to the same tag as the object.
+
+The [C++ graphics test][cxx-debug] calls `fill.s` through an `extern "C"`
+declaration. It checks the linked method and assembly frames, the
+class layout, and the framebuffer on both processors. The class
+records cover instance layout for non-polymorphic classes.
+
+[cxx-debug]: ../../../../clang/test/CodeGen/TMS340/cxx-graphics-debug.test
+
 ## Reproducing the probes
 
 The [assembly fixture][asm] defines the caller and the callee in

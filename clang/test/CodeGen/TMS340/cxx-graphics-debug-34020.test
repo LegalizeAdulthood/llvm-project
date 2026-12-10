@@ -1,0 +1,13 @@
+# REQUIRES: tms340-registered-target, tms340-mame
+# DEFINE: %{cxx} = %clang --target=tms340-unknown-none -mcpu=tms34020 -std=c++17 -ffreestanding -fno-exceptions -fno-rtti -O0 -g -mllvm -verify-machineinstrs %S/Inputs/canvas.cpp
+# DEFINE: %{run} = %python %S/Inputs/run-answer.py tms34020 llvm-mc
+# DEFINE: %{coff} = %python %S/../../../../llvm/test/MC/TMS340/Inputs/print-ti-coff.py
+
+# RUN: llvm-mc -triple=tms340 -mcpu=tms34020 -filetype=obj --defsym=DEBUG=1 %S/Inputs/fill.s -o %t.fill.obj
+# RUN: %{cxx} -c -o %t.canvas.obj
+# RUN: %{run} %t.canvas.obj --probe %t.fill.obj --image-output %t.direct.out
+# RUN: %{coff} %t.direct.out | FileCheck %S/cxx-graphics-debug.test
+
+# RUN: %{cxx} -S -o %t.canvas.s
+# RUN: %{run} %t.canvas.s --probe %t.fill.obj --image-output %t.assembled.out
+# RUN: %{coff} %t.assembled.out | FileCheck %S/cxx-graphics-debug.test

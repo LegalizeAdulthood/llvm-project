@@ -1,0 +1,60 @@
+# REQUIRES: tms340-registered-target, tms340-gspsim
+# DEFINE: %{cxx} = %clang --target=tms340-unknown-none -mcpu=tms34010 -std=c++17 -ffreestanding -fno-exceptions -fno-rtti -O0 -g -mllvm -verify-machineinstrs %S/Inputs/canvas.cpp
+# DEFINE: %{run} = %python %S/Inputs/run-answer.py tms34010 llvm-mc
+# DEFINE: %{coff} = %python %S/../../../../llvm/test/MC/TMS340/Inputs/print-ti-coff.py
+
+# RUN: llvm-mc -triple=tms340 -mcpu=tms34010 -filetype=obj --defsym=DEBUG=1 %S/Inputs/fill.s -o %t.fill.obj
+# RUN: %{cxx} -c -o %t.canvas.obj
+# RUN: %{run} %t.canvas.obj --probe %t.fill.obj --image-output %t.direct.out
+# RUN: %{coff} %t.direct.out | FileCheck %s
+
+# RUN: %{cxx} -S -o %t.canvas.s
+# RUN: %{run} %t.canvas.s --probe %t.fill.obj --image-output %t.assembled.out
+# RUN: %{coff} %t.assembled.out | FileCheck %s
+
+# The line table associates both source files with their linked functions.
+# CHECK:      line function=[[#DRAW:]]
+# CHECK-NEXT: line 2 address=4528
+# CHECK-NEXT: line 3 address=4800
+# CHECK-NEXT: line function=[[#ANSWER:]]
+# CHECK:      line function=[[#FILL:]]
+# CHECK-NEXT: line 20 address=[[#PIXEL:]]
+# CHECK-NEXT: line 27 address=[[#PIXEL+64]]
+
+# CHECK:      .file value=[[#ASMFILE:]] section=-2 type=0 storage=103 aux=1
+# CHECK-NEXT:   aux 63616e7661732e6370700000000000000000
+# CHECK-NEXT: symbol [[#TAG:]] _Canvas value=0 section=-2 type=8 storage=10 aux=1
+# CHECK-NEXT:   aux 0000000068000000
+# CHECK-NEXT: _before value=0 section=-1 type=14 storage=8 aux=1
+# CHECK-NEXT:   aux 0000000020000000
+# CHECK-NEXT: _pixels value=32 section=-1 type=14 storage=8 aux=1
+# CHECK-NEXT:   aux 0000000020000000
+# CHECK-NEXT: _after value=64 section=-1 type=14 storage=8 aux=1
+# CHECK-NEXT:   aux 0000000020000000
+# CHECK-NEXT: _ink value=96 section=-1 type=12 storage=8 aux=1
+# CHECK-NEXT:   aux 0000000008000000
+# The class has four instance fields and a separate static declaration.
+# CHECK-NEXT: .eos value=0 section=-2 type=8 storage=102 aux=1
+# CHECK-NEXT:   aux [[#%.2x,TAG]]00000068000000
+
+# CHECK-NEXT: symbol [[#DRAW]] __ZN6Canvas4drawEv value=4320 section=1 type=46 storage=2 aux=1
+# CHECK-NEXT:   aux 0000000060020000
+# CHECK-NEXT: .bf value=4320 section=1 type=0 storage=101 aux=1
+# CHECK-NEXT:   aux 036000001600020040000000
+# CHECK-NEXT: _this value=0 section=-1 type=24 storage=9 aux=1
+# CHECK-NEXT:   aux [[#%.2x,TAG]]00000020000000
+# CHECK-NEXT: _drawn value=32 section=-1 type=14 storage=1 aux=1
+# CHECK:      .ef value=4928 section=1 type=0 storage=101 aux=1
+# CHECK-NEXT:   aux 0000000018000000
+# CHECK-NEXT: symbol [[#ANSWER]] _answer value=4928 section=1 type=36 storage=2 aux=1
+# CHECK:      _canvas value=0 section=-1 type=8 storage=1 aux=1
+# CHECK-NEXT:   aux [[#%.2x,TAG]]00000068000000
+
+# CHECK:      symbol [[#ASMFILE]] .file value={{[0-9]+}} section=-2 type=0 storage=103 aux=1
+# CHECK-NEXT:   aux 66696c6c2e73000000000000000000000000
+# CHECK-NEXT: symbol [[#FILL]] _fill value=[[#PIXEL-192]] section=1 type=46 storage=2 aux=1
+# CHECK:      .bf value=[[#PIXEL-192]] section=1 type=0 storage=101 aux=1
+# CHECK-NEXT:   aux 036000000b00020000000000
+# CHECK:      cursor value=0 section=-1 type=30 storage=4 aux=1
+# CHECK:      .ef value=[[#PIXEL+144]] section=1 type=0 storage=101 aux=1
+# CHECK:      loop value=[[#PIXEL]] section=1 type=0 storage=3 aux=0
