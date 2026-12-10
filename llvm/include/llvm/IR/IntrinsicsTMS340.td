@@ -1,0 +1,14 @@
+//===- IntrinsicsTMS340.td - TMS340 intrinsics --------------*- tablegen -*-===//
+//
+// Part of the LLVM Project, under the Apache License v2.0 with LLVM Exceptions.
+// See https://llvm.org/LICENSE.txt for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+//
+//===----------------------------------------------------------------------===//
+
+let TargetPrefix = "tms340" in {
+// The first argument is a native bit address. The configured pixel operation
+// can read and write memory, including device memory.
+def int_tms340_pixel_store : ClangBuiltin<"__builtin_tms340_put_pixel">,
+    Intrinsic<[], [llvm_i32_ty, llvm_i32_ty], [IntrHasSideEffects]>;
+}

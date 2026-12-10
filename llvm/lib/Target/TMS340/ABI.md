@@ -165,6 +165,30 @@ overlapping ordinary memory. Code generation emits a field-0 SETF
 and a single MOVE together, preserving field 1. Use only widths and
 addresses supported by the addressed device.
 
+## Linear pixel stores
+
+Include `<tms340_graphics.h>` and call
+`tms340_put_pixel(bit_address, color)` on either CPU. The first
+argument is a native unsigned 32-bit bit address. Cast a framebuffer
+pointer to `uintptr_t` before adding a bit offset. Supply an address
+aligned to the current PSIZE in bits. The pixel comes from the low
+PSIZE bits of `color`.
+
+The compiler emits one `PIXT Rs, *Rd`. PSIZE selects the width, CONTROL
+selects raster processing and transparency, and PMASK selects the
+protected planes. Set up these registers before drawing. The operation
+can read and write the destination and is ordered with surrounding
+memory accesses. It uses two A-file operands in C and preserves the
+B register bank and both field settings. See SPVU001A section 7.3 and
+SPVU019 page 13-207 for the linear PIXT form.
+
+Ordinary interrupts are serviced at the PIXT instruction boundary.
+The interrupt entry ABI preserves the live operands and both register
+banks. A handler that changes the graphics I/O registers must restore
+the settings needed by the interrupted drawing code. The linked tests
+exercise an interrupt between pixel stores as well as a pixel store
+in the handler.
+
 ## Byte-layout records
 
 Ordinary members are contiguous, including nested records and arrays.

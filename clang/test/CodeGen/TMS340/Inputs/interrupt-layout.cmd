@@ -1,7 +1,7 @@
 MEMORY
 {
-    CODE : origin = 01000h, length = 01800h
-    DATA : origin = 02800h, length = 00800h
+    CODE : origin = 01000h, length = 02000h
+    DATA : origin = 03000h, length = 00600h
     VEC1 : origin = 0FFFFFFC0h, length = 020h
 }
 

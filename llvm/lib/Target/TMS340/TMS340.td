@@ -1180,6 +1180,8 @@ def PIXTrm : SameFileRR<0b1111100, "PIXT", (outs), (ins GR32:$dst, GR32:$src)> {
   let AsmString = "PIXT\t$src, *$dst";
   let mayLoad = 1; // Pixel processing may read the old destination pixel.
   let mayStore = 1;
+  let Defs = [];
+  let Pattern = [(int_tms340_pixel_store GR32:$dst, GR32:$src)];
 }
 
 def PIXTmr : SameFileRR<0b1111101, "PIXT", (outs GR32:$dst), (ins GR32:$src)> {
