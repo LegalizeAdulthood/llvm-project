@@ -1,7 +1,18 @@
 // REQUIRES: tms340-registered-target
 // RUN: %clang --target=tms340-unknown-none -ffreestanding -S -emit-llvm %s -o - | FileCheck %s
 // RUN: %clang --target=tms340-unknown-none -ffreestanding -O2 -mllvm -verify-machineinstrs -S %s -o %t.s
-// RUN: llvm-mc -triple=tms340 -filetype=obj %t.s -o %t.obj
+// RUN: llvm-mc -triple=tms340 -filetype=obj %t.s -o %t.asm.obj
+// RUN: %clang --target=tms340-unknown-none -ffreestanding -O2 -mllvm -verify-machineinstrs -c %s -o %t.obj
+// RUN: %python %S/../../../../llvm/test/MC/TMS340/Inputs/print-ti-coff.py %t.asm.obj | FileCheck %s --check-prefix=COFF
+// RUN: %python %S/../../../../llvm/test/MC/TMS340/Inputs/print-ti-coff.py %t.obj | FileCheck %s --check-prefix=COFF
+
+// COFF: .bss paddr=0 vaddr=0 bits=352 raw=0 reloc=0/0 line=0/0 flags=0580
+// COFF: .cinit paddr=0 vaddr=0 bits=672 {{.*}}/10 line=0/0 flags=0040
+// COFF-NEXT: data 0300000000000305070b0d0008004000000013000000170000001d0000001f0000000200c0000000010000000200e0000000200000000200000100000b000000020020010000080000000200400100000d0000f0
+// COFF: reloc address=400 symbol=[[BYTES:[0-9]+]] reserved=0 type=0011
+// COFF: reloc address=480 symbol=[[BYTES]] reserved=0 type=0011
+// COFF: reloc address=560 symbol=[[BYTES]] reserved=0 type=0011
+// COFF: symbol [[BYTES]] _bytes value=0 section=2 type=0 storage=2 aux=0
 
 typedef __PTRDIFF_TYPE__ ptrdiff_t;
 typedef __UINTPTR_TYPE__ uintptr_t;

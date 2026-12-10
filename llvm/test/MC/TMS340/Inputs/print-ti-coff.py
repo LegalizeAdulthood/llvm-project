@@ -5,15 +5,23 @@ from pathlib import Path
 
 parser = argparse.ArgumentParser()
 parser.add_argument("file", type=Path)
-parser.add_argument("--section-hex", metavar="SECTION")
+mode = parser.add_mutually_exclusive_group()
+mode.add_argument("--section-hex", metavar="SECTION")
+mode.add_argument("--load-image", action="store_true",
+                  help="print linked section contents and load addresses")
 args = parser.parse_args()
 data = args.file.read_bytes()
 file_header = struct.Struct("<HHIIIHH")
 section_header = struct.Struct("<8sIIIIIIHHHBB")
 magic, count, stamp, symbols, nsyms, opt_size, flags = file_header.unpack_from(data)
 if not args.section_hex:
-    print(f"magic={magic:04x} sections={count} timestamp={stamp} symbols={symbols} "
-          f"count={nsyms} optional={opt_size} flags={flags:04x}")
+    if args.load_image:
+        if magic != 0x90 or opt_size != 28 or not flags & 0x0002:
+            parser.error("expected a linked TI COFF image")
+        print(f"magic={magic:04x} sections={count} flags={flags:04x}")
+    else:
+        print(f"magic={magic:04x} sections={count} timestamp={stamp} symbols={symbols} "
+              f"count={nsyms} optional={opt_size} flags={flags:04x}")
     if opt_size == 28 and flags & 0x0002:
         _, version, text, init, bss, entry, code, data_start = struct.unpack_from(
             "<HHIIIIII", data, file_header.size
@@ -48,6 +56,9 @@ for i in range(count):
             print(f"  line function={value}")
 if args.section_hex:
     parser.error(f"section has no payload: {args.section_hex}")
+
+if args.load_image:
+    raise SystemExit(0)
 
 if nsyms:
     symbol_entry = struct.Struct("<8sIhHBB")

@@ -7,3 +7,5 @@
 # RUN: %python %S/Inputs/run-answer.py tms34010 llvm-mc %t.zero0.s 1
 # RUN: %clang --target=tms340-unknown-none -mcpu=tms34010 -ffreestanding -O2 -DZERO_INITIALIZED -S %S/global.c -o %t.zero2.s
 # RUN: %python %S/Inputs/run-answer.py tms34010 llvm-mc %t.zero2.s 1
+# RUN: %clang --target=tms340-unknown-none -mcpu=tms34010 -ffreestanding -mllvm -verify-machineinstrs -O2 -DZERO_INITIALIZED -c %S/global.c -o %t.zero2.obj
+# RUN: %python %S/Inputs/run-answer.py tms34010 llvm-mc %t.zero2.obj 1

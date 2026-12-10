@@ -7,6 +7,8 @@
 
 # RUN: %clang --target=tms340-unknown-none -mcpu=tms34010 -ffreestanding -mllvm -verify-machineinstrs -O2 -S %S/copies.c -o %t.s
 # RUN: %python %S/Inputs/run-answer.py tms34010 llvm-mc %t.s 42 --probe %S/Inputs/copies-probe.s --layout-file %S/Inputs/floating-layout.cmd --library %t.sysroot/lib/builtins.lib --steps 50000
+# RUN: %clang --target=tms340-unknown-none -mcpu=tms34010 -ffreestanding -mllvm -verify-machineinstrs -O2 -c %S/copies.c -o %t.obj
+# RUN: %python %S/Inputs/run-answer.py tms34010 llvm-mc %t.obj 42 --probe %S/Inputs/copies-probe.s --layout-file %S/Inputs/floating-layout.cmd --library %t.sysroot/lib/builtins.lib --steps 50000
 
 # RUN: %clang --target=tms340-unknown-none -mcpu=tms34010 -ffreestanding -mllvm -verify-machineinstrs -Oz -S %S/copies.c -o %t.s
 # RUN: %python %S/Inputs/run-answer.py tms34010 llvm-mc %t.s 42 --probe %S/Inputs/copies-probe.s --layout-file %S/Inputs/floating-layout.cmd --library %t.sysroot/lib/builtins.lib --steps 50000

@@ -8,3 +8,8 @@
 # RUN: %python %S/Inputs/run-answer.py tms34010 llvm-mc %t.native-bits.O0.s 42
 # RUN: %clang --target=tms340-unknown-none -mcpu=tms34010 -ffreestanding -mllvm -verify-machineinstrs -O2 -S %S/native-bits.c -o %t.native-bits.O2.s
 # RUN: %python %S/Inputs/run-answer.py tms34010 llvm-mc %t.native-bits.O2.s 42
+
+# RUN: %clang --target=tms340-unknown-none -mcpu=tms34010 -ffreestanding -mllvm -verify-machineinstrs -O2 -c %S/mmio.c -o %t.mmio.obj
+# RUN: %python %S/Inputs/run-answer.py tms34010 llvm-mc %t.mmio.obj 42 --probe %S/Inputs/mmio-probe.s
+# RUN: %clang --target=tms340-unknown-none -mcpu=tms34010 -ffreestanding -mllvm -verify-machineinstrs -O2 -c %S/native-bits.c -o %t.native-bits.obj
+# RUN: %python %S/Inputs/run-answer.py tms34010 llvm-mc %t.native-bits.obj 42

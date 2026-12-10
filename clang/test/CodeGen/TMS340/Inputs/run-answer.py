@@ -58,7 +58,8 @@ def read_gspsim_state(dosbox, work, simulator, image, registers, addresses, step
 
 
 def main(cpu, mc, answer, global_result=None, callee=None, narrow=False,
-         probe=None, layout_file=None, library=None, steps=2048):
+         probe=None, layout_file=None, library=None, steps=2048,
+         image_output=None):
     inputs = Path(__file__).resolve().parent
     tools = Path(os.environ["TMS340_TI_TOOLS"]).resolve()
     dosbox = Path(os.environ["TMS340_DOSBOX"]).resolve()
@@ -146,6 +147,8 @@ def main(cpu, mc, answer, global_result=None, callee=None, narrow=False,
         expected += memory
         if state != expected:
             raise RuntimeError(f"Unexpected {cpu} answer state: {state} != {expected}")
+        if image_output is not None:
+            shutil.copyfile(image, image_output)
 
 
 if __name__ == "__main__":
@@ -160,4 +163,5 @@ if __name__ == "__main__":
     parser.add_argument("--layout-file", type=lambda name: Path(name).resolve())
     parser.add_argument("--library", type=lambda name: Path(name).resolve())
     parser.add_argument("--steps", type=int, default=2048)
+    parser.add_argument("--image-output", type=lambda name: Path(name).resolve())
     main(**vars(parser.parse_args()))

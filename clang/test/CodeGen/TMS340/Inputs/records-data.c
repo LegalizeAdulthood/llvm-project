@@ -11,6 +11,9 @@ struct Board board = {
     0,
 };
 
+int (*volatile updater)(int *, struct Item *) = update;
+volatile unsigned char *volatile highptr = (volatile unsigned char *)0xf0000005u;
+
 int update(int *address, struct Item *item) {
   int before = item->value;
   *address += 3;

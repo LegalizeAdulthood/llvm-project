@@ -20,6 +20,8 @@ extern struct Board board;
 extern volatile unsigned char payload[7];
 extern volatile int counter;
 int update(int *address, struct Item *item);
+extern int (*volatile updater)(int *, struct Item *);
+extern volatile unsigned char *volatile highptr;
 int probe_record(void);
 
 #endif

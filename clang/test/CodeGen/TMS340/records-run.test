@@ -5,8 +5,16 @@
 # RUN: %python %S/Inputs/run-answer.py tms34010 llvm-mc %t.use.s 42 --callee %t.def.s --probe %S/Inputs/records-probe.s
 
 # Serialize each optimized translation unit before lowering and linking.
+# DEFINE: %{load} = %python %S/../../../../llvm/test/MC/TMS340/Inputs/print-ti-coff.py --load-image
 # RUN: %clang --target=tms340-unknown-none -mcpu=tms34010 -ffreestanding -O2 -c -emit-llvm %S/records.c -o %t.use.bc
 # RUN: %clang --target=tms340-unknown-none -mcpu=tms34010 -ffreestanding -O2 -c -emit-llvm %S/Inputs/records-data.c -o %t.def.bc
 # RUN: llc -mcpu=tms34010 -verify-machineinstrs %t.use.bc -o %t.use.s
 # RUN: llc -mcpu=tms34010 -verify-machineinstrs %t.def.bc -o %t.def.s
-# RUN: %python %S/Inputs/run-answer.py tms34010 llvm-mc %t.use.s 42 --callee %t.def.s --probe %S/Inputs/records-probe.s
+# RUN: %python %S/Inputs/run-answer.py tms34010 llvm-mc %t.use.s 42 --callee %t.def.s --probe %S/Inputs/records-probe.s --image-output %t.assembly.out
+
+# RUN: %clang --target=tms340-unknown-none -mcpu=tms34010 -ffreestanding -mllvm -verify-machineinstrs -O2 -c %S/records.c -o %t.use.obj
+# RUN: %clang --target=tms340-unknown-none -mcpu=tms34010 -ffreestanding -mllvm -verify-machineinstrs -O2 -c %S/Inputs/records-data.c -o %t.def.obj
+# RUN: %python %S/Inputs/run-answer.py tms34010 llvm-mc %t.use.obj 42 --callee %t.def.obj --probe %S/Inputs/records-probe.s --image-output %t.integrated.out
+# RUN: %{load} %t.assembly.out > %t.assembly.image
+# RUN: %{load} %t.integrated.out > %t.integrated.image
+# RUN: diff %t.assembly.image %t.integrated.image
