@@ -33,7 +33,7 @@ def build(clang, mc, tools, dosbox, sysroot):
         "floatdisf", "floatdidf", "floatundisf", "floatundidf",
     )
     sources = [source.parent / f"{name}.c" for name in builtins]
-    sources.append(source / "memory.c")
+    sources.extend((source / "memory.c", source / "cxx.c"))
     sysroot.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="tms340-builtins-", dir=sysroot) as tmp:
         work = Path(tmp)
@@ -57,6 +57,14 @@ def build(clang, mc, tools, dosbox, sysroot):
             check=True,
         )
         objects.append(obj)
+
+        for name, flags in (("crtbegin.obj", ()),
+                            ("crtend.obj", ("--defsym=TMS340_CRT_END=1",))):
+            subprocess.run(
+                [mc, "-triple=tms340", "-mcpu=tms34010", "-filetype=obj",
+                 *flags, str(source / "cxx-crt.s"), "-o", str(work / name)],
+                check=True,
+            )
 
         shutil.copyfile(tools / "gspar.exe", work / "gspar.exe")
         commands = ["@echo off"]
@@ -93,7 +101,10 @@ def build(clang, mc, tools, dosbox, sysroot):
         lib.mkdir(exist_ok=True)
         headers.mkdir(parents=True, exist_ok=True)
         archive.replace(lib / "builtins.lib")
-        shutil.copyfile(source / "builtins.h", headers / "builtins.h")
+        for name in ("builtins.h", "cxx.h"):
+            shutil.copyfile(source / name, headers / name)
+        for name in ("crtbegin.obj", "crtend.obj"):
+            shutil.copyfile(work / name, lib / name)
 
 
 if __name__ == "__main__":

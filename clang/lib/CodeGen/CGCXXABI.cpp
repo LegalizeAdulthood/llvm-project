@@ -147,8 +147,12 @@ void CGCXXABI::buildThisParam(CodeGenFunction &CGF, FunctionArgList &params) {
 }
 
 llvm::Value *CGCXXABI::loadIncomingCXXThis(CodeGenFunction &CGF) {
-  return CGF.Builder.CreateLoad(CGF.GetAddrOfLocalVar(getThisDecl(CGF)),
-                                "this");
+  const VarDecl *This = getThisDecl(CGF);
+  Address Slot = CGF.GetAddrOfLocalVar(This);
+  if (CGF.getTarget().getTriple().getArch() == llvm::Triple::tms340)
+    return CGF.EmitLoadOfScalar(Slot, false, This->getType(),
+                                This->getLocation());
+  return CGF.Builder.CreateLoad(Slot, "this");
 }
 
 void CGCXXABI::setCXXABIThisValue(CodeGenFunction &CGF, llvm::Value *ThisPtr) {

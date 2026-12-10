@@ -1261,11 +1261,15 @@ void EmitAssemblyHelper::RunOptimizationPipeline(
 }
 
 static StringRef getUnsupportedTMS340IR(const llvm::Module &M) {
-  for (const GlobalVariable &GV : M.globals())
-    if (GV.isThreadLocal())
-      return "thread-local storage";
-
   for (const Function &F : M) {
+    if (F.hasPersonalityFn() ||
+        (!F.use_empty() &&
+         (F.getName() == "__cxa_throw" || F.getName() == "__cxa_rethrow")))
+      return "C++ exceptions";
+    if (!F.use_empty() && F.getName().starts_with("__cxa_guard_"))
+      return "thread-safe C++ static initialization; use "
+             "-fno-threadsafe-statics";
+
     // Clang can lower unaligned or wide atomics to runtime calls in IR.
     if (!F.use_empty() &&
         (F.getName().starts_with("__atomic_") ||
@@ -1282,6 +1286,12 @@ static StringRef getUnsupportedTMS340IR(const llvm::Module &M) {
           Alloc && !isa<ConstantInt>(Alloc->getArraySize()))
         return "dynamic stack allocation";
     }
+  }
+  for (const GlobalVariable &GV : M.globals()) {
+    if (GV.isThreadLocal())
+      return "thread-local storage";
+    if (GV.getName().starts_with("_ZTI") || GV.getName().starts_with("_ZTS"))
+      return "C++ RTTI";
   }
   return {};
 }

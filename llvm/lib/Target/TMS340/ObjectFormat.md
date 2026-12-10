@@ -42,6 +42,14 @@ thread-local storage, dynamic stack allocation, and PIC. Keep addresses
 within the static ABI and use fixed-size stack storage. The LLVM IR
 output mode remains available for atomic IR.
 
+## Freestanding C++
+
+Use the sysroot runtime and pass `crtbegin.obj` before the C++ objects
+and `crtend.obj` after them. Map `.pinit` to loadable memory along
+with the code and the TI `.cinit` data. The board startup calls the C++
+initialization and finalization hooks around the application.
+[Startup and linker instructions][builtins]
+
 ## Experimental ELF load image
 
 With `-mattr=-ti-coff`, `llvm-mc` emits little-endian ELF32 relocatable

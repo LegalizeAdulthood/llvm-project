@@ -393,6 +393,39 @@ object. A zero pointer requests only the quotient.
   helpers use their own stack protocol with comparisons returning in
   A8 and status, as described in SPVU005A sections 5.7.2-5.7.4.
 
+## Freestanding C++ ABI
+
+TI SPVU005A documents the data layout, call convention, and ROM-model
+initialization for C. TI describes its TMS340 compiler as ANSI C in
+SPVU021A section 5.2. Those sources leave C++ layout and mangling,
+constructor tables, and destruction hooks unspecified.
+
+Clang uses the [Itanium C++ ABI][itanium-cxx] for mangling and
+non-polymorphic class construction and destruction. The ordinary
+TMS340 C convention carries the implicit `this` pointer and explicit
+parameters. Packed records passed by value use the same bit addresses
+and argument slots as C. External `extern "C"` names use TI's leading
+underscore.
+
+Initialize both stacks, clear BSS, and process the TI `.cinit` records
+before calling `tms340_cxx_init`. Default-priority initializers use
+32-bit function bit addresses in `.pinit`. They execute in source
+order within a translation unit and in linked object order across
+translation units. This section and its bookends are the project's
+static startup convention. After the application returns, call
+`tms340_cxx_fini` to run destructors in reverse registration order.
+
+Compile with `-ffreestanding -fno-exceptions -fno-rtti` and
+`-fno-threadsafe-statics` for the single-threaded runtime. This subset
+covers automatic objects, file- and function-scope static objects,
+and ordinary methods. It excludes RTTI, exceptions, explicit
+constructor priorities, COMDAT-dependent initialization, and a
+hosted C++ library. Use automatic or static storage by default.
+Applications supply any heap and `operator new` or `operator delete`
+they use.
+
+[itanium-cxx]: https://itanium-cxx-abi.github.io/cxx-abi/abi.html
+
 ## C debug information
 
 Clang `-g` emits TI COFF symbolic debug records, the same format as the

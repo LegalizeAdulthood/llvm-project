@@ -814,11 +814,11 @@ static SmallString<128> getTransformedFileName(llvm::Module &M) {
   if (FileName.empty())
     FileName = "<null>";
 
-  for (size_t i = 0; i < FileName.size(); ++i) {
-    // Replace everything that's not [a-zA-Z0-9._] with a _. This set happens
-    // to be the set of C preprocessing numbers.
-    if (!isPreprocessingNumberBody(FileName[i]))
-      FileName[i] = '_';
+  const bool IsTMS340 = M.getTargetTriple().getArch() == llvm::Triple::tms340;
+  for (char &C : FileName) {
+    // Use preprocessing number characters. GSPA rejects periods in labels.
+    if (!isPreprocessingNumberBody(C) || (IsTMS340 && C == '.'))
+      C = '_';
   }
 
   return FileName;

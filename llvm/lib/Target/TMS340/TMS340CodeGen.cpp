@@ -587,6 +587,9 @@ TMS340TargetLowering::TMS340TargetLowering(const TargetMachine &TM,
                      STI.hasFeature(TMS340::FeatureTMS34020) ? Legal : Custom);
   setOperationAction(ISD::SELECT_CC, MVT::i32, Custom);
   setOperationAction(ISD::SETCC, MVT::i32, Custom);
+  for (ISD::LoadExtType Ext : {ISD::EXTLOAD, ISD::SEXTLOAD, ISD::ZEXTLOAD})
+    setLoadExtAction(Ext, MVT::i32, MVT::i1, Promote);
+  setOperationAction(ISD::SIGN_EXTEND_INREG, MVT::i1, Expand);
   for (MVT Width : {MVT::i8, MVT::i16}) {
     for (ISD::LoadExtType Ext : {ISD::EXTLOAD, ISD::SEXTLOAD, ISD::ZEXTLOAD})
       setLoadExtAction(Ext, MVT::i32, Width, Legal);

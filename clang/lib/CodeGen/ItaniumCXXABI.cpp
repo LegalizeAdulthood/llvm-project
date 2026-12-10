@@ -4415,7 +4415,9 @@ structorSymbolMustBeRetained(CodeGenModule &CGM, const CXXMethodDecl *MD,
 
 static StructorCodegen getCodegenToUse(CodeGenModule &CGM,
                                        const CXXMethodDecl *MD) {
-  if (!CGM.getCodeGenOpts().CXXCtorDtorAliases)
+  // TI COFF cannot represent the ELF alias and COMDAT variants.
+  if (!CGM.getCodeGenOpts().CXXCtorDtorAliases ||
+      CGM.getTriple().getArch() == llvm::Triple::tms340)
     return StructorCodegen::Emit;
 
   // The complete and base structors are not equivalent if there are any virtual

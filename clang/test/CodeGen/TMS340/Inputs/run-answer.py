@@ -59,7 +59,7 @@ def read_gspsim_state(dosbox, work, simulator, image, registers, addresses, step
 
 def main(cpu, mc, answer, global_result=None, callee=None, narrow=False,
          probe=None, layout_file=None, library=None, steps=2048,
-         image_output=None):
+         image_output=None, cxx_sysroot=None):
     inputs = Path(__file__).resolve().parent
     tools = Path(os.environ["TMS340_TI_TOOLS"]).resolve()
     dosbox = Path(os.environ["TMS340_DOSBOX"]).resolve()
@@ -71,6 +71,10 @@ def main(cpu, mc, answer, global_result=None, callee=None, narrow=False,
         link_options = "-c"
     elif callee is not None:
         fixture = "call"
+    if cxx_sysroot is not None:
+        fixture = layout = "cxx"
+        link_options = "-c -e START"
+        library = cxx_sysroot / "lib" / "builtins.lib"
     sources = [(inputs / f"{fixture}-start.s", "start"), (answer, "answer")]
     if callee is not None:
         sources.append((callee, "callee"))
@@ -78,6 +82,9 @@ def main(cpu, mc, answer, global_result=None, callee=None, narrow=False,
         sources.append((inputs / "narrow-check.s", "probe"))
     if probe is not None:
         sources.append((probe, "extra"))
+    if cxx_sysroot is not None:
+        sources.insert(1, (cxx_sysroot / "lib" / "crtbegin.obj", "crtbegin"))
+        sources.append((cxx_sysroot / "lib" / "crtend.obj", "crtend"))
     with tempfile.TemporaryDirectory(prefix="tms340-answer-", dir=answer.parent) as folder:
         work = Path(folder)
         for src, name in sources:
@@ -164,4 +171,5 @@ if __name__ == "__main__":
     parser.add_argument("--library", type=lambda name: Path(name).resolve())
     parser.add_argument("--steps", type=int, default=2048)
     parser.add_argument("--image-output", type=lambda name: Path(name).resolve())
+    parser.add_argument("--cxx-sysroot", type=lambda name: Path(name).resolve())
     main(**vars(parser.parse_args()))

@@ -1918,7 +1918,9 @@ CharUnits ASTContext::getDeclAlign(const Decl *D, bool ForAlignof) const {
             Target->getTriple().getArch() == llvm::Triple::tms340))) {
         uint64_t TypeSize =
             !BaseT->isIncompleteType() ? getTypeSize(T.getTypePtr()) : 0;
-        Align = std::max(Align, getMinGlobalAlignOfVar(TypeSize, VD));
+        // Compiler-created parameters such as 'this' have no DeclContext.
+        const VarDecl *StorageDecl = VD->hasGlobalStorage() ? VD : nullptr;
+        Align = std::max(Align, getMinGlobalAlignOfVar(TypeSize, StorageDecl));
       }
 
     // Fields can be subject to extra alignment constraints, like if

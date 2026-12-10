@@ -1,0 +1,25 @@
+# REQUIRES: tms340-registered-target, tms340-gspsim
+# DEFINE: %{cxx} = %clang --target=tms340-unknown-none -mcpu=tms34010 --sysroot=%t.sysroot -isystem %t.sysroot/include -std=c++17 -ffreestanding -fno-exceptions -fno-rtti -fno-threadsafe-statics -mllvm -verify-machineinstrs
+# DEFINE: %{run} = %python %S/Inputs/run-answer.py tms34010 llvm-mc
+# RUN: %python %S/../../../../compiler-rt/lib/builtins/tms340/build.py --clang %clang --llvm-mc llvm-mc --sysroot %t.sysroot
+
+# RUN: %{cxx} -O0 -c %S/Inputs/tally.cpp -o %t.tally.obj
+# RUN: %{cxx} -O0 -c %S/Inputs/cxx-app.cpp -o %t.app.obj
+# RUN: %{run} %t.tally.obj --probe %t.app.obj --cxx-sysroot %t.sysroot --steps 8192
+
+# RUN: %{cxx} -O2 -c %S/Inputs/tally.cpp -o %t.tally.obj
+# RUN: %{cxx} -O2 -c %S/Inputs/cxx-app.cpp -o %t.app.obj
+# RUN: %{run} %t.tally.obj --probe %t.app.obj --cxx-sysroot %t.sysroot --steps 8192
+
+# RUN: %{cxx} -O2 -S %S/Inputs/tally.cpp -o %t.tally.s
+# RUN: %{cxx} -O2 -S %S/Inputs/cxx-app.cpp -o %t.app.s
+# RUN: FileCheck %s --check-prefix=TALLY < %t.tally.s
+# RUN: FileCheck %s --check-prefix=APP < %t.app.s
+# RUN: %{run} %t.tally.s --probe %t.app.s --cxx-sysroot %t.sysroot --steps 8192
+
+# TALLY:      [[TALLY_INIT:__GLOBAL__sub_I_tally_cpp]]:
+# TALLY:      .sect ".pinit"
+# TALLY:      .long [[TALLY_INIT]]
+# APP:        [[APP_INIT:__GLOBAL__sub_I_cxx_app_cpp]]:
+# APP:        .sect ".pinit"
+# APP:        .long [[APP_INIT]]

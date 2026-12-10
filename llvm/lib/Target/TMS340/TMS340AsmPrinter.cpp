@@ -55,6 +55,8 @@ public:
   bool PrintAsmOperand(const MachineInstr *MI, unsigned OpNo,
                        const char *ExtraCode, raw_ostream &OS) override;
   void emitGlobalVariable(const GlobalVariable *GV) override;
+  void emitXXStructorList(const DataLayout &DL, const Constant *List,
+                          bool IsCtor) override;
 
 private:
   SmallPtrSet<MCSymbol *, 8> DeclaredLibcalls;
@@ -351,6 +353,43 @@ void TMS340AsmPrinter::emitPackedInitializer(const Constant &Init,
   Flush();
 }
 
+void TMS340AsmPrinter::emitXXStructorList(const DataLayout &DL,
+                                          const Constant *List, bool IsCtor) {
+  SmallVector<Structor, 8> Structors;
+  preprocessXXStructorList(DL, List, Structors);
+  if (Structors.empty())
+    return;
+  if (!IsCtor) {
+    List->getContext().emitError(
+        "TMS340 static destructors require __cxa_atexit");
+    return;
+  }
+  for (const Structor &S : Structors) {
+    if (!isa<GlobalValue>(S.Func)) {
+      List->getContext().emitError(
+          "TMS340 constructor table requires a direct function address");
+      return;
+    }
+    if (S.Priority != 65535 || S.ComdatKey) {
+      List->getContext().emitError(
+          "TMS340 supports only default-priority constructors without COMDAT");
+      return;
+    }
+  }
+
+  OutStreamer->switchSection(
+      OutContext.getELFSection(".pinit", ELF::SHT_PROGBITS, ELF::SHF_ALLOC));
+  if (OutStreamer->hasRawTextSupport())
+    OutStreamer->emitRawText("\t.even");
+  else
+    emitAlignment(Align(2));
+  for (const Structor &S : Structors)
+    OutStreamer->emitValue(
+        MCSymbolRefExpr::create(getSymbol(cast<GlobalValue>(S.Func)),
+                                OutContext),
+        4);
+}
+
 void TMS340AsmPrinter::emitGlobalVariable(const GlobalVariable *GV) {
   if (!GV->hasInitializer() || emitSpecialLLVMGlobal(GV))
     return;
@@ -359,6 +398,9 @@ void TMS340AsmPrinter::emitGlobalVariable(const GlobalVariable *GV) {
   auto *Array = dyn_cast<ArrayType>(Init->getType());
   Type *Elem = Array ? Array->getElementType() : Init->getType();
   unsigned Bits = Elem->isIntegerTy() ? Elem->getIntegerBitWidth() : 0;
+  // Optimized static guards can be i1 globals, with byte-sized storage.
+  if (Bits == 1)
+    Bits = 8;
   const bool IsInteger = Bits == 8 || Bits == 16 || Bits == 32;
   if (!IsInteger && !Elem->isAggregateType())
     reportFatalUsageError("unsupported TMS340 global element type");
