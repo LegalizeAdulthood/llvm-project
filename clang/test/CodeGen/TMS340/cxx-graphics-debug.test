@@ -14,8 +14,8 @@
 
 # The line table associates both source files with their linked functions.
 # CHECK:      line function=[[#DRAW:]]
-# CHECK-NEXT: line 2 address=4528
-# CHECK-NEXT: line 3 address=4800
+# CHECK-NEXT: line 2 address=4544
+# CHECK-NEXT: line 3 address=4784
 # CHECK-NEXT: line function=[[#ANSWER:]]
 # CHECK:      line function=[[#FILL:]]
 # CHECK-NEXT: line 20 address=[[#PIXEL:]]
@@ -38,15 +38,15 @@
 # CHECK-NEXT:   aux [[#%.2x,TAG]]00000068000000
 
 # CHECK-NEXT: symbol [[#DRAW]] __ZN6Canvas4drawEv value=4320 section=1 type=46 storage=2 aux=1
-# CHECK-NEXT:   aux 0000000060020000
+# CHECK-NEXT:   aux 0000000050020000
 # CHECK-NEXT: .bf value=4320 section=1 type=0 storage=101 aux=1
 # CHECK-NEXT:   aux 036000001600020040000000
 # CHECK-NEXT: _this value=0 section=-1 type=24 storage=9 aux=1
 # CHECK-NEXT:   aux [[#%.2x,TAG]]00000020000000
 # CHECK-NEXT: _drawn value=32 section=-1 type=14 storage=1 aux=1
-# CHECK:      .ef value=4928 section=1 type=0 storage=101 aux=1
+# CHECK:      .ef value=4912 section=1 type=0 storage=101 aux=1
 # CHECK-NEXT:   aux 0000000018000000
-# CHECK-NEXT: symbol [[#ANSWER]] _answer value=4928 section=1 type=36 storage=2 aux=1
+# CHECK-NEXT: symbol [[#ANSWER]] _answer value=4912 section=1 type=36 storage=2 aux=1
 # CHECK:      _canvas value=0 section=-1 type=8 storage=1 aux=1
 # CHECK-NEXT:   aux [[#%.2x,TAG]]00000068000000
 

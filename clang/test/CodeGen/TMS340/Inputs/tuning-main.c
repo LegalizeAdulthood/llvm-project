@@ -33,6 +33,17 @@ static int stores(void) {
   return words[0] == 9 && far_words[1024] == 11;
 }
 
+static int stream(void) {
+  for (unsigned i = 0; i != 64; ++i)
+    words[i] = i + 1;
+  const volatile unsigned *end;
+  if (scan_words(words, 0, &end) != 0 || end != words)
+    return 0;
+  if (scan_words(words, 1, &end) != 1 || end != words + 1)
+    return 0;
+  return scan_words(words, 64, &end) == 2080 && end == words + 64;
+}
+
 #ifndef BENCH
 #define BENCH 0
 #endif
@@ -41,5 +52,7 @@ int answer(void) {
     return loads() ? 42 : 0;
   if (BENCH == 29)
     return stores() ? 42 : 0;
-  return loads() && stores() ? 42 : 0;
+  if (BENCH == 30)
+    return stream() ? 42 : 0;
+  return loads() && stores() && stream() ? 42 : 0;
 }

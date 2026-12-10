@@ -10,3 +10,5 @@ unsigned read_far(const unsigned *p);
 void write_field(struct Row *row, unsigned value);
 void write_previous(unsigned *p, unsigned value);
 void write_far(unsigned *p, unsigned value);
+unsigned scan_words(const volatile unsigned *p, unsigned n,
+                    const volatile unsigned **end);

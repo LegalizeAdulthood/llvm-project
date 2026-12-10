@@ -7,3 +7,12 @@ unsigned read_far(const unsigned *p) { return p[1024]; }
 void write_field(struct Row *row, unsigned value) { row->value = value; }
 void write_previous(unsigned *p, unsigned value) { p[-1] = value; }
 void write_far(unsigned *p, unsigned value) { p[1024] = value; }
+
+unsigned scan_words(const volatile unsigned *p, unsigned n,
+                    const volatile unsigned **end) {
+  unsigned sum = 0;
+  while (n--)
+    sum += *p++;
+  *end = p;
+  return sum;
+}

@@ -142,6 +142,7 @@ public:
                     SmallVectorImpl<SDValue> &) const override;
   const char *getTargetNodeName(unsigned Opcode) const override;
   SDValue LowerOperation(SDValue Op, SelectionDAG &DAG) const override;
+  SDValue PerformDAGCombine(SDNode *N, DAGCombinerInfo &DCI) const override;
   bool isOffsetFoldingLegal(const GlobalAddressSDNode *GA) const override;
   std::pair<unsigned, const TargetRegisterClass *>
   getRegForInlineAsmConstraint(const TargetRegisterInfo *TRI,
@@ -579,6 +580,7 @@ TMS340TargetLowering::TMS340TargetLowering(const TargetMachine &TM,
   setOperationAction({ISD::VACOPY, ISD::VAEND}, MVT::Other, Expand);
   setOperationAction(ISD::VAARG, MVT::Other, Custom);
   setOperationAction(ISD::ROTL, MVT::i32, Legal);
+  setTargetDAGCombine(ISD::ROTL);
   setOperationAction(ISD::PTRADD, MVT::i32, Legal);
   setOperationAction(ISD::ROTR, MVT::i32, Expand);
   setOperationAction(ISD::SELECT, MVT::i32, Expand);
@@ -707,6 +709,25 @@ static SDValue getNativeAddress(SDValue Address) {
       isConstantValue(Address.getOperand(1), 29))
     return Address.getOperand(0);
   return SDValue();
+}
+
+SDValue TMS340TargetLowering::PerformDAGCombine(SDNode *N,
+                                                DAGCombinerInfo &DCI) const {
+  if (N->getOpcode() != ISD::ROTL || N->getValueType(0) != MVT::i32 ||
+      !isConstantValue(N->getOperand(1), 3))
+    return SDValue();
+  SDValue Address = N->getOperand(0);
+  if (Address.getOpcode() != ISD::PTRADD ||
+      !Address->getFlags().hasInBounds() ||
+      !isConstantValue(Address.getOperand(1), 4))
+    return SDValue();
+  SDValue Native = getNativeAddress(Address.getOperand(0));
+  if (!Native)
+    return SDValue();
+  SelectionDAG &DAG = DCI.DAG;
+  SDLoc DL(N);
+  SDValue Bits = DAG.getConstant(32, DL, MVT::i32);
+  return DAG.getNode(ISD::ADD, DL, MVT::i32, Native, Bits);
 }
 
 static SDValue rotatePointer(SelectionDAG &DAG, const SDLoc &DL, SDValue Value,
@@ -1272,6 +1293,8 @@ void TMS340ISel::Select(SDNode *Node) {
       break;
     SDValue Base, Offset;
     if (!selectNativeOffset(Mem->getBasePtr(), Base, Offset))
+      Base = getNativeAddress(Mem->getBasePtr());
+    if (!Base)
       break;
     MachineMemOperand *MMO = Mem->getMemOperand();
     SmallVector<SDValue, 5> Ops{Base};
