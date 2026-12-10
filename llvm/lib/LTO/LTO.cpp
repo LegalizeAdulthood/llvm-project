@@ -11,6 +11,7 @@
 //===----------------------------------------------------------------------===//
 
 #include "llvm/LTO/LTO.h"
+#include "TMS340LTO.h"
 #include "llvm/ADT/ArrayRef.h"
 #include "llvm/ADT/ScopeExit.h"
 #include "llvm/ADT/SmallSet.h"
@@ -885,10 +886,62 @@ static void writeToResolutionFile(raw_ostream &OS, InputFile *Input,
   assert(ResI == Res.end());
 }
 
+bool lto::hasTMS340LTOTripleMismatch(const Triple &Combined,
+                                     const Triple &Input) {
+  return !Combined.empty() && Combined.getArch() != Input.getArch() &&
+         (Combined.getArch() == Triple::tms340 ||
+          Input.getArch() == Triple::tms340);
+}
+
+Expected<StringRef> lto::getTMS340LTOCPU(const Module &M,
+                                         StringRef RequestedCPU) {
+  const Triple &TT = M.getTargetTriple();
+  const StringRef ABI = M.getTargetABIFromMD();
+  if (!TT.isOSBinFormatELF() || (!ABI.empty() && ABI != "ti-coff") ||
+      (!M.getDataLayout().isDefault() &&
+       M.getDataLayout() != DataLayout(TT.computeDataLayout())))
+    return createStringError("TMS340 LTO ABI mismatch in '%s': expected the TI "
+                             "COFF ABI and data layout",
+                             M.getModuleIdentifier().c_str());
+  if (M.getPICLevel() != PICLevel::NotPIC)
+    return createStringError("TMS340 LTO requires static relocation");
+
+  StringRef CPU;
+  auto MatchCPU = [&](StringRef InputCPU) -> Error {
+    if (InputCPU.empty())
+      return Error::success();
+    if (InputCPU != "tms34010" && InputCPU != "tms34020")
+      return createStringError("unsupported TMS340 LTO CPU '%s'",
+                               InputCPU.str().c_str());
+    if (!CPU.empty() && CPU != InputCPU)
+      return createStringError("TMS340 LTO CPU mismatch in '%s': '%s' and '%s'",
+                               M.getModuleIdentifier().c_str(),
+                               CPU.str().c_str(), InputCPU.str().c_str());
+    CPU = InputCPU;
+    return Error::success();
+  };
+  if (Error Err = MatchCPU(RequestedCPU))
+    return std::move(Err);
+  if (auto *Flag = dyn_cast_or_null<MDString>(M.getModuleFlag("tms340-cpu")))
+    if (Error Err = MatchCPU(Flag->getString()))
+      return std::move(Err);
+  for (const Function &F : M)
+    if (!F.isDeclaration())
+      if (Error Err =
+              MatchCPU(F.getFnAttribute("target-cpu").getValueAsString()))
+        return std::move(Err);
+  return CPU;
+}
+
 Error LTO::add(std::unique_ptr<InputFile> InputPtr,
                ArrayRef<SymbolResolution> Res) {
   llvm::TimeTraceScope timeScope("LTO add input", InputPtr->getName());
   assert(!CalledGetMaxTasks);
+
+  if (hasTMS340LTOTripleMismatch(RegularLTO.CombinedModule->getTargetTriple(),
+                                 Triple(InputPtr->getTargetTriple())))
+    return createStringError("TMS340 LTO ABI mismatch: cannot mix TMS340 and "
+                             "non-TMS340 inputs");
 
   Expected<std::shared_ptr<InputFile>> InputOrErr =
       addInput(std::move(InputPtr));
@@ -952,6 +1005,8 @@ LTO::addModule(InputFile &Input, ArrayRef<SymbolResolution> InputRes,
     LTOMode = LTOK_UnifiedThin;
 
   bool IsThinLTO = LTOInfo->IsThinLTO && (LTOMode != LTOK_UnifiedRegular);
+  if (IsThinLTO && Triple(Input.getTargetTriple()).getArch() == Triple::tms340)
+    return createStringError("TMS340 requires full LTO");
   // If any of the modules inside of a input bitcode file was compiled with
   // ThinLTO, we assume that the whole input file also was compiled with
   // ThinLTO.
@@ -1064,6 +1119,16 @@ LTO::addRegularLTO(InputFile &Input, ArrayRef<SymbolResolution> InputRes,
 
   if (Error Err = M.materializeMetadata())
     return std::move(Err);
+
+  if (M.getTargetTriple().getArch() == Triple::tms340) {
+    auto CPU = getTMS340LTOCPU(M, Conf.CPU);
+    if (!CPU)
+      return CPU.takeError();
+    if (Conf.RelocModel && *Conf.RelocModel != Reloc::Static)
+      return createStringError("TMS340 LTO requires static relocation");
+    Conf.CPU = CPU->str();
+    Conf.RelocModel = Reloc::Static;
+  }
 
   if (LTOMode == LTOK_UnifiedRegular) {
     // cfi.functions metadata is intended to be used with ThinLTO and may

@@ -1296,6 +1296,19 @@ static StringRef getUnsupportedTMS340IR(const llvm::Module &M) {
   return {};
 }
 
+static bool diagnoseUnsupportedTMS340IR(DiagnosticsEngine &Diags,
+                                        const llvm::Module &M) {
+  if (M.getTargetTriple().getArch() != llvm::Triple::tms340)
+    return false;
+  StringRef Unsupported = getUnsupportedTMS340IR(M);
+  if (Unsupported.empty())
+    return false;
+  Diags.Report(diag::err_fe_backend_unsupported)
+      << (Twine("TMS340 native code emission does not support ") + Unsupported)
+             .str();
+  return true;
+}
+
 void EmitAssemblyHelper::RunCodegenPipeline(
     BackendAction Action, std::unique_ptr<raw_pwrite_stream> &OS,
     std::unique_ptr<llvm::ToolOutputFile> &DwoOS) {
@@ -1322,16 +1335,8 @@ void EmitAssemblyHelper::RunCodegenPipeline(
       return;
   }
 
-  if (TheModule->getTargetTriple().getArch() == llvm::Triple::tms340) {
-    if (StringRef Unsupported = getUnsupportedTMS340IR(*TheModule);
-        !Unsupported.empty()) {
-      Diags.Report(diag::err_fe_backend_unsupported)
-          << (Twine("TMS340 native code emission does not support ") +
-              Unsupported)
-                 .str();
-      return;
-    }
-  }
+  if (diagnoseUnsupportedTMS340IR(Diags, *TheModule))
+    return;
 
   TimeCodegenPasses([&]() {
     Error CodeGenError =
@@ -1363,11 +1368,31 @@ void EmitAssemblyHelper::emitAssembly(BackendAction Action,
                                       BackendConsumer *BC) {
   setCommandLineOpts(CodeGenOpts, CI.getVirtualFileSystem());
 
-  bool RequiresCodeGen = actionRequiresCodeGen(Action);
-  CreateTargetMachine(RequiresCodeGen);
-
-  if (RequiresCodeGen && !TM)
+  const bool TMS340LTO =
+      TheModule->getTargetTriple().getArch() == llvm::Triple::tms340 &&
+      (CodeGenOpts.PrepareForLTO || CodeGenOpts.PrepareForThinLTO);
+  if (TMS340LTO && (CodeGenOpts.PrepareForThinLTO || CodeGenOpts.FatLTO)) {
+    Diags.Report(diag::err_fe_backend_unsupported)
+        << "TMS340 requires full LTO bitcode";
     return;
+  }
+  bool RequiresCodeGen = actionRequiresCodeGen(Action);
+  CreateTargetMachine(RequiresCodeGen || TMS340LTO);
+
+  if ((RequiresCodeGen || TMS340LTO) && !TM)
+    return;
+  if (TMS340LTO) {
+    auto &Context = TheModule->getContext();
+    if (diagnoseUnsupportedTMS340IR(Diags, *TheModule))
+      return;
+    if (!TheModule->getModuleFlag("tms340-cpu"))
+      TheModule->addModuleFlag(
+          llvm::Module::Error, "tms340-cpu",
+          llvm::MDString::get(Context, TM->getTargetCPU()));
+    if (!TheModule->getModuleFlag("target-abi"))
+      TheModule->addModuleFlag(llvm::Module::Error, "target-abi",
+                               llvm::MDString::get(Context, "ti-coff"));
+  }
   if (TM && TheModule->getDataLayout().isDefault())
     TheModule->setDataLayout(TheModule->getTargetTriple().computeDataLayout(
         TM->getTargetABIName(*TheModule)));

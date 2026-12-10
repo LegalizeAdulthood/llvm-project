@@ -50,6 +50,36 @@ with the code and the TI `.cinit` data. The board startup calls the C++
 initialization and finalization hooks around the application.
 [Startup and linker instructions][builtins]
 
+## Full LTO
+
+Compile every participating C or C++ translation unit for the same CPU.
+Run LLVM full LTO before the native TI link.
+
+```sh
+clang --target=tms340-unknown-none -mcpu=tms34020 -ffreestanding \
+  -O2 -flto=full -c app.c -o app.bc
+clang --target=tms340-unknown-none -mcpu=tms34020 -ffreestanding \
+  -O2 -flto=full -c data.c -o data.bc
+llvm-lto -O2 --lto-freestanding --exported-symbol=_answer \
+  -o app.obj app.bc data.bc
+```
+
+Use the TI COFF spelling with `--exported-symbol` for each bitcode symbol
+referenced by native startup, assembly, or libraries. LLVM checks input
+CPUs, ABI and data layouts before optimizing. Pass the resulting TI COFF
+object to GSPLNK with the startup and linker command file. Place
+`-lbuiltins.lib` after objects that reference runtime helpers.
+
+The LLVM linker API also emits TI COFF with static relocation.
+`llvm-lto2 run` takes `-relocation-model=static` and an explicit resolution
+for every input symbol. GSPLNK accepts native objects and archives.
+Clang's driver cannot send bitcode to a TI linker plugin.
+
+Full LTO supports freestanding static native code. PIC, TLS, exceptions,
+ThinLTO and fat LTO are unsupported. The application supplies any hosted
+library services it uses. Source-level debugging of optimized LTO output
+is unverified.
+
 ## Experimental ELF load image
 
 With `-mattr=-ti-coff`, `llvm-mc` emits little-endian ELF32 relocatable

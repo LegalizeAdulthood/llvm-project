@@ -1,0 +1,16 @@
+# REQUIRES: tms340-registered-target, tms340-gspsim
+
+# DEFINE: %{cc} = %clang --target=tms340-unknown-none -mcpu=tms34020 -ffreestanding -O2 -flto=full -c
+# RUN: %{cc} %S/records.c -o %t.use.bc
+# RUN: %{cc} %S/Inputs/records-data.c -o %t.def.bc
+# RUN: llvm-lto2 run -O2 --lto-freestanding -relocation-model=static -o %t.lto %t.use.bc %t.def.bc \
+# RUN:   -r=%t.use.bc,_answer,px -r=%t.use.bc,_probe_record, \
+# RUN:   -r=%t.use.bc,_update, -r=%t.use.bc,_board, -r=%t.use.bc,_counter, \
+# RUN:   -r=%t.use.bc,_updater, -r=%t.use.bc,_payload, -r=%t.use.bc,_highptr, \
+# RUN:   -r=%t.def.bc,_update,px -r=%t.def.bc,_board,px -r=%t.def.bc,_counter,px \
+# RUN:   -r=%t.def.bc,_updater,px -r=%t.def.bc,_payload,px -r=%t.def.bc,_highptr,px
+# RUN: %python -c "import shutil, sys; shutil.copyfile(*sys.argv[1:])" %t.lto.0 %t.obj
+# RUN: %python %S/../../../../llvm/test/MC/TMS340/Inputs/print-ti-coff.py %t.obj | FileCheck %s
+# RUN: %python %S/Inputs/run-answer.py tms34020 llvm-mc %t.obj 42 --probe %S/Inputs/records-probe.s
+
+# CHECK: magic=0090 {{.*}} flags=0120

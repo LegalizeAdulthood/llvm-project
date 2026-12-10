@@ -1,0 +1,49 @@
+# REQUIRES: tms340-registered-target
+
+# DEFINE: %{cc} = %clang --target=tms340-unknown-none -ffreestanding
+# DEFINE: %{lto2} = llvm-lto2 run -relocation-model=static -o %t.lto
+
+# RUN: split-file %s %t
+# RUN: %{cc} -mcpu=tms34010 -flto=full -c %S/answer.c -o %t/10.bc
+# RUN: %{cc} -mcpu=tms34020 -flto=full -c %S/answer.c -Danswer=other -o %t/20.bc
+# RUN: not llvm-lto -o %t.obj %t/10.bc %t/20.bc 2>&1 | FileCheck %s --check-prefix=LEGACY-CPU
+# RUN: not llvm-lto -mcpu=tms34020 -o %t.obj %t/10.bc 2>&1 | FileCheck %s --check-prefix=CPU
+# RUN: not %{lto2} %t/10.bc %t/20.bc -r=%t/10.bc,_answer,px -r=%t/20.bc,_other,px 2>&1 | FileCheck %s --check-prefix=CPU
+# RUN: not llvm-lto -relocation-model=pic -o %t.obj %t/10.bc 2>&1 | FileCheck %s --check-prefix=LTO-PIC
+# RUN: not llvm-lto2 run -relocation-model=pic -o %t.lto %t/10.bc -r=%t/10.bc,_answer,px 2>&1 | FileCheck %s --check-prefix=LTO-PIC
+
+# RUN: llvm-as %t/abi.ll -o %t/abi.bc
+# RUN: llvm-as %t/layout.ll -o %t/layout.bc
+# RUN: not llvm-lto -o %t.obj %t/10.bc %t/abi.bc 2>&1 | FileCheck %s --check-prefix=ABI
+# RUN: not %{lto2} %t/10.bc %t/abi.bc -r=%t/10.bc,_answer,px -r=%t/abi.bc,_other,px 2>&1 | FileCheck %s --check-prefix=ABI
+# RUN: not llvm-lto -o %t.obj %t/10.bc %t/layout.bc 2>&1 | FileCheck %s --check-prefix=ABI
+# RUN: not %{lto2} %t/10.bc %t/layout.bc -r=%t/10.bc,_answer,px -r=%t/layout.bc,_other,px 2>&1 | FileCheck %s --check-prefix=ABI
+
+# RUN: not %{cc} -flto=thin -c %S/answer.c -o %t.bc 2>&1 | FileCheck %s --check-prefix=LTO-MODE
+# RUN: not %{cc} -flto=full -ffat-lto-objects -c %S/answer.c -o %t.bc 2>&1 | FileCheck %s --check-prefix=LTO-MODE
+# RUN: not %{cc} -flto=full -fPIC -c %S/answer.c -o %t.bc 2>&1 | FileCheck %s --check-prefix=PIC
+# RUN: not %{cc} -flto=full -### %S/answer.c 2>&1 | FileCheck %s --check-prefix=DRIVER
+
+# LEGACY-CPU: error: linking module flags 'tms340-cpu': IDs have conflicting values
+# CPU: TMS340 LTO CPU mismatch
+# ABI: TMS340 LTO ABI mismatch{{.*}}expected the TI COFF ABI and data layout
+# LTO-MODE: error: TMS340 requires full LTO bitcode
+# PIC: error: TMS340 native code emission requires static relocation
+# LTO-PIC: TMS340 LTO requires static relocation
+# DRIVER: error: 'tms340-unknown-none': unable to pass LLVM bit-code files to linker
+
+#--- abi.ll
+target datalayout = "e-m:t-p:32:8:32-i16:8:16-i32:8:32-i64:8:32-f32:8:32-f64:8:32-a:8:8-n32-S32"
+target triple = "tms340-unknown-none"
+define i32 @other() {
+  ret i32 43
+}
+!llvm.module.flags = !{!0}
+!0 = !{i32 1, !"target-abi", !"other"}
+
+#--- layout.ll
+target datalayout = "e-m:t-p:64:64"
+target triple = "tms340-unknown-none"
+define i32 @other() {
+  ret i32 43
+}

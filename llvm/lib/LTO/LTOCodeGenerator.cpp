@@ -12,6 +12,7 @@
 //===----------------------------------------------------------------------===//
 
 #include "llvm/LTO/legacy/LTOCodeGenerator.h"
+#include "TMS340LTO.h"
 
 #include "llvm/ADT/Statistic.h"
 #include "llvm/ADT/StringExtras.h"
@@ -144,6 +145,26 @@ void LTOCodeGenerator::setAsmUndefinedRefs(LTOModule *Mod) {
 bool LTOCodeGenerator::addModule(LTOModule *Mod) {
   assert(&Mod->getModule().getContext() == &Context &&
          "Expected module in same context");
+
+  Module &Input = Mod->getModule();
+  if (lto::hasTMS340LTOTripleMismatch(MergedModule->getTargetTriple(),
+                                      Input.getTargetTriple())) {
+    emitError(
+        "TMS340 LTO ABI mismatch: cannot mix TMS340 and non-TMS340 inputs");
+    return false;
+  }
+  if (Input.getTargetTriple().getArch() == Triple::tms340) {
+    auto CPU = lto::getTMS340LTOCPU(Input, Config.CPU);
+    if (!CPU) {
+      emitError(toString(CPU.takeError()));
+      return false;
+    }
+    // Keep the input CPU through the regular bitcode link, even when the
+    // bitcode producer only recorded function attributes.
+    if (!CPU->empty() && !Input.getModuleFlag("tms340-cpu"))
+      Input.addModuleFlag(Module::Error, "tms340-cpu",
+                          MDString::get(Context, *CPU));
+  }
 
   bool ret = TheLinker->linkInModule(Mod->takeModule());
   setAsmUndefinedRefs(Mod);
@@ -392,8 +413,21 @@ bool LTOCodeGenerator::determineTarget() {
   SubtargetFeatures Features(join(Config.MAttrs, ""));
   Features.getDefaultSubtargetFeatures(MergedModule->getTargetTriple());
   FeatureStr = Features.getString();
-  if (Config.CPU.empty())
+  if (MergedModule->getTargetTriple().getArch() == Triple::tms340) {
+    auto CPU = lto::getTMS340LTOCPU(*MergedModule, Config.CPU);
+    if (!CPU) {
+      emitError(toString(CPU.takeError()));
+      return false;
+    }
+    if (Config.RelocModel && *Config.RelocModel != Reloc::Static) {
+      emitError("TMS340 LTO requires static relocation");
+      return false;
+    }
+    Config.CPU = CPU->str();
+    Config.RelocModel = Reloc::Static;
+  } else if (Config.CPU.empty()) {
     Config.CPU = lto::getThinLTODefaultCPU(MergedModule->getTargetTriple());
+  }
 
   // If data-sections is not explicitly set or unset, set data-sections by
   // default to match the behaviour of lld and gold plugin.

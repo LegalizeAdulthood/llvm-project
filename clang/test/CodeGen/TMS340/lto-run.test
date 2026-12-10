@@ -1,0 +1,33 @@
+# REQUIRES: tms340-registered-target, tms340-gspsim
+
+# DEFINE: %{cc} = %clang --target=tms340-unknown-none -ffreestanding -O2 -flto=full -c
+# DEFINE: %{lto} = llvm-lto -O2 --lto-freestanding --save-merged-module --exported-symbol=_answer --exported-symbol=_board --exported-symbol=_counter --exported-symbol=_highptr --exported-symbol=_payload --exported-symbol=_update --exported-symbol=_updater
+# DEFINE: %{coff} = %python %S/../../../../llvm/test/MC/TMS340/Inputs/print-ti-coff.py
+# DEFINE: %{run} = %python %S/Inputs/run-answer.py
+# DEFINE: %{args} = --probe %S/Inputs/records-probe.s --layout-file %S/Inputs/integer-layout.cmd --library %t.sysroot/lib/builtins.lib --steps 40000
+
+# RUN: %python %S/../../../../compiler-rt/lib/builtins/tms340/build.py --clang %clang --llvm-mc llvm-mc --sysroot %t.sysroot
+
+# RUN: %{cc} -mcpu=tms34010 -Danswer=scalar_answer %S/answer.c -o %t.10.scalar.bc
+# RUN: %{cc} -mcpu=tms34010 -Danswer=record_answer %S/records.c -o %t.10.record.bc
+# RUN: %{cc} -mcpu=tms34010 -Danswer=loop_answer %S/loop.c -o %t.10.loop.bc
+# RUN: %{cc} -mcpu=tms34010 %S/Inputs/records-data.c -o %t.10.data.bc
+# RUN: %{cc} -mcpu=tms34010 %S/Inputs/lto-main.c -o %t.10.main.bc
+# RUN: %{lto} -o %t.10.obj %t.10.scalar.bc %t.10.record.bc %t.10.loop.bc %t.10.data.bc %t.10.main.bc
+# RUN: llvm-dis %t.10.obj.merged.bc -o - | FileCheck %s --check-prefix=IR --implicit-check-not=@scalar_answer
+# RUN: %{coff} %t.10.obj | FileCheck %s --check-prefix=COFF -DCPU=10
+# RUN: %{run} tms34010 llvm-mc %t.10.obj 42 %{args}
+
+# RUN: %{cc} -mcpu=tms34020 -Danswer=scalar_answer %S/answer.c -o %t.20.scalar.bc
+# RUN: %{cc} -mcpu=tms34020 -Danswer=record_answer %S/records.c -o %t.20.record.bc
+# RUN: %{cc} -mcpu=tms34020 -Danswer=loop_answer %S/loop.c -o %t.20.loop.bc
+# RUN: %{cc} -mcpu=tms34020 %S/Inputs/records-data.c -o %t.20.data.bc
+# RUN: %{cc} -mcpu=tms34020 %S/Inputs/lto-main.c -o %t.20.main.bc
+# RUN: %{lto} -o %t.20.obj %t.20.scalar.bc %t.20.record.bc %t.20.loop.bc %t.20.data.bc %t.20.main.bc
+# RUN: llvm-dis %t.20.obj.merged.bc -o - | FileCheck %s --check-prefix=IR --implicit-check-not=@scalar_answer
+# RUN: %{coff} %t.20.obj | FileCheck %s --check-prefix=COFF -DCPU=20
+# RUN: %{run} tms34020 llvm-mc %t.20.obj 42 %{args}
+
+# IR: define dso_local i32 @answer()
+# COFF: magic=0090 {{.*}} flags=01[[CPU]]
+# COFF: symbol {{[0-9]+}} ___udivdi3 value=0 section=0
