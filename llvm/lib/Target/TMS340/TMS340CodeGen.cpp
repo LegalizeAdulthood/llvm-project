@@ -11,9 +11,12 @@
 #include "TargetInfo/TMS340TargetInfo.h"
 #include "llvm/ADT/STLExtras.h"
 #include "llvm/CodeGen/CodeGenTargetMachineImpl.h"
+#include "llvm/CodeGen/LivePhysRegs.h"
 #include "llvm/CodeGen/MachineFrameInfo.h"
 #include "llvm/CodeGen/MachineFunction.h"
+#include "llvm/CodeGen/MachineFunctionPass.h"
 #include "llvm/CodeGen/MachineInstrBuilder.h"
+#include "llvm/CodeGen/MachineRegisterInfo.h"
 #include "llvm/CodeGen/RegisterScavenging.h"
 #include "llvm/CodeGen/SelectionDAGISel.h"
 #include "llvm/CodeGen/SelectionDAGNodes.h"
@@ -47,6 +50,7 @@ using namespace llvm;
 namespace llvm {
 void initializeTMS340ISelLegacyPass(PassRegistry &);
 void initializeTMS340AsmPrinterPass(PassRegistry &);
+void initializeTMS340CountedBranchPass(PassRegistry &);
 
 namespace TMS340ISD {
 enum NodeType : unsigned {
@@ -234,11 +238,19 @@ public:
       : SelectionDAGISelLegacy(ID, std::make_unique<TMS340ISel>(TM, OL)) {}
 };
 
+class TMS340CountedBranch : public MachineFunctionPass {
+public:
+  static char ID;
+  TMS340CountedBranch() : MachineFunctionPass(ID) {}
+  bool runOnMachineFunction(MachineFunction &MF) override;
+};
+
 class TMS340PassConfig : public TargetPassConfig {
 public:
   TMS340PassConfig(TMS340TargetMachine &TM, PassManagerBase &PM)
       : TargetPassConfig(TM, PM) {}
   bool addInstSelector() override;
+  void addPreEmitPass2() override;
 };
 
 } // namespace
@@ -1234,6 +1246,84 @@ TargetPassConfig *TMS340TargetMachine::createPassConfig(PassManagerBase &PM) {
   return new TMS340PassConfig(*this, PM);
 }
 
+// Arbitrary inline assembly can change the layout. Count fixed NOP padding
+// explicitly and leave other inline assembly to the ordinary branch path.
+static std::optional<unsigned> countLoopPrefix(const MachineBasicBlock &MBB,
+                                               const MachineInstr &End,
+                                               const TMS340InstrInfo &TII) {
+  unsigned Bytes = 0;
+  for (const MachineInstr &MI : MBB) {
+    if (&MI == &End)
+      return Bytes;
+    if (MI.isMetaInstruction())
+      continue;
+    if (MI.isInlineAsm()) {
+      SmallVector<StringRef, 8> Lines;
+      StringRef(MI.getOperand(0).getSymbolName()).split(Lines, '\n');
+      for (StringRef Line : Lines) {
+        Line = Line.trim();
+        if (Line.empty())
+          continue;
+        if (!Line.equals_insensitive("NOP"))
+          return std::nullopt;
+        Bytes += 2;
+      }
+      continue;
+    }
+    unsigned Size = TII.getInstSizeInBytes(MI);
+    if (MI.isBranch() || Size == 0)
+      return std::nullopt;
+    Bytes += Size;
+  }
+  return std::nullopt;
+}
+
+bool TMS340CountedBranch::runOnMachineFunction(MachineFunction &MF) {
+  if (skipFunction(MF.getFunction()) || !MF.getRegInfo().tracksLiveness())
+    return false;
+
+  const auto &ST = MF.getSubtarget<TMS340Subtarget>();
+  const TMS340InstrInfo &TII = *ST.getInstrInfo();
+  bool Changed = false;
+  for (MachineBasicBlock &MBB : MF) {
+    auto Branch = MBB.getLastNonDebugInstr();
+    if (Branch == MBB.end() || Branch->getOpcode() != TMS340::CmpWordBranch ||
+        Branch->getOperand(0).getMBB() != &MBB ||
+        Branch->getOperand(1).getImm() != JumpNE ||
+        Branch->getOperand(3).getImm() != 0 || Branch == MBB.begin())
+      continue;
+
+    auto Dec = std::prev(Branch);
+    while (Dec != MBB.begin() && Dec->isDebugInstr())
+      --Dec;
+    if (Dec->getOpcode() != TMS340::SUBK || Dec->getOperand(2).getImm() != 1 ||
+        Dec->getOperand(0).getReg() != Branch->getOperand(2).getReg())
+      continue;
+
+    LivePhysRegs Live(*ST.getRegisterInfo());
+    Live.addLiveOuts(MBB);
+    if (Live.contains(TMS340::ST))
+      continue;
+
+    auto Bytes = countLoopPrefix(MBB, *Dec, TII);
+    if (!Bytes || *Bytes > 65532)
+      continue;
+    BuildMI(MBB, Branch, Branch->getDebugLoc(), TII.get(TMS340::DSJ))
+        .add(Dec->getOperand(0))
+        .add(Dec->getOperand(1))
+        .addMBB(&MBB);
+    MBB.erase(Dec);
+    MBB.erase(Branch);
+    Changed = true;
+  }
+  return Changed;
+}
+
+void TMS340PassConfig::addPreEmitPass2() {
+  if (getOptLevel() != CodeGenOptLevel::None)
+    addPass(new TMS340CountedBranch());
+}
+
 bool TMS340PassConfig::addInstSelector() {
   addPass(new TMS340ISelLegacy(getTM<TMS340TargetMachine>(), getOptLevel()));
   return false;
@@ -1391,6 +1481,10 @@ void TMS340ISel::Select(SDNode *Node) {
   SelectCode(Node);
 }
 
+char TMS340CountedBranch::ID = 0;
+INITIALIZE_PASS(TMS340CountedBranch, "tms340-counted-branch",
+                "TMS340 counted loop branches", false, false)
+
 char TMS340ISelLegacy::ID = 0;
 
 INITIALIZE_PASS(TMS340ISelLegacy, DEBUG_TYPE,
@@ -1400,5 +1494,6 @@ extern "C" LLVM_ABI LLVM_EXTERNAL_VISIBILITY void LLVMInitializeTMS340Target() {
   RegisterTargetMachine<TMS340TargetMachine> X(getTheTMS340Target());
   PassRegistry &PR = *PassRegistry::getPassRegistry();
   initializeTMS340ISelLegacyPass(PR);
+  initializeTMS340CountedBranchPass(PR);
   initializeTMS340AsmPrinterPass(PR);
 }

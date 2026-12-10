@@ -5,4 +5,4 @@
 # RUN: %python %S/Inputs/run-answer.py tms34020 llvm-mc %t.obj
 
 # COFF: magic=0090 {{.*}} flags=0120
-# COFF-NEXT: .text {{.*}} bits=560 raw=
+# COFF-NEXT: .text {{.*}} bits=528 raw=

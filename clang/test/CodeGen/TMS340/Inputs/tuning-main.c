@@ -3,6 +3,7 @@
 static struct Row records[64];
 static unsigned far_words[1025];
 static unsigned words[64];
+static volatile unsigned port;
 static int loads(void) {
   unsigned sum = 0;
   for (unsigned i = 0; i != 64; ++i) {
@@ -44,6 +45,12 @@ static int stream(void) {
   return scan_words(words, 64, &end) == 2080 && end == words + 64;
 }
 
+static int loops(void) {
+  port = 7;
+  return count_reads(&port, 0) == 0 && count_reads(&port, 1) == 7 &&
+         count_reads(&port, 64) == 448;
+}
+
 #ifndef BENCH
 #define BENCH 0
 #endif
@@ -54,5 +61,7 @@ int answer(void) {
     return stores() ? 42 : 0;
   if (BENCH == 30)
     return stream() ? 42 : 0;
-  return loads() && stores() && stream() ? 42 : 0;
+  if (BENCH == 32)
+    return loops() ? 42 : 0;
+  return loads() && stores() && stream() && loops() ? 42 : 0;
 }

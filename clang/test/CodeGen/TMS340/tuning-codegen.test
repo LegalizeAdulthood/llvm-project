@@ -25,5 +25,9 @@
 # CHECK: MOVE *[[CURSOR:A[0-9]+]]+, {{A[0-9]+}}, 1
 # CHECK-NOT: ADDK
 # CHECK-NOT: RL
-# CHECK: JRNE [[BODY]]
+# CHECK: DSJ {{A[0-9]+}}, [[BODY]]
 # CHECK: MOVE [[CURSOR]], *{{A[0-9]+}}, 1
+
+# CHECK-LABEL: _count_reads:
+# CHECK: JREQ
+# CHECK: DSJ {{A[0-9]+}},

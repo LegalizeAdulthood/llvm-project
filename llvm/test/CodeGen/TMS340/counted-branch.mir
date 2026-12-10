@@ -1,0 +1,40 @@
+# RUN: llc -mtriple=tms340 -run-pass=tms340-counted-branch -verify-machineinstrs -o - %s | FileCheck %s
+
+--- |
+  define void @live_flags() { ret void }
+  define void @unknown_span() { ret void }
+...
+---
+name: live_flags
+tracksRegLiveness: true
+body: |
+  bb.0:
+    successors: %bb.0, %bb.1
+    liveins: $a0
+
+    ; CHECK-LABEL: name: live_flags
+    ; CHECK: CmpWordBranch
+    $a0 = SUBK $a0, 1, implicit-def $st
+    CmpWordBranch %bb.0, 11, $a0, 0, implicit-def $st
+
+  bb.1:
+    liveins: $st
+
+    $a8 = GETST implicit $st
+...
+---
+name: unknown_span
+tracksRegLiveness: true
+body: |
+  bb.0:
+    successors: %bb.0, %bb.1
+    liveins: $a0
+
+    ; CHECK-LABEL: name: unknown_span
+    ; CHECK: CmpWordBranch
+    INLINEASM &".space 65536", 1
+    $a0 = SUBK $a0, 1, implicit-def $st
+    CmpWordBranch %bb.0, 11, $a0, 0, implicit-def $st
+
+  bb.1:
+...

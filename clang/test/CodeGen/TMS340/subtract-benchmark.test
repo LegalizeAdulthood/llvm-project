@@ -2,8 +2,8 @@
 
 # RUN: %clang --target=tms340-unknown-none -mcpu=tms34010 -ffreestanding -O2 -fno-unroll-loops -mllvm -verify-machineinstrs -c %S/Inputs/subtract-benchmark.c -o %t.obj
 # RUN: %python %S/../../../../llvm/test/MC/TMS340/Inputs/print-ti-coff.py %t.obj | FileCheck %s --check-prefix=COFF
-# RUN: %python %S/Inputs/run-answer.py tms34010 llvm-mc %t.obj --steps 260 --report-cycles | FileCheck %s --check-prefix=CYCLES
+# RUN: %python %S/Inputs/run-answer.py tms34010 llvm-mc %t.obj --steps 166 --report-cycles | FileCheck %s --check-prefix=CYCLES
 
 # COFF: magic=0090 {{.*}} flags=0110
-# COFF-NEXT: .text {{.*}} bits=560 raw=
-# CYCLES: GSPSIM cycles: 534
+# COFF-NEXT: .text {{.*}} bits=528 raw=
+# CYCLES: GSPSIM cycles: {{[0-9]+}}

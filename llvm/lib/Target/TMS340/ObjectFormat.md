@@ -129,6 +129,7 @@ Set `BENCH` when compiling the driver to isolate a workload.
 | Store offset | 34010 | 1438 to 1430 | 3918 to 3723 | 11585 to 11446 |
 | Native cursor | 34010 | 1404 to 1396 | 1181 to 921 | 2486 to 2217 |
 | Postincrement load | 34010 | 1396 to 1394 | 921 to 856 | 2217 to 2210 |
+| DSJ | 34010 | 1352 to 1348 | 4702 to 4574 | 6957 to 6820 |
 
 The paired runs use the same driver and change the named instruction
 sequence in the kernel. Instruction counts stop on the first arrival

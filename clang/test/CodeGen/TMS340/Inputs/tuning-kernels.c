@@ -16,3 +16,10 @@ unsigned scan_words(const volatile unsigned *p, unsigned n,
   *end = p;
   return sum;
 }
+
+unsigned count_reads(const volatile unsigned *port, unsigned n) {
+  unsigned sum = 0;
+  while (n--)
+    sum += *port;
+  return sum;
+}
