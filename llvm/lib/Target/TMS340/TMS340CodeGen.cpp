@@ -582,6 +582,7 @@ TMS340TargetLowering::TMS340TargetLowering(const TargetMachine &TM,
   setOperationAction(ISD::ROTL, MVT::i32, Legal);
   setTargetDAGCombine(ISD::ROTL);
   setOperationAction(ISD::PTRADD, MVT::i32, Legal);
+  setIndexedLoadAction({ISD::POST_INC}, MVT::i32, Legal);
   setOperationAction(ISD::ROTR, MVT::i32, Expand);
   setOperationAction(ISD::SELECT, MVT::i32, Expand);
   setOperationAction({ISD::SDIVREM, ISD::UDIVREM, ISD::SMUL_LOHI,
@@ -727,6 +728,23 @@ SDValue TMS340TargetLowering::PerformDAGCombine(SDNode *N,
   SelectionDAG &DAG = DCI.DAG;
   SDLoc DL(N);
   SDValue Bits = DAG.getConstant(32, DL, MVT::i32);
+  SDValue ByteBase = Address.getOperand(0);
+  if (ByteBase->hasNUsesOfValue(2, ByteBase.getResNo()) &&
+      Address.hasOneUse()) {
+    for (SDUse &Use : ByteBase->uses()) {
+      auto *Load = dyn_cast<LoadSDNode>(Use.getUser());
+      if (!Load || Load->getBasePtr() != ByteBase ||
+          Load->getMemoryVT() != MVT::i32 || Load->getAddressSpace() ||
+          Load->getAddressingMode() != ISD::UNINDEXED ||
+          Load->getExtensionType() != ISD::NON_EXTLOAD ||
+          Load->hasPredecessor(N))
+        continue;
+      SDValue Post =
+          DAG.getIndexedLoad(SDValue(Load, 0), DL, Native, Bits, ISD::POST_INC);
+      DCI.CombineTo(Load, Post, Post.getValue(2));
+      return Post.getValue(1);
+    }
+  }
   return DAG.getNode(ISD::ADD, DL, MVT::i32, Native, Bits);
 }
 
@@ -1289,6 +1307,15 @@ void TMS340ISel::Select(SDNode *Node) {
     auto *Mem = cast<LSBaseSDNode>(Node);
     if (Mem->getAddressSpace() || Mem->getMemoryVT() != MVT::i32)
       break;
+    if (Mem->getAddressingMode() == ISD::POST_INC && isa<LoadSDNode>(Node)) {
+      MachineMemOperand *MMO = Mem->getMemOperand();
+      SDNode *Selected = CurDAG->SelectNodeTo(
+          Node, TMS340::MOVEmpr, Node->getVTList(),
+          {Mem->getBasePtr(), CurDAG->getTargetConstant(1, DL, MVT::i32),
+           Mem->getChain()});
+      CurDAG->setNodeMemRefs(cast<MachineSDNode>(Selected), {MMO});
+      return;
+    }
     if (Mem->getAddressingMode() != ISD::UNINDEXED)
       break;
     SDValue Base, Offset;

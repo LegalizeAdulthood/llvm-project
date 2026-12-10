@@ -22,8 +22,8 @@
 # CHECK: JREQ
 # CHECK: [[BODY:LBB[0-9]+_[0-9]+]]:
 # CHECK-NOT: RL
-# CHECK: MOVE *[[CURSOR:A[0-9]+]], {{A[0-9]+}}, 1
-# CHECK: ADDK 32, [[CURSOR]]
+# CHECK: MOVE *[[CURSOR:A[0-9]+]]+, {{A[0-9]+}}, 1
+# CHECK-NOT: ADDK
 # CHECK-NOT: RL
 # CHECK: JRNE [[BODY]]
 # CHECK: MOVE [[CURSOR]], *{{A[0-9]+}}, 1
