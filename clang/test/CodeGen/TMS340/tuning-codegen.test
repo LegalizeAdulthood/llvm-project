@@ -1,0 +1,11 @@
+# REQUIRES: tms340-registered-target
+# RUN: %clang --target=tms340 -mcpu=tms34010 -O2 -ffreestanding -fno-unroll-loops -S %S/Inputs/tuning-kernels.c -o - | FileCheck %s --check-prefixes=CHECK
+# RUN: %clang --target=tms340 -mcpu=tms34020 -O2 -ffreestanding -fno-unroll-loops -S %S/Inputs/tuning-kernels.c -o - | FileCheck %s --check-prefixes=CHECK
+
+# CHECK-LABEL: _read_field:
+# CHECK: MOVE *{{A[0-9]+}}(32), {{A[0-9]+}}, 1
+# CHECK-LABEL: _read_previous:
+# CHECK: MOVE *{{A[0-9]+}}(-32), {{A[0-9]+}}, 1
+# CHECK-LABEL: _read_far:
+# CHECK: MOVI 4096, {{A[0-9]+}}, W
+# CHECK: MOVE *{{A[0-9]+}}, {{A[0-9]+}}, 1

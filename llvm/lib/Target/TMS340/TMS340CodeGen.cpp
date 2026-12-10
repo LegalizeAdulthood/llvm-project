@@ -155,6 +155,9 @@ public:
                                       unsigned *Fast) const override;
   EVT getSetCCResultType(const DataLayout &, LLVMContext &,
                          EVT VT) const override;
+  bool shouldPreservePtrArith(const Function &, EVT PtrVT) const override {
+    return PtrVT == MVT::i32;
+  }
   MachineBasicBlock *
   EmitInstrWithCustomInserter(MachineInstr &MI,
                               MachineBasicBlock *MBB) const override;
@@ -219,6 +222,7 @@ public:
 private:
   bool selectAbsoluteGlobal(SDValue Address, SDValue &Symbol);
   bool selectFrameSlot(SDValue Address, SDValue &Base);
+  bool selectNativeOffset(SDValue Address, SDValue &Base, SDValue &Offset);
 #include "TMS340GenDAGISel.inc"
 };
 
@@ -575,6 +579,7 @@ TMS340TargetLowering::TMS340TargetLowering(const TargetMachine &TM,
   setOperationAction({ISD::VACOPY, ISD::VAEND}, MVT::Other, Expand);
   setOperationAction(ISD::VAARG, MVT::Other, Custom);
   setOperationAction(ISD::ROTL, MVT::i32, Legal);
+  setOperationAction(ISD::PTRADD, MVT::i32, Legal);
   setOperationAction(ISD::ROTR, MVT::i32, Expand);
   setOperationAction(ISD::SELECT, MVT::i32, Expand);
   setOperationAction({ISD::SDIVREM, ISD::UDIVREM, ISD::SMUL_LOHI,
@@ -692,6 +697,18 @@ static unsigned getJumpCondition(ISD::CondCode CC) {
 }
 
 // Byte-addressed IR values and native bit addresses differ by a rotation.
+static bool isConstantValue(SDValue Value, uint64_t Expected) {
+  const auto *C = dyn_cast<ConstantSDNode>(Value);
+  return C && C->getZExtValue() == Expected;
+}
+
+static SDValue getNativeAddress(SDValue Address) {
+  if (Address.getOpcode() == ISD::ROTL && Address.getValueType() == MVT::i32 &&
+      isConstantValue(Address.getOperand(1), 29))
+    return Address.getOperand(0);
+  return SDValue();
+}
+
 static SDValue rotatePointer(SelectionDAG &DAG, const SDLoc &DL, SDValue Value,
                              unsigned Count) {
   return DAG.getNode(ISD::ROTL, DL, MVT::i32, Value,
@@ -1203,6 +1220,28 @@ bool TMS340ISel::selectFrameSlot(SDValue Address, SDValue &Base) {
   return true;
 }
 
+bool TMS340ISel::selectNativeOffset(SDValue Address, SDValue &Base,
+                                    SDValue &Offset) {
+  if (Address.getOpcode() != ISD::PTRADD || !Address->getFlags().hasInBounds())
+    return false;
+  const auto *Bytes = dyn_cast<ConstantSDNode>(Address.getOperand(1));
+  if (!Bytes || !isInt<13>(Bytes->getSExtValue()))
+    return false;
+
+  // Inbounds byte-layout accesses cannot wrap the 29-bit byte address.
+  // Within the object, the displacement is linear in native bit addresses.
+  SDLoc DL(Address);
+  SDValue ByteBase = Address.getOperand(0);
+  Base = getNativeAddress(ByteBase);
+  if (!Base)
+    Base = SDValue(
+        CurDAG->getMachineNode(TMS340::RLri, DL, MVT::i32, ByteBase,
+                               CurDAG->getTargetConstant(3, DL, MVT::i32)),
+        0);
+  Offset = CurDAG->getTargetConstant(Bytes->getAPIntValue() << 3, DL, MVT::i32);
+  return true;
+}
+
 void TMS340ISel::Select(SDNode *Node) {
   if (Node->isMachineOpcode()) {
     Node->setNodeId(-1);
@@ -1224,6 +1263,22 @@ void TMS340ISel::Select(SDNode *Node) {
   }
   SDLoc DL(Node);
   switch (Node->getOpcode()) {
+  case ISD::LOAD: {
+    auto *Load = cast<LoadSDNode>(Node);
+    if (Load->getAddressSpace() || Load->getMemoryVT() != MVT::i32 ||
+        Load->getAddressingMode() != ISD::UNINDEXED)
+      break;
+    SDValue Base, Offset;
+    if (!selectNativeOffset(Load->getBasePtr(), Base, Offset))
+      break;
+    MachineMemOperand *MMO = Load->getMemOperand();
+    SDNode *Selected = CurDAG->SelectNodeTo(
+        Node, TMS340::MOVEmor, MVT::i32, MVT::Other,
+        {Base, Offset, CurDAG->getTargetConstant(1, DL, MVT::i32),
+         Load->getChain()});
+    CurDAG->setNodeMemRefs(cast<MachineSDNode>(Selected), {MMO});
+    return;
+  }
   case ISD::GlobalAddress: {
     auto *Global = cast<GlobalAddressSDNode>(Node);
     int32_t BitOffset = uint32_t(Global->getOffset()) << 3;
@@ -1267,8 +1322,9 @@ void TMS340ISel::Select(SDNode *Node) {
                          Node->getOperand(0));
     return;
   default:
-    SelectCode(Node);
+    break;
   }
+  SelectCode(Node);
 }
 
 char TMS340ISelLegacy::ID = 0;

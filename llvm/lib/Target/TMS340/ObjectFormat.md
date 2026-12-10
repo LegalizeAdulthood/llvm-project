@@ -115,6 +115,28 @@ and omit `--steps` and `--report-cycles`. See the SMS command on page
 11-111 of the 1987 [TI assembly tools guide][ti-guides] for the saved
 clock field.
 
+## TMS340 instruction selection benchmarks
+
+The [kernels][tuning-kernels] and their [driver][tuning-driver] compile
+separately with `-O2 -ffreestanding -fno-unroll-loops`. Link with
+[tuning-layout.cmd][tuning-layout], the TI startup, and the target
+runtime, as in the two `tuning-run` tests. Both CPUs must return 42.
+Set `BENCH` when compiling the driver to isolate a workload.
+
+| Optimization | CPU | Linked `.text` bytes | Instructions | Cycles |
+| --- | --- | ---: | ---: | ---: |
+| Load offset | 34010 | 1348 to 1340 | 2178 to 1983 | 5760 to 5623 |
+
+The paired runs use the same driver and change the named instruction
+sequence in the kernel. Instruction counts stop on the first arrival
+at `DONE`. Cycles come from GSPSIM on TMS34010 or MAME on TMS34020.
+
+[tuning-kernels]:
+  ../../../../clang/test/CodeGen/TMS340/Inputs/tuning-kernels.c
+[tuning-driver]: ../../../../clang/test/CodeGen/TMS340/Inputs/tuning-main.c
+[tuning-layout]:
+  ../../../../clang/test/CodeGen/TMS340/Inputs/tuning-layout.cmd
+
 ## Experimental ELF load image
 
 With `-mattr=-ti-coff`, `llvm-mc` emits little-endian ELF32 relocatable

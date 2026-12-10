@@ -220,6 +220,9 @@ def NegateKImm : SDNodeXForm<imm, [{
 def NegativeKImm : ImmLeaf<i32, [{ return Imm >= -32 && Imm <= -1; }]>;
 def : Pat<(add i32:$src, NegativeKImm:$imm),
           (SUBK $src, (NegateKImm imm:$imm))>;
+def : Pat<(ptradd i32:$src, AddKImm:$imm), (ADDK $src, (i32 imm:$imm))>;
+def : Pat<(ptradd i32:$src, NegativeKImm:$imm),
+          (SUBK $src, (NegateKImm imm:$imm))>;
 
 def ComplementedBitIndex : Operand<i32> {
   let EncoderMethod = "encodeComplementedImmediate";
@@ -334,6 +337,7 @@ class ArithRR<bits<7> Opcode, string Mnemonic>
 
 def ADDrr : ArithRR<0b0100000, "ADD">;
 def : Pat<(add GR32:$lhs, GR32:$rhs), (ADDrr $lhs, $rhs)>;
+def : Pat<(ptradd i32:$ptr, i32:$offset), (ADDrr $ptr, $offset)>;
 def ADDCrr : ArithRR<0b0100001, "ADDC">;
 def SUBrr : ArithRR<0b0100010, "SUB">;
 def : Pat<(sub GR32:$lhs, GR32:$rhs), (SUBrr $lhs, $rhs)>;
