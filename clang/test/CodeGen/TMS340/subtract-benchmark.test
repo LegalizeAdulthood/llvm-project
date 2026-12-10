@@ -5,5 +5,5 @@
 # RUN: %python %S/Inputs/run-answer.py tms34010 llvm-mc %t.obj --steps 166 --report-cycles | FileCheck %s --check-prefix=CYCLES
 
 # COFF: magic=0090 {{.*}} flags=0110
-# COFF-NEXT: .text {{.*}} bits=528 raw=
-# CYCLES: GSPSIM cycles: {{[0-9]+}}
+# COFF-NEXT: .text {{.*}} bits=512 raw=
+# CYCLES: GSPSIM cycles: 386

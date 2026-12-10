@@ -23,3 +23,27 @@ unsigned count_reads(const volatile unsigned *port, unsigned n) {
     sum += *port;
   return sum;
 }
+
+#define NOPS_4 "NOP\n\tNOP\n\tNOP\n\tNOP\n\t"
+#define NOPS_8 NOPS_4 NOPS_4
+#define NOPS_16 NOPS_8 NOPS_8
+#define NOPS_24 NOPS_16 NOPS_8
+#define NOP "NOP\n\t"
+
+unsigned count_reads_near(const volatile unsigned *port, unsigned n) {
+  unsigned sum = 0;
+  while (n--) {
+    sum += *port;
+    __asm__ volatile(NOPS_24 NOP);
+  }
+  return sum;
+}
+
+unsigned count_reads_far(const volatile unsigned *port, unsigned n) {
+  unsigned sum = 0;
+  while (n--) {
+    sum += *port;
+    __asm__ volatile(NOPS_24 NOP NOP);
+  }
+  return sum;
+}

@@ -48,7 +48,9 @@ static int stream(void) {
 static int loops(void) {
   port = 7;
   return count_reads(&port, 0) == 0 && count_reads(&port, 1) == 7 &&
-         count_reads(&port, 64) == 448;
+         count_reads(&port, 64) == 448 &&
+         count_reads_near(&port, 64) == 448 &&
+         count_reads_far(&port, 64) == 448;
 }
 
 #ifndef BENCH

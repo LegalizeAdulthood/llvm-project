@@ -13,3 +13,5 @@ void write_far(unsigned *p, unsigned value);
 unsigned scan_words(const volatile unsigned *p, unsigned n,
                     const volatile unsigned **end);
 unsigned count_reads(const volatile unsigned *port, unsigned n);
+unsigned count_reads_near(const volatile unsigned *port, unsigned n);
+unsigned count_reads_far(const volatile unsigned *port, unsigned n);

@@ -1308,7 +1308,8 @@ bool TMS340CountedBranch::runOnMachineFunction(MachineFunction &MF) {
     auto Bytes = countLoopPrefix(MBB, *Dec, TII);
     if (!Bytes || *Bytes > 65532)
       continue;
-    BuildMI(MBB, Branch, Branch->getDebugLoc(), TII.get(TMS340::DSJ))
+    unsigned Opcode = *Bytes + 2 <= 62 ? TMS340::DSJS : TMS340::DSJ;
+    BuildMI(MBB, Branch, Branch->getDebugLoc(), TII.get(Opcode))
         .add(Dec->getOperand(0))
         .add(Dec->getOperand(1))
         .addMBB(&MBB);

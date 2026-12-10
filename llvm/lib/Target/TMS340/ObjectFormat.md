@@ -87,11 +87,11 @@ seed. Its computed word must be `0x663c26dd` for the linked image to
 return 42. Both TMS340 CPUs use `SUBK` for subtraction by 1 through 32
 when SelectionDAG represents it as addition of a negative constant.
 
-| Measurement | Before | After |
-| --- | ---: | ---: |
-| Benchmark TI COFF `.text` bytes, both CPUs | 78 | 70 |
-| TMS34010 instructions from START to DONE | 354 | 260 |
-| TMS34010 GSPSIM clock cycles from START to DONE | 731 | 534 |
+| Measurement | Baseline | SUBK | SUBK and DSJS |
+| --- | ---: | ---: | ---: |
+| Benchmark TI COFF `.text` bytes, both CPUs | 78 | 70 | 64 |
+| TMS34010 instructions from START to DONE | 354 | 260 | 166 |
+| TMS34010 GSPSIM clock cycles from START to DONE | 731 | 534 | 386 |
 
 Run these commands from the source root with the built tools on PATH.
 Set `TMS340_TI_TOOLS`, `TMS340_DOSBOX`, and `TMS340_GSPSIM` for the
@@ -105,11 +105,12 @@ clang --target=tms340-unknown-none -mcpu=tms34010 -ffreestanding \
   clang/test/CodeGen/TMS340/Inputs/subtract-benchmark.c -o subtract.obj
 python llvm/test/MC/TMS340/Inputs/print-ti-coff.py subtract.obj
 python clang/test/CodeGen/TMS340/Inputs/run-answer.py \
-  tms34010 llvm-mc subtract.obj --steps 260 --report-cycles
+  tms34010 llvm-mc subtract.obj --steps 166 --report-cycles
 ```
 
-Build the baseline compiler at commit `de9c92aac39d` and compile this
-fixture with it. Use `--steps 354` for the before measurement.
+Build the baseline compiler at commit `de9c92aac39d` and use `--steps 354`.
+Build at `9965ffe2097c` and use `--steps 260` to measure the SUBK change
+on its own.
 For TMS34020, set `TMS340_MAME`, substitute `tms34020` in the commands,
 and omit `--steps` and `--report-cycles`. See the SMS command on page
 11-111 of the 1987 [TI assembly tools guide][ti-guides] for the saved
@@ -130,6 +131,7 @@ Set `BENCH` when compiling the driver to isolate a workload.
 | Native cursor | 34010 | 1404 to 1396 | 1181 to 921 | 2486 to 2217 |
 | Postincrement load | 34010 | 1396 to 1394 | 921 to 856 | 2217 to 2210 |
 | DSJ | 34010 | 1352 to 1348 | 4702 to 4574 | 6957 to 6820 |
+| DSJS | 34010 | 1350 to 1348 | 4574 to 4574 | 6883 to 6820 |
 
 The paired runs use the same driver and change the named instruction
 sequence in the kernel. Instruction counts stop on the first arrival
