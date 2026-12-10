@@ -3278,6 +3278,11 @@ void CodeGenModule::SetLLVMFunctionAttributesForDefinition(GlobalDecl GD,
     return;
   }
 
+  if (D->hasAttr<TMS340InterruptAttr>()) {
+    B.addAttribute("tms340-interrupt");
+    B.addAttribute(llvm::Attribute::NoInline);
+  }
+
   // Handle SME attributes that apply to function definitions,
   // rather than to function prototypes.
   if (D->hasAttr<ArmLocallyStreamingAttr>())

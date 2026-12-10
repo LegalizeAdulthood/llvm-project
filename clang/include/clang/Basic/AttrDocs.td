@@ -3526,6 +3526,18 @@ the type is not supported for that value of `__riscv_v_fixed_vlen`.
 }];
 }
 
+def TMS340InterruptDocs : Documentation {
+  let Category = DocCatFunction;
+  let Content = [{
+The TMS340 ``interrupt`` attribute marks a ``void (void)`` function as an
+interrupt entry point. Install its address in the appropriate vector.
+This function uses the interrupted stacks, preserves the registers, and
+returns with ``RETI``. Call ordinary functions from the handler as usual.
+Invoke the handler through a hardware interrupt or a nonzero software
+trap with a stacked return context.
+  }];
+}
+
 def AVRInterruptDocs : Documentation {
   let Category = DocCatFunction;
   let Heading = "interrupt (AVR)";

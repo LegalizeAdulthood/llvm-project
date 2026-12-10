@@ -6758,11 +6758,34 @@ BTFDeclTagAttr *Sema::mergeBTFDeclTagAttr(Decl *D, const BTFDeclTagAttr &AL) {
   return ::new (Context) BTFDeclTagAttr(Context, AL, AL.getBTFDeclTag());
 }
 
+static void handleTMS340InterruptAttr(Sema &S, Decl *D, const ParsedAttr &AL) {
+  if (!AL.checkExactlyNumArgs(S, 0))
+    return;
+  const auto *FD = dyn_cast<FunctionDecl>(D);
+  if (!FD) {
+    S.Diag(AL.getLoc(), diag::err_attribute_wrong_decl_type_str)
+        << AL << AL.isRegularKeywordAttribute() << "functions";
+    return;
+  }
+  const auto *Proto = FD->getType()->getAs<FunctionProtoType>();
+  const auto *Method = dyn_cast<CXXMethodDecl>(FD);
+  if (!Proto || !Proto->getReturnType()->isVoidType() ||
+      Proto->getNumParams() || Proto->isVariadic() ||
+      (Method && Method->isInstance())) {
+    S.Diag(AL.getLoc(), diag::err_tms340_interrupt_signature);
+    return;
+  }
+  D->addAttr(TMS340InterruptAttr::Create(S.Context, AL));
+}
+
 static void handleInterruptAttr(Sema &S, Decl *D, const ParsedAttr &AL) {
   // Dispatch the interrupt attribute based on the current target.
   switch (S.Context.getTargetInfo().getTriple().getArch()) {
   case llvm::Triple::msp430:
     S.MSP430().handleInterruptAttr(D, AL);
+    break;
+  case llvm::Triple::tms340:
+    handleTMS340InterruptAttr(S, D, AL);
     break;
   case llvm::Triple::mipsel:
   case llvm::Triple::mips:

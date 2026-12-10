@@ -487,6 +487,7 @@ def TargetLoongArch : TargetArch<["loongarch32", "loongarch64"]>;
 def TargetMips32 : TargetArch<["mips", "mipsel"]>;
 def TargetAnyMips : TargetArch<["mips", "mipsel", "mips64", "mips64el"]>;
 def TargetMSP430 : TargetArch<["msp430"]>;
+def TargetTMS340 : TargetArch<["tms340"]>;
 def TargetM68k : TargetArch<["m68k"]>;
 def TargetRISCV : TargetArch<["riscv32", "riscv64", "riscv32be", "riscv64be"]>;
 def TargetX86 : TargetArch<["x86"]>;
@@ -1091,6 +1092,13 @@ def AVRInterrupt : InheritableAttr, TargetSpecificAttr<TargetAVR> {
   let Subjects = SubjectList<[Function]>;
   let ParseKind = "Interrupt";
   let Documentation = [AVRInterruptDocs];
+}
+
+def TMS340Interrupt : InheritableAttr, TargetSpecificAttr<TargetTMS340> {
+  let Spellings = [GCC<"interrupt">];
+  let Subjects = SubjectList<[Function], ErrorDiag>;
+  let ParseKind = "Interrupt";
+  let Documentation = [TMS340InterruptDocs];
 }
 
 def AVRSignal : InheritableAttr, TargetSpecificAttr<TargetAVR> {
@@ -2335,6 +2343,9 @@ def Naked : InheritableAttr {
   let Subjects = SubjectList<[Function]>;
   let Documentation = [Undocumented];
 }
+
+def : MutualExclusions<[TMS340Interrupt, Naked]>;
+def : MutualExclusions<[TMS340Interrupt, AlwaysInline]>;
 
 def NeonPolyVectorType : TypeAttr {
   let Spellings = [Clang<"neon_polyvector_type">];

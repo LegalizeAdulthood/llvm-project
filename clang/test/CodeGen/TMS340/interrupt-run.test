@@ -1,0 +1,6 @@
+# REQUIRES: tms340-registered-target, tms340-gspsim
+
+# RUN: %clang --target=tms340-unknown-none -mcpu=tms34010 -ffreestanding -O0 -mllvm -verify-machineinstrs -c %S/interrupt.c -o %t.o0.obj
+# RUN: %python %S/Inputs/run-answer.py tms34010 llvm-mc %t.o0.obj --probe %S/Inputs/interrupt-probe.s --layout-file %S/Inputs/interrupt-layout.cmd
+# RUN: %clang --target=tms340-unknown-none -mcpu=tms34010 -ffreestanding -O2 -mllvm -verify-machineinstrs -c %S/interrupt.c -o %t.o2.obj
+# RUN: %python %S/Inputs/run-answer.py tms34010 llvm-mc %t.o2.obj --probe %S/Inputs/interrupt-probe.s --layout-file %S/Inputs/interrupt-layout.cmd

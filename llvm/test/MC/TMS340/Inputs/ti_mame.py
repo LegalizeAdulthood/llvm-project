@@ -14,9 +14,9 @@ def _run_mame(mame, work, *args):
     )
 
 
-def _write_boot_roms(mame, work):
-    # Use the machine's CPU and RAM map with synthetic reset code.
-    # The program ROM lanes execute JRUC $ until the test transfers control.
+def _write_boot_roms(mame, work, trap1=0):
+    # Boot into a self-loop at FFFFFFA0, leaving FFFFFFC0 for TRAP 1.
+    # The program ROMs hold the low and high halves of each 32-bit word.
     xml = _run_mame(mame, work, "-listxml").stdout
     roms = work / "roms" / "btoads"
     roms.mkdir(parents=True)
@@ -24,14 +24,14 @@ def _write_boot_roms(mame, work):
         name = rom.attrib["name"]
         data = bytearray(int(rom.attrib["size"]))
         if name == "btc0-p0.u120":
-            struct.pack_into("<HH", data, len(data) - 4, 0xC0FF, 0xFFC0)
+            struct.pack_into("<HHH", data, len(data) - 6,
+                             0xC0FF, trap1 & 0xFFFF, 0xFFA0)
         elif name == "btc0-p1.u121":
-            struct.pack_into("<H", data, len(data) - 2, 0xFFFF)
+            struct.pack_into("<HH", data, len(data) - 4, trap1 >> 16, 0xFFFF)
         (roms / name).write_bytes(data)
 
 
 def run_mame_image(mame, work, image, registers, addresses):
-    _write_boot_roms(mame, work)
     payload = image.read_bytes()
     entry = struct.unpack_from("<I", payload, 36)[0]
     count = struct.unpack_from("<H", payload, 2)[0]
@@ -41,13 +41,22 @@ def run_mame_image(mame, work, image, registers, addresses):
         'local cpu = machine.devices[":maincpu"]',
         'local mem = cpu.spaces["program"]',
     ]
+    trap1 = 0
     for i in range(count):
-        _, _, addr, bits, raw, *_ = section.unpack_from(payload, 48 + i * section.size)
+        name, _, addr, bits, raw, *_ = section.unpack_from(
+            payload, 48 + i * section.size
+        )
         if not raw:
             continue
         data = payload[raw:raw + (bits + 7) // 8]
+        if name.rstrip(b"\0") == b".trap":
+            if addr != 0xFFFFFFC0 or bits != 32:
+                raise RuntimeError("Expected one 32-bit TRAP 1 vector")
+            trap1, = struct.unpack("<I", data)
+            continue
         for word_index, (word,) in enumerate(struct.iter_unpack("<H", data)):
             commands.append(f"mem:write_u16({addr + 16 * word_index}, {word})")
+    _write_boot_roms(mame, work, trap1)
     registers = ", ".join(f'"{reg}"' for reg in registers)
     commands.extend([
         f'cpu.state["PC"].value = {entry}',

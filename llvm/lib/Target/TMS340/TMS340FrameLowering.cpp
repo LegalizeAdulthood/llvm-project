@@ -38,9 +38,18 @@ bool TMS340FrameLowering::hasFPImpl(const MachineFunction &MF) const {
   return false;
 }
 
+bool TMS340FrameLowering::isInterrupt(const MachineFunction &MF) {
+  return MF.getFunction().hasFnAttribute("tms340-interrupt");
+}
+
 void TMS340FrameLowering::determineCalleeSaves(MachineFunction &MF,
                                                BitVector &SavedRegs,
                                                RegScavenger *RS) const {
+  if (isInterrupt(MF)) {
+    // The interrupt frame saves both complete register banks.
+    SavedRegs.resize(MF.getSubtarget().getRegisterInfo()->getNumRegs());
+    return;
+  }
   TargetFrameLowering::determineCalleeSaves(MF, SavedRegs, RS);
   // The return handles both stack pointers independently of CSR spills.
   SavedRegs.reset(TMS340::SP);
@@ -113,6 +122,30 @@ void TMS340FrameLowering::processFunctionBeforeFrameFinalized(
     RS->addScavengingFrameIndex(MFI.CreateSpillStackObject(4, Align(4)));
 }
 
+static void emitInterruptRegisterTransfer(MachineBasicBlock &MBB,
+                                          MachineBasicBlock::iterator Where,
+                                          MCRegister SP, unsigned Opcode) {
+  const TargetSubtargetInfo &STI = MBB.getParent()->getSubtarget();
+  const TargetRegisterInfo &TRI = *STI.getRegisterInfo();
+  const bool Save = Opcode == TMS340::MMTM;
+  // MMTM masks are reversed relative to MMFM. Omit the shared SP.
+  MachineInstrBuilder Transfer =
+      BuildMI(MBB, Where, DebugLoc(), STI.getInstrInfo()->get(Opcode), SP)
+          .addReg(SP)
+          .addImm(Save ? 0xfffe : 0x7fff)
+          .setMIFlag(Save ? MachineInstr::FrameSetup
+                          : MachineInstr::FrameDestroy);
+  for (MCPhysReg Reg : *TRI.getRegClass(TMS340::GR32RegClassID)) {
+    const unsigned Encoding = TRI.getEncodingValue(Reg);
+    if ((Encoding & 15) == 15 ||
+        (Encoding & 16) != (TRI.getEncodingValue(SP) & 16))
+      continue;
+    if (Save)
+      MBB.addLiveIn(Reg);
+    Transfer.addReg(Reg, Save ? RegState::Implicit : RegState::ImplicitDefine);
+  }
+}
+
 void TMS340FrameLowering::emitPrologue(MachineFunction &MF,
                                        MachineBasicBlock &MBB) const {
   const MachineFrameInfo &MFI = MF.getFrameInfo();
@@ -121,11 +154,23 @@ void TMS340FrameLowering::emitPrologue(MachineFunction &MF,
         "TMS340 does not support dynamic program-stack allocation");
   if (MFI.getMaxAlign() > Align(4) || MFI.getStackSize() > UINT32_MAX / 8)
     reportFatalUsageError("unsupported TMS340 program-stack layout");
+  const TargetInstrInfo &TII = *MF.getSubtarget().getInstrInfo();
+  auto Where = MBB.begin();
+  if (isInterrupt(MF)) {
+    emitInterruptRegisterTransfer(MBB, Where, TMS340::SP, TMS340::MMTM);
+    emitInterruptRegisterTransfer(MBB, Where, TMS340::B15, TMS340::MMTM);
+    MBB.sortUniqueLiveIns();
+    BuildMI(MBB, Where, DebugLoc(), TII.get(TMS340::SETF))
+        .addImm(32)
+        .addImm(0)
+        .addImm(1)
+        .addReg(TMS340::Field1, RegState::ImplicitDefine)
+        .setMIFlag(MachineInstr::FrameSetup);
+  }
   if (!hasFP(MF))
     return;
 
-  const TargetInstrInfo &TII = *MF.getSubtarget().getInstrInfo();
-  auto Where = MBB.begin();
+  Where = MBB.begin();
   while (Where != MBB.end() && Where->getFlag(MachineInstr::FrameSetup))
     ++Where;
   BuildMI(MBB, Where, DebugLoc(), TII.get(TMS340::MOVErr), TMS340::A13)
@@ -146,6 +191,11 @@ void TMS340FrameLowering::emitEpilogue(MachineFunction &MF,
   const MachineFrameInfo &MFI = MF.getFrameInfo();
   const TargetInstrInfo &TII = *MF.getSubtarget().getInstrInfo();
   auto Where = MBB.getFirstTerminator();
+  if (isInterrupt(MF)) {
+    emitInterruptRegisterTransfer(MBB, Where, TMS340::B15, TMS340::MMFM);
+    emitInterruptRegisterTransfer(MBB, Where, TMS340::SP, TMS340::MMFM);
+    return;
+  }
   while (Where != MBB.begin() &&
          std::prev(Where)->getFlag(MachineInstr::FrameDestroy))
     --Where;

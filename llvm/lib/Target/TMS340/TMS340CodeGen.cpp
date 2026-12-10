@@ -50,6 +50,7 @@ void initializeTMS340AsmPrinterPass(PassRegistry &);
 namespace TMS340ISD {
 enum NodeType : unsigned {
   RET = ISD::BUILTIN_OP_END,
+  RETI,
   CALL,
   CALL_WIDE,
   SAVE_PROGRAM_SP,
@@ -835,6 +836,11 @@ SDValue TMS340TargetLowering::LowerFormalArguments(
   const Function &F = MF.getFunction();
   if (CC != CallingConv::C && CC != CallingConv::Fast)
     reportFatalUsageError("TMS340 code generation requires C calls");
+  if (TMS340FrameLowering::isInterrupt(MF) &&
+      (!F.getReturnType()->isVoidTy() || !F.arg_empty() || IsVarArg ||
+       F.hasFnAttribute(Attribute::Naked)))
+    reportFatalUsageError(
+        "TMS340 interrupt handler requires a framed void (void) function");
   if (Ins.size() != countStackArgWords(F.getFunctionType()->params()))
     reportFatalUsageError("unsupported TMS340 argument legalization");
 
@@ -899,7 +905,11 @@ TMS340TargetLowering::LowerReturn(SDValue Chain, CallingConv::ID, bool,
                                   const SmallVectorImpl<ISD::OutputArg> &Outs,
                                   const SmallVectorImpl<SDValue> &OutVals,
                                   const SDLoc &DL, SelectionDAG &DAG) const {
-  const Function &F = DAG.getMachineFunction().getFunction();
+  const MachineFunction &MF = DAG.getMachineFunction();
+  if (TMS340FrameLowering::isInterrupt(MF))
+    return DAG.getNode(TMS340ISD::RETI, DL, MVT::Other, Chain);
+
+  const Function &F = MF.getFunction();
   Type *RetTy = F.getReturnType();
   bool SavesSTK = F.isVarArg() || !F.arg_empty() || RetTy->isFloatTy() ||
                   RetTy->isDoubleTy();
@@ -1077,6 +1087,8 @@ const char *TMS340TargetLowering::getTargetNodeName(unsigned Opcode) const {
   switch (Opcode) {
   case TMS340ISD::RET:
     return "TMS340ISD::RET";
+  case TMS340ISD::RETI:
+    return "TMS340ISD::RETI";
   case TMS340ISD::CALL:
     return "TMS340ISD::CALL";
   case TMS340ISD::CALL_WIDE:

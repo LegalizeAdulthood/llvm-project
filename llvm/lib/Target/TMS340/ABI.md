@@ -327,13 +327,30 @@ object. A zero pointer requests only the quotient.
 
 ## Interrupts and runtime
 
-- The ISA saves PC and ST on interrupt entry. Use `RETI` to restore
-  both. Save every register the handler or its callees may clobber,
-  including A8, and balance both stacks. Establish the ordinary
-  field-1 state before calling C. On resumption restore the entire
-  interrupted status, including both fields. SPVU005A section 5.5
-  distinguishes reset startup from ordinary handlers. See also
-  SPVU001A section 3.3.1.2 and SPVU019 sections 3.9.1.2 and 6.5.
+- Declare a vector entry point with
+  `__attribute__((interrupt)) void handler(void)`. Clang records the
+  entry ABI as the LLVM function attribute `"tms340-interrupt"`.
+  Install the function address in the appropriate vector. Call
+  ordinary C helpers from the handler and enter the handler through
+  the vector. Use separate reset startup code to initialize the stacks.
+- Hardware stacks PC and ST on ordinary interrupt entry. The compiler
+  saves A0-A14 and B0-B14 on the system stack, including the A8/A9
+  result registers and A14 program-stack pointer. It establishes
+  zero-extended 32-bit field 1 before entering the C body. The frame
+  restores both banks before `RETI` restores PC and the complete ST,
+  including the arithmetic flags, interrupt enable and both fields.
+  TI specifies register preservation in SPVU005A section 5.5.
+  See also SPVU001A section 3.3.1.2 and SPVU019 sections 3.9.1.2 and 6.5.
+- Handlers borrow the interrupted A14 and SP. Budget at least 128 bytes
+  on the system stack per entry for both banks and the basic hardware
+  frame, plus the handler's calls and any extra hardware restart state.
+  The program stack needs space for the handler's local and outgoing
+  frames. The compiler leaves maskable interrupts disabled by entry.
+  Firmware that enables nesting must reserve space for every level
+  and handle reentrancy. Reset and unstacked NMI use separate entry code.
+- The linked execution fixture uses `TRAP 1` on both CPUs to enter
+  with nondefault field widths. It checks the exact interrupted
+  status, live registers in both banks, and the resumed C result.
 - TI startup initializes both stacks before calling `_main`.
   Legacy `c_int00` serves as the reset entry. `.cinit` records
   describe data to copy to RAM, with a size in words and a

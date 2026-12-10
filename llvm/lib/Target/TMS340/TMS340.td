@@ -81,6 +81,9 @@ def TMS340Ret : SDNode<"TMS340ISD::RET",
                       SDTypeProfile<0, 1, [SDTCisVT<0, i32>]>,
                       [SDNPHasChain, SDNPOptInGlue, SDNPVariadic]>;
 
+def TMS340RetI : SDNode<"TMS340ISD::RETI", SDTypeProfile<0, 0, []>,
+                       [SDNPHasChain]>;
+
 def TMS340Call : SDNode<"TMS340ISD::CALL",
                        SDTypeProfile<0, 1, [SDTCisVT<0, i32>]>,
                        [SDNPHasChain, SDNPOutGlue, SDNPVariadic, SDNPMayStore]>;
@@ -964,7 +967,10 @@ class InterruptReturn<bits<16> Word, string Mnemonic>
   let isBarrier = 1;
 }
 
-def RETI : InterruptReturn<0x0940, "RETI">;
+def RETI : InterruptReturn<0x0940, "RETI"> {
+  let Defs = [SP, ST, Field0, Field1];
+  let Pattern = [(TMS340RetI)];
+}
 
 def RETM : InterruptReturn<0x0860, "RETM"> {
   let Predicates = [HasTMS34020];
