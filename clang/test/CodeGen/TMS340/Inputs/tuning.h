@@ -17,4 +17,5 @@ unsigned count_reads_near(const volatile unsigned *port, unsigned n);
 unsigned count_reads_far(const volatile unsigned *port, unsigned n);
 unsigned compare_score(int signed_value, unsigned unsigned_value);
 void copy_words32(unsigned *out, const unsigned *in);
+void copy_words128(unsigned *out, const unsigned *in);
 void copy_bytes32(unsigned char *out, const unsigned char *in);

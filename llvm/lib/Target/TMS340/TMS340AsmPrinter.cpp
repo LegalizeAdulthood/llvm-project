@@ -25,6 +25,7 @@
 #include "llvm/MC/MCContext.h"
 #include "llvm/MC/MCExpr.h"
 #include "llvm/MC/MCInst.h"
+#include "llvm/MC/MCInstBuilder.h"
 #include "llvm/MC/MCRegisterInfo.h"
 #include "llvm/MC/MCSectionELF.h"
 #include "llvm/MC/MCStreamer.h"
@@ -52,6 +53,7 @@ public:
   StringRef getPassName() const override { return "TMS340 Assembly Printer"; }
   void emitStartOfAsmFile(Module &M) override;
   void emitInstruction(const MachineInstr *MI) override;
+  void emitCopyBlock128(const MachineInstr &MI);
   bool PrintAsmOperand(const MachineInstr *MI, unsigned OpNo,
                        const char *ExtraCode, raw_ostream &OS) override;
   void emitGlobalVariable(const GlobalVariable *GV) override;
@@ -139,9 +141,26 @@ static unsigned getCompareOpcode(const MachineInstr &MI) {
   }
 }
 
+void TMS340AsmPrinter::emitCopyBlock128(const MachineInstr &MI) {
+  EmitToStreamer(*OutStreamer, MCInstBuilder(TMS340::MOVErr)
+                                   .addReg(TMS340::B0)
+                                   .addReg(MI.getOperand(0).getReg()));
+  EmitToStreamer(*OutStreamer, MCInstBuilder(TMS340::MOVErr)
+                                   .addReg(TMS340::B2)
+                                   .addReg(MI.getOperand(1).getReg()));
+  EmitToStreamer(*OutStreamer,
+                 MCInstBuilder(TMS340::MOVIW).addReg(TMS340::B7).addImm(1024));
+  EmitToStreamer(*OutStreamer,
+                 MCInstBuilder(TMS340::BLMOVE).addImm(0).addImm(0));
+}
+
 void TMS340AsmPrinter::emitInstruction(const MachineInstr *MI) {
   TMS340_MC::verifyInstructionPredicates(MI->getOpcode(),
                                          getSubtargetInfo().getFeatureBits());
+  if (MI->getOpcode() == TMS340::CopyBlock128) {
+    emitCopyBlock128(*MI);
+    return;
+  }
   unsigned Opcode = getFieldMoveOpcode(MI->getOpcode());
   bool UsesField0 = Opcode != MI->getOpcode();
   unsigned NumOperands = MI->getNumExplicitOperands();

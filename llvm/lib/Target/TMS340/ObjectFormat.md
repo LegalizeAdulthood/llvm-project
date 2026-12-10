@@ -122,7 +122,20 @@ The [kernels][tuning-kernels] and their [driver][tuning-driver] compile
 separately with `-O2 -ffreestanding -fno-unroll-loops`. Link with
 [tuning-layout.cmd][tuning-layout], the TI startup, and the target
 runtime, as in the two `tuning-run` tests. Both CPUs must return 42.
-Set `BENCH` when compiling the driver to isolate a workload.
+Use `-DBENCH=28`, `29`, `30`, `32`, `34`, `35`, or `36` on
+the driver to isolate a workload. The stream and countdown workloads
+also measure postincrement and the short countdown branch.
+
+The table changes only the named instructions in the kernel. It
+compares the folded load and store with the sequences from
+`9965ffe2097c`, the native cursor with a per-access byte conversion,
+and postincrement with a separate 32-bit load and add. The countdown
+comparisons substitute the decrement, compare, and branch for the
+long form, and the long form for the short form at 25 NOPs. The
+compare baseline uses `CMPI`. The copy baselines use separate loads and
+stores for 32 bytes and the scalar runtime `memcpy` for 128 bytes.
+The fallback for unaligned and volatile copies uses generic
+load/store lowering, which can use unaligned 32-bit fields on TMS340.
 
 | Optimization | CPU | Linked `.text` bytes | Instructions | Cycles |
 | --- | --- | ---: | ---: | ---: |
@@ -134,10 +147,23 @@ Set `BENCH` when compiling the driver to isolate a workload.
 | DSJS | 34010 | 1350 to 1348 | 4574 to 4574 | 6883 to 6820 |
 | CMPK | 34020 | 982 to 974 | 3181 to 3181 | 6512 to 6314 |
 | 32-byte copy | 34010 | 1530 to 1514 | 1722 to 1712 | 3959 to 3917 |
+| BLMOVE | 34020 | 1536 to 1238 | 3386 to 1828 | 5149 to 3040 |
 
-The paired runs use the same driver and change the named instruction
-sequence in the kernel. Instruction counts stop on the first arrival
-at `DONE`. Cycles come from GSPSIM on TMS34010 or MAME on TMS34020.
+Count instructions from `START` to the first arrival at `DONE`. The
+34010 cycles come from one GSPSIM run at that instruction count. The
+34020 cycles are MAME's `totalcycles` difference between those
+addresses. The BLMOVE measurement includes setup and the saves and
+restores of B0, B2, and B7.
+
+The combined driver serves as a correctness check. Compared with
+`9965ffe2097c`, it executed 21,436 to 19,729 instructions on 34010 and
+21,436 to 18,171 on 34020. The combined 34010 image shrank from 2,854
+to 2,644 bytes of `.text`, while GSPSIM cycles increased from 49,218
+to 55,945. GSPSIM spent 11,010 versus 19,628 cycles from the first
+compare call to the first copy call. The TMS34010 compare kernel's
+assembly was identical and its linked address changed. The 34020
+image shrank from 2,854 to 2,314 bytes of `.text` and MAME cycles
+fell from 35,980 to 32,279.
 
 [tuning-kernels]:
   ../../../../clang/test/CodeGen/TMS340/Inputs/tuning-kernels.c

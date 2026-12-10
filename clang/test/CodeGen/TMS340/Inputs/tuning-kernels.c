@@ -59,6 +59,11 @@ void copy_words32(unsigned *out, const unsigned *in) {
                    __builtin_assume_aligned(in, 4), 32);
 }
 
+void copy_words128(unsigned *out, const unsigned *in) {
+  __builtin_memcpy(__builtin_assume_aligned(out, 4),
+                   __builtin_assume_aligned(in, 4), 128);
+}
+
 void copy_bytes32(unsigned char *out, const unsigned char *in) {
   __builtin_memcpy(out, in, 32);
 }

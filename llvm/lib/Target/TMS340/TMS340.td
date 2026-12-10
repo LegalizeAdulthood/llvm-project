@@ -800,6 +800,22 @@ def BLMOVE : Instruction {
   let Inst{0} = dst;
 }
 
+// Keep the address inputs in file A until the printer emits the cross-file
+// register moves. The memory instructions can only address one file.
+def CopyBlock128 : Instruction {
+  let Namespace = "TMS340";
+  let isPseudo = 1;
+  let isCodeGenOnly = 1;
+  let Size = 10;
+  let OutOperandList = (outs);
+  let InOperandList = (ins GR32:$src, GR32:$dst);
+  let Predicates = [HasTMS34020];
+  let Defs = [B0, B2, B7, ST];
+  let mayLoad = 1;
+  let mayStore = 1;
+  let hasSideEffects = 0;
+}
+
 let Predicates = [HasTMS34020] in {
   def VBLTBL : PixelBlockWrite<0x0857, "VBLT\tB, L", [B0, B1, B2, B3, B7],
                                 [B0, B2, B14]>;

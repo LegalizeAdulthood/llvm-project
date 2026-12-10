@@ -86,13 +86,17 @@ bool TMS340FrameLowering::spillCalleeSavedRegisters(
     ArrayRef<CalleeSavedInfo> CSI, const TargetRegisterInfo *) const {
   MachineFunction &MF = *MBB.getParent();
   const TargetInstrInfo &TII = *MF.getSubtarget().getInstrInfo();
+  const TargetRegisterInfo &TRI = *MF.getSubtarget().getRegisterInfo();
   for (const CalleeSavedInfo &Save : CSI) {
+    // The stack pointer is shared, but MOVE encodes the file of its base.
+    const MCRegister SP =
+        TRI.getEncodingValue(Save.getReg()) & 16 ? TMS340::B15 : TMS340::SP;
     auto *MMO = MF.getMachineMemOperand(
         MachinePointerInfo::getFixedStack(MF, Save.getFrameIdx()),
         MachineMemOperand::MOStore, 4, Align(4));
-    BuildMI(MBB, Where, DebugLoc(), TII.get(TMS340::MOVErmd), TMS340::SP)
+    BuildMI(MBB, Where, DebugLoc(), TII.get(TMS340::MOVErmd), SP)
         .addReg(Save.getReg())
-        .addReg(TMS340::SP)
+        .addReg(SP)
         .addImm(1)
         .addMemOperand(MMO)
         .setMIFlag(MachineInstr::FrameSetup);
@@ -105,13 +109,16 @@ bool TMS340FrameLowering::restoreCalleeSavedRegisters(
     MutableArrayRef<CalleeSavedInfo> CSI, const TargetRegisterInfo *) const {
   MachineFunction &MF = *MBB.getParent();
   const TargetInstrInfo &TII = *MF.getSubtarget().getInstrInfo();
+  const TargetRegisterInfo &TRI = *MF.getSubtarget().getRegisterInfo();
   for (const CalleeSavedInfo &Save : reverse(CSI)) {
+    const MCRegister SP =
+        TRI.getEncodingValue(Save.getReg()) & 16 ? TMS340::B15 : TMS340::SP;
     auto *MMO = MF.getMachineMemOperand(
         MachinePointerInfo::getFixedStack(MF, Save.getFrameIdx()),
         MachineMemOperand::MOLoad, 4, Align(4));
     BuildMI(MBB, Where, DebugLoc(), TII.get(TMS340::MOVEmpr), Save.getReg())
-        .addDef(TMS340::SP)
-        .addReg(TMS340::SP)
+        .addDef(SP)
+        .addReg(SP)
         .addImm(1)
         .addMemOperand(MMO)
         .setMIFlag(MachineInstr::FrameDestroy);

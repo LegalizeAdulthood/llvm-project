@@ -49,6 +49,19 @@
 
 # CHECK-LABEL: _copy_words32:
 # CHECK-COUNT-8: MOVE *{{A[0-9]+}}({{[0-9]+}}), *{{A[0-9]+}}({{[0-9]+}}), 1
+# CHECK-LABEL: _copy_words128:
+# GSP10-NOT: BLMOVE
+# GSP10: CALLA _memcpy
+# GSP20: MOVE B0, -*B15, 1
+# GSP20: MOVE B2, -*B15, 1
+# GSP20: MOVE B7, -*B15, 1
+# GSP20: MOVE {{A[0-9]+}}, B0
+# GSP20-NEXT: MOVE {{A[0-9]+}}, B2
+# GSP20-NEXT: MOVI 1024, B7, W
+# GSP20-NEXT: BLMOVE 0, 0
+# GSP20: MOVE *B15+, B7, 1
+# GSP20-NEXT: MOVE *B15+, B2, 1
+# GSP20-NEXT: MOVE *B15+, B0, 1
 # CHECK-LABEL: _copy_bytes32:
 # CHECK-NOT: BLMOVE
 # CHECK-NOT: MOVE *{{A[0-9]+.*}}, *{{A[0-9]+}}

@@ -11,3 +11,11 @@ define void @volatile_copy(ptr %dst, ptr %src) {
                                   i32 32, i1 true)
   ret void
 }
+
+define void @unaligned_block(ptr %dst, ptr %src) {
+; CHECK-LABEL: _unaligned_block:
+; CHECK-NOT: BLMOVE
+; CHECK: CALLA _memcpy
+  call void @llvm.memcpy.p0.p0.i32(ptr %dst, ptr %src, i32 128, i1 false)
+  ret void
+}

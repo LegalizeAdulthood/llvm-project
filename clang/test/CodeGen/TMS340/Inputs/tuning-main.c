@@ -4,6 +4,7 @@ static struct Row records[64];
 static unsigned far_words[1025];
 static unsigned words[64];
 static volatile unsigned port;
+
 static int loads(void) {
   unsigned sum = 0;
   for (unsigned i = 0; i != 64; ++i) {
@@ -64,14 +65,33 @@ static int compares(void) {
 static _Alignas(4) unsigned input[34];
 static _Alignas(4) unsigned output[34];
 
-static int copies(void) {
+static int copies(unsigned n) {
   for (unsigned i = 0; i != 34; ++i) {
     input[i] = 0x10203040u + i * 0x01010101u;
     output[i] = 0xabcdef01u;
   }
-  copy_words32(output + 1, input + 1);
+  if (n == 8)
+    copy_words32(output + 1, input + 1);
+  else {
+    unsigned saved_b0, saved_b2, saved_b7;
+    // These fixed B-file registers are reserved from general allocation.
+    __asm__ volatile("MOVE B0,%0\n\tMOVE B2,%1\n\tMOVE B7,%2\n\t"
+                     "MOVK 7,B0\n\tMOVK 11,B2\n\tMOVK 13,B7"
+                     : "=r"(saved_b0), "=r"(saved_b2), "=r"(saved_b7)
+                     :
+                     : "memory");
+    copy_words128(output + 1, input + 1);
+    unsigned b0, b2, b7;
+    __asm__ volatile("MOVE B0,%0\n\tMOVE B2,%1\n\tMOVE B7,%2\n\t"
+                     "MOVE %3,B0\n\tMOVE %4,B2\n\tMOVE %5,B7"
+                     : "=&r"(b0), "=&r"(b2), "=&r"(b7)
+                     : "r"(saved_b0), "r"(saved_b2), "r"(saved_b7)
+                     : "memory");
+    if (b0 != 7 || b2 != 11 || b7 != 13)
+      return 0;
+  }
   for (unsigned i = 0; i != 34; ++i) {
-    unsigned expected = i > 0 && i <= 8 ? input[i] : 0xabcdef01u;
+    unsigned expected = i > 0 && i <= n ? input[i] : 0xabcdef01u;
     if (output[i] != expected)
       return 0;
   }
@@ -100,9 +120,11 @@ int answer(void) {
   if (BENCH == 34)
     return compares() ? 42 : 0;
   if (BENCH == 35)
-    return copies() ? 42 : 0;
+    return copies(8) ? 42 : 0;
+  if (BENCH == 36)
+    return copies(32) ? 42 : 0;
   return loads() && stores() && stream() && loops() && compares() &&
-                 copies()
+                 copies(8) && copies(32)
              ? 42
              : 0;
 }

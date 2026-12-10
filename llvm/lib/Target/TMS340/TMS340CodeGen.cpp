@@ -785,12 +785,13 @@ static SDValue rotatePointer(SelectionDAG &DAG, const SDLoc &DL, SDValue Value,
 }
 
 bool TMS340SelectionDAGInfo::shouldPreferTargetMemcpy(
-    const SelectionDAG &, uint64_t Size, Align DstAlign, Align SrcAlign,
+    const SelectionDAG &DAG, uint64_t Size, Align DstAlign, Align SrcAlign,
     bool IsVolatile, unsigned DstAS, unsigned SrcAS) const {
   if (IsVolatile || DstAS || SrcAS || DstAlign < Align(4) ||
       SrcAlign < Align(4))
     return false;
-  return Size == 32;
+  return Size == 32 || (Size == 128 &&
+                        DAG.getSubtarget().hasFeature(TMS340::FeatureTMS34020));
 }
 
 SDValue TMS340SelectionDAGInfo::EmitTargetCodeForMemcpy(
@@ -822,6 +823,11 @@ SDValue TMS340SelectionDAGInfo::EmitTargetCodeForMemcpy(
     DAG.setNodeMemRefs(Copy, {Read, Write});
     return SDValue(Copy, 0);
   };
+
+  if (Bytes->getZExtValue() == 128)
+    return RecordCopy(DAG.getMachineNode(TMS340::CopyBlock128, DL, MVT::Other,
+                                         {NativeSrc, NativeDst, Chain}),
+                      0, 128);
 
   SDValue Field = DAG.getTargetConstant(1, DL, MVT::i32);
   for (unsigned Offset = 0; Offset != 32; Offset += 4) {
