@@ -544,7 +544,7 @@ unsigned TMS340InstrInfo::insertBranch(
   unsigned Count = FBB ? 2 : 1;
   if (BytesAdded)
     *BytesAdded =
-        get(Opcode).getSize() + (FBB ? get(TMS340::JRUC).getSize() : 0);
+        getInstSizeInBytes(*Branch) + (FBB ? get(TMS340::JRUC).getSize() : 0);
   return Count;
 }
 
@@ -573,6 +573,10 @@ bool TMS340InstrInfo::reverseBranchCondition(
 }
 
 unsigned TMS340InstrInfo::getInstSizeInBytes(const MachineInstr &MI) const {
+  if (MI.getOpcode() == TMS340::CmpWordBranch &&
+      MI.getMF()->getSubtarget().hasFeature(TMS340::FeatureTMS34020) &&
+      MI.getOperand(3).getImm() >= 1 && MI.getOperand(3).getImm() <= 32)
+    return 4;
   return MI.getDesc().getSize();
 }
 

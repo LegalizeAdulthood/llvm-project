@@ -132,6 +132,7 @@ Set `BENCH` when compiling the driver to isolate a workload.
 | Postincrement load | 34010 | 1396 to 1394 | 921 to 856 | 2217 to 2210 |
 | DSJ | 34010 | 1352 to 1348 | 4702 to 4574 | 6957 to 6820 |
 | DSJS | 34010 | 1350 to 1348 | 4574 to 4574 | 6883 to 6820 |
+| CMPK | 34020 | 982 to 974 | 3181 to 3181 | 6512 to 6314 |
 
 The paired runs use the same driver and change the named instruction
 sequence in the kernel. Instruction counts stop on the first arrival

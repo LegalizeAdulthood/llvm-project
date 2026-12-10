@@ -53,6 +53,14 @@ static int loops(void) {
          count_reads_far(&port, 64) == 448;
 }
 
+static int compares(void) {
+  unsigned total = 0;
+  for (unsigned i = 0; i != 64; ++i)
+    total += compare_score((int)i - 16, i);
+  return total == 217 && compare_score(-2147483647 - 1, ~0u) == 2 &&
+         compare_score(2147483647, 32) == 0;
+}
+
 #ifndef BENCH
 #define BENCH 0
 #endif
@@ -65,5 +73,7 @@ int answer(void) {
     return stream() ? 42 : 0;
   if (BENCH == 32)
     return loops() ? 42 : 0;
-  return loads() && stores() && stream() && loops() ? 42 : 0;
+  if (BENCH == 34)
+    return compares() ? 42 : 0;
+  return loads() && stores() && stream() && loops() && compares() ? 42 : 0;
 }

@@ -1,6 +1,6 @@
 # REQUIRES: tms340-registered-target
-# RUN: %clang --target=tms340 -mcpu=tms34010 -O2 -ffreestanding -fno-unroll-loops -S %S/Inputs/tuning-kernels.c -o - | FileCheck %s --check-prefixes=CHECK
-# RUN: %clang --target=tms340 -mcpu=tms34020 -O2 -ffreestanding -fno-unroll-loops -S %S/Inputs/tuning-kernels.c -o - | FileCheck %s --check-prefixes=CHECK
+# RUN: %clang --target=tms340 -mcpu=tms34010 -O2 -ffreestanding -fno-unroll-loops -S %S/Inputs/tuning-kernels.c -o - | FileCheck %s --check-prefixes=CHECK,GSP10
+# RUN: %clang --target=tms340 -mcpu=tms34020 -O2 -ffreestanding -fno-unroll-loops -S %S/Inputs/tuning-kernels.c -o - | FileCheck %s --check-prefixes=CHECK,GSP20
 
 # CHECK-LABEL: _read_field:
 # CHECK: MOVE *{{A[0-9]+}}(32), {{A[0-9]+}}, 1
@@ -36,3 +36,13 @@
 # CHECK: JREQ
 # CHECK-COUNT-26: NOP
 # CHECK: DSJ{{[ \t]}}
+
+# CHECK-LABEL: _compare_score:
+# CHECK: CMPI 33, {{A[0-9]+}}, W
+# CHECK: CMPI 0, {{A[0-9]+}}, W
+# GSP10: CMPI 32, {{A[0-9]+}}, W
+# GSP10: CMPI 1, {{A[0-9]+}}, W
+# GSP10: CMPI 16, {{A[0-9]+}}, W
+# GSP20: CMPK 32, {{A[0-9]+}}
+# GSP20: CMPK 1, {{A[0-9]+}}
+# GSP20: CMPK 16, {{A[0-9]+}}

@@ -47,3 +47,9 @@ unsigned count_reads_far(const volatile unsigned *port, unsigned n) {
   }
   return sum;
 }
+
+unsigned compare_score(int signed_value, unsigned unsigned_value) {
+  return (signed_value == 1) + 2 * (signed_value < 16) +
+         4 * (unsigned_value < 32) + 8 * (unsigned_value == 0) +
+         16 * (unsigned_value == 33);
+}

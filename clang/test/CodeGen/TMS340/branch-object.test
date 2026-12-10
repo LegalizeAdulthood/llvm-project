@@ -25,9 +25,9 @@
 
 # Forward and backward short jumps stay section-relative. Calls to the
 # defined C functions still need TI bit-address relocations.
-# SHORT: .text paddr=0 vaddr=0 bits=3056 {{.*}} reloc={{[0-9]+}}/11 line=0/0 flags=0420
-# SHORT: reloc address=1776 symbol=[[SUM:[0-9]+]] reserved=0 type=0011
-# SHORT-NEXT: reloc address=1904 symbol=[[SUM]] reserved=0 type=0011
+# SHORT: .text paddr=0 vaddr=0 bits=3040 {{.*}} reloc={{[0-9]+}}/11 line=0/0 flags=0420
+# SHORT: reloc address=1760 symbol=[[SUM:[0-9]+]] reserved=0 type=0011
+# SHORT-NEXT: reloc address=1888 symbol=[[SUM]] reserved=0 type=0011
 # SHORT: symbol [[SUM]] _signed_sum value=0 section=1 type=0 storage=2 aux=0
 # SHORT-DIS: JRLT $+288
 # SHORT-DIS: JRNE $-160

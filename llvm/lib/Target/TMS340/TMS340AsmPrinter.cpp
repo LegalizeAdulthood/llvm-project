@@ -121,12 +121,17 @@ static unsigned getFieldMoveOpcode(unsigned Opcode) {
   }
 }
 
-static unsigned getCompareOpcode(unsigned Opcode) {
-  switch (Opcode) {
+static unsigned getCompareOpcode(const MachineInstr &MI) {
+  switch (MI.getOpcode()) {
   case TMS340::CmpRegBranch:
     return TMS340::CMPrr;
-  case TMS340::CmpWordBranch:
-    return TMS340::CMPIW;
+  case TMS340::CmpWordBranch: {
+    const int64_t Value = MI.getOperand(3).getImm();
+    return MI.getMF()->getSubtarget().hasFeature(TMS340::FeatureTMS34020) &&
+                   Value >= 1 && Value <= 32
+               ? TMS340::CMPK
+               : TMS340::CMPIW;
+  }
   case TMS340::CmpLongBranch:
     return TMS340::CMPIL;
   default:
@@ -140,7 +145,7 @@ void TMS340AsmPrinter::emitInstruction(const MachineInstr *MI) {
   unsigned Opcode = getFieldMoveOpcode(MI->getOpcode());
   bool UsesField0 = Opcode != MI->getOpcode();
   unsigned NumOperands = MI->getNumExplicitOperands();
-  if (unsigned Compare = getCompareOpcode(Opcode)) {
+  if (unsigned Compare = getCompareOpcode(*MI)) {
     MCInst Cmp;
     Cmp.setOpcode(Compare);
     Cmp.addOperand(MCOperand::createReg(MI->getOperand(2).getReg()));
