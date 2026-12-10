@@ -912,9 +912,8 @@ TMS340TargetLowering::LowerReturn(SDValue Chain, CallingConv::ID, bool,
 
   const Function &F = MF.getFunction();
   Type *RetTy = F.getReturnType();
-  bool SavesSTK = F.isVarArg() || !F.arg_empty() || RetTy->isFloatTy() ||
-                  RetTy->isDoubleTy();
-  unsigned CleanupWords = SavesSTK ? 2 : 0;
+  unsigned CleanupWords =
+      TMS340FrameLowering::savesProgramStackPointer(F) ? 2 : 0;
   SDValue Cleanup = DAG.getTargetConstant(CleanupWords, DL, MVT::i32);
   if (Outs.empty())
     return DAG.getNode(TMS340ISD::RET, DL, MVT::Other, Chain, Cleanup);

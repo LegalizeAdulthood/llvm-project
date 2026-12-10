@@ -129,7 +129,7 @@ public:
   void setSymbolBitOffset(const MCSymbol &Sym, int8_t Offset);
   void setOptionalImport(const MCSymbol &Sym);
   void setCacheAlignment(const MCSection &Sec);
-  void setDebugRecords(ArrayRef<TMS340::COFFDebugRecord> Records);
+  void appendDebugRecords(ArrayRef<TMS340::COFFDebugRecord> Records);
   int64_t getAddressDifference(int64_t ByteDifference, const MCSymbol &A,
                                const MCSymbol &B) const override;
   uint64_t writeObject() override;
@@ -484,6 +484,9 @@ bool TMS340COFFObjectWriter::collectDebugSymbols(
         return false;
       }
       write16le(Aux + 4, R.LineNumber);
+      // GSPA 5.01 stores the .endfunc frame fields in the .bf auxiliary record.
+      write32le(Begin.Aux.data(), R.RegisterMask);
+      write32le(Begin.Aux.data() + 8, R.FrameSize);
       write32le(Function.Aux.data() + 4, Sym.Value - Function.Value);
       write32le(Function.Aux.data() + 12, Index(Positions[I] + 1));
       write32le(Begin.Aux.data() + 12, Index(Positions[I] + 1));
@@ -818,14 +821,17 @@ void llvm::setTMS340COFFSymbolBitOffset(MCObjectWriter &Writer,
   static_cast<TMS340COFFObjectWriter &>(Writer).setSymbolBitOffset(Sym, Offset);
 }
 
-void TMS340COFFObjectWriter::setDebugRecords(
+void TMS340COFFObjectWriter::appendDebugRecords(
     ArrayRef<TMS340::COFFDebugRecord> Records) {
-  DebugRecords.assign(Records.begin(), Records.end());
+  const size_t First = DebugRecords.size();
+  DebugRecords.append(Records.begin(), Records.end());
+  for (auto &Record : MutableArrayRef(DebugRecords).drop_front(First))
+    Record.Related += First;
 }
 
-void llvm::TMS340::setCOFFDebugRecords(MCObjectWriter &Writer,
-                                       ArrayRef<COFFDebugRecord> Records) {
-  static_cast<TMS340COFFObjectWriter &>(Writer).setDebugRecords(Records);
+void llvm::TMS340::appendCOFFDebugRecords(MCObjectWriter &Writer,
+                                          ArrayRef<COFFDebugRecord> Records) {
+  static_cast<TMS340COFFObjectWriter &>(Writer).appendDebugRecords(Records);
 }
 
 std::unique_ptr<MCObjectWriter>

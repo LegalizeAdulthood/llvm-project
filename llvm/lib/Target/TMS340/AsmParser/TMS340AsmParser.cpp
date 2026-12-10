@@ -2149,6 +2149,23 @@ bool TMS340AsmParser::parseDebugScope(TMS340::COFFDebugRecord &Record) {
   if (Parser.getTok().isNot(AsmToken::EndOfStatement) &&
       parseDebugNumber(Record.LineNumber))
     return true;
+  if (Record.RecordKind == Kind::FunctionEnd) {
+    auto ParseFrameField = [&](uint32_t &Field) {
+      int64_t Value;
+      if (Parser.parseAbsoluteExpression(Value))
+        return true;
+      if (!isUInt<32>(Value))
+        return Error(Record.Loc, "TI debug frame field must fit in 32 bits");
+      Field = Value;
+      return false;
+    };
+    if (parseOptionalToken(AsmToken::Comma)) {
+      if (ParseFrameField(Record.RegisterMask) ||
+          (parseOptionalToken(AsmToken::Comma) &&
+           ParseFrameField(Record.FrameSize)))
+        return true;
+    }
+  }
   if (Parser.checkForValidSection() || Parser.parseEOL())
     return true;
   Record.Value = getDebugLocation(Record.Loc);
@@ -2285,7 +2302,7 @@ void TMS340AsmParser::onEndOfFile() {
     Error(DebugRecords[*DebugTag].Loc, "unterminated TI debug tag");
   MCAssembler *Asm = getParser().getStreamer().getAssemblerPtr();
   if (Asm && !DebugRecords.empty())
-    TMS340::setCOFFDebugRecords(Asm->getWriter(), DebugRecords);
+    TMS340::appendCOFFDebugRecords(Asm->getWriter(), DebugRecords);
   for (const auto &[Sym, Decl] : ExternalDeclarations) {
     if (Decl.Kind == ExternalKind::Def && Sym->isUndefined())
       Error(Decl.Loc,

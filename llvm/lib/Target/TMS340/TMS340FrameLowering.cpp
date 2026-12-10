@@ -42,6 +42,12 @@ bool TMS340FrameLowering::isInterrupt(const MachineFunction &MF) {
   return MF.getFunction().hasFnAttribute("tms340-interrupt");
 }
 
+bool TMS340FrameLowering::savesProgramStackPointer(const Function &F) {
+  const Type *Result = F.getReturnType();
+  return F.isVarArg() || !F.arg_empty() || Result->isFloatTy() ||
+         Result->isDoubleTy();
+}
+
 void TMS340FrameLowering::determineCalleeSaves(MachineFunction &MF,
                                                BitVector &SavedRegs,
                                                RegScavenger *RS) const {
@@ -202,7 +208,7 @@ void TMS340FrameLowering::emitEpilogue(MachineFunction &MF,
   const Function &F = MF.getFunction();
   Type *RetTy = F.getReturnType();
   unsigned ResultWords = RetTy->isDoubleTy() ? 2 : RetTy->isFloatTy();
-  if (ResultWords || F.isVarArg() || !F.arg_empty()) {
+  if (savesProgramStackPointer(F)) {
     // Before the CSR restores, SP points below the saves, return PC, and
     // saved incoming program-stack pointer, in that order.
     unsigned SavedSTKOffset = 32 * (MFI.getCalleeSavedInfo().size() + 1);

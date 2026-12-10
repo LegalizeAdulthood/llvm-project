@@ -15,7 +15,8 @@ Use TI GSPLNK with the startup object, compiler output, and your linker
 command file. Clang can also emit TI-syntax assembly with `-S` for
 assembly in a separate step. The native compiler uses static relocation.
 The integrated assembler is required for `clang -c` native output.
-Compiler-generated C/C++ debug information is pending. See the
+Clang `-g` emits [C debug information](ABI.md#c-debug-information) in
+the same TI COFF format as assembly source. See the
 [TI COFF records and linkage tests][coff].
 
 ## Freestanding C

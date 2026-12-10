@@ -19,10 +19,8 @@
 
 # RUN: not %clang --target=tms340-unknown-none -fno-integrated-as -c %S/answer.c -o %t.obj 2>&1 | FileCheck %s --check-prefix=EXTERNAL
 # RUN: not %clang --target=tms340-unknown-none -fPIC -c %S/answer.c -o %t.obj 2>&1 | FileCheck %s --check-prefix=PIC
-# RUN: not %clang --target=tms340-unknown-none -g -c %S/answer.c -o %t.obj 2>&1 | FileCheck %s --check-prefix=DEBUG
 # RUN: not %clang --target=tms340-unknown-none-coff -c %S/answer.c -o %t.obj 2>&1 | FileCheck %s --check-prefix=FORMAT
 
 # EXTERNAL: error: unsupported option '-fno-integrated-as' for target 'tms340-unknown-none'
 # PIC: error: TMS340 native code emission requires static relocation
-# DEBUG: error: TMS340 native code emission does not support C/C++ debug information
 # FORMAT: error: TMS340 native code emission requires the bare-metal TI COFF streamer

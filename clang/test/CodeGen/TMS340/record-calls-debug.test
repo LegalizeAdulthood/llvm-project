@@ -1,0 +1,40 @@
+# REQUIRES: tms340-registered-target
+# RUN: mkdir -p %t
+# RUN: %python -c "import shutil; import sys; shutil.copyfile(sys.argv[1], sys.argv[2])" %S/Inputs/record-callee.c %t/callee.c
+# RUN: %clang --target=tms340-unknown-none -mcpu=tms34010 -ffreestanding -O0 -g -c %S/record-calls.c -o %t/calls10.obj
+# RUN: %clang --target=tms340-unknown-none -mcpu=tms34020 -ffreestanding -O0 -g -c %S/record-calls.c -o %t/calls20.obj
+# RUN: %python %S/../../../../llvm/test/MC/TMS340/Inputs/print-ti-coff.py %t/calls10.obj | FileCheck %s --check-prefix=CALLER
+# RUN: %python %S/../../../../llvm/test/MC/TMS340/Inputs/print-ti-coff.py %t/calls20.obj | FileCheck %s --check-prefix=CALLER
+# RUN: %clang --target=tms340-unknown-none -mcpu=tms34010 -ffreestanding -O0 -g -I %S/Inputs -c %t/callee.c -o %t/direct.obj
+# RUN: %clang --target=tms340-unknown-none -mcpu=tms34020 -ffreestanding -O0 -g -I %S/Inputs -S %t/callee.c -o %t/callee.s
+# RUN: llvm-mc -triple=tms340 -mcpu=tms34020 -filetype=obj %t/callee.s -o %t/assembled.obj
+# RUN: %python %S/../../../../llvm/test/MC/TMS340/Inputs/print-ti-coff.py %t/direct.obj | FileCheck %s --check-prefix=CALLEE
+# RUN: %python %S/../../../../llvm/test/MC/TMS340/Inputs/print-ti-coff.py %t/assembled.obj | FileCheck %s --check-prefix=CALLEE
+
+# CALLER: line function=
+# CALLER-NEXT: line 2 address=112
+# CALLER: .file value=0 section=-2 type=0 storage=103 aux=1
+# CALLER-NEXT: aux 7265636f72642d63616c6c732e6300000000
+# CALLER: _Pair value=0 section=-2 type=8 storage=10 aux=1
+# CALLER: _exercise value=0 section=1 type=36 storage=2 aux=1
+# CALLER: .bf value=0 section=1 type=0 storage=101 aux=1
+# CALLER: _one value=0 section=-1 type=8 storage=1 aux=1
+# CALLER: _packed value=96 section=-1 type=8 storage=1 aux=1
+# CALLER: _counter value=0 section={{[1-9][0-9]*}} type=4 storage=2 aux=1
+
+# CALLEE: line function=[[ONE:[0-9]+]]
+# CALLEE-NEXT: line 2 address=480
+# CALLEE: .file value=0 section=-2 type=0 storage=103 aux=1
+# CALLEE-NEXT: aux 63616c6c65652e6300000000000000000000
+# CALLEE: symbol [[ONE]] _update_one value=0 section=1 type=40 storage=2 aux=1
+# CALLEE: .bf value=0 section=1 type=0 storage=101 aux=1
+# CALLEE-NEXT: aux 036000000500020080000000120000000000
+# CALLEE-DAG: _delta value=4294967232 section=-1 type=4 storage=9 aux=1
+# CALLEE-DAG: _one value=4294967200 section=-1 type=8 storage=9 aux=1
+# CALLEE: _update_pair {{.*}} type=40 storage=2 aux=1
+# CALLEE: _apply_pair {{.*}} type=40 storage=2 aux=1
+# CALLEE: _callback {{.*}} type=152 storage=9 aux=1
+# CALLEE: _count value=32 section=-1 type=13 storage=8 aux=1
+# CALLEE: _tag value=48 section=-1 type=12 storage=8 aux=1
+# CALLEE: _update_packed {{.*}} type=40 storage=2 aux=1
+# CALLEE: _pair_calls value=0 section={{[1-9][0-9]*}} type=4 storage=2 aux=1

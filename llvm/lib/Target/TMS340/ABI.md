@@ -393,6 +393,28 @@ object. A zero pointer requests only the quotient.
   helpers use their own stack protocol with comparisons returning in
   A8 and status, as described in SPVU005A sections 5.7.2-5.7.4.
 
+## C debug information
+
+Clang `-g` emits TI COFF symbolic debug records, the same format as the
+TI assembly directives. The object writer and assembly output both
+describe the primary source file using its basename, with up to 14
+bytes in the `.file` auxiliary entry. Function start and end lines are
+absolute. Instruction line entries are one-based relative to the
+function start. Addresses and function extents are in bits.
+
+At `-O0`, function-scope arguments and locals with stable locations
+use signed bit offsets from A13 or COFF register numbers. The register
+numbers are A0-A15 = 0-15 and B0-B14 = 16-30, with B15 sharing A15.
+Type records cover supported scalar types, pointers, structs, and
+unions, including aggregate member bit offsets and sizes.
+
+The TI 5.01 `.endfunc` fields populate the `.bf` auxiliary entry with
+the saved-register mask and frame size in bits. Mask bit 14 describes
+the saved incoming A14. Function scope, source lines, and stable
+locations can be inspected using the TI COFF debugger format.
+Nested scopes, inline frames, and optimized variable locations are
+outside this coverage.
+
 ## Reproducing the probes
 
 The [assembly fixture][asm] defines the caller and the callee in

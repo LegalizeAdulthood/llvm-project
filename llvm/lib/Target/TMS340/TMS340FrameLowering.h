@@ -18,6 +18,7 @@ public:
   TMS340FrameLowering() : TargetFrameLowering(StackGrowsUp, Align(4), 0) {}
 
   static bool isInterrupt(const MachineFunction &MF);
+  static bool savesProgramStackPointer(const Function &F);
   void emitPrologue(MachineFunction &MF, MachineBasicBlock &MBB) const override;
   void emitEpilogue(MachineFunction &MF, MachineBasicBlock &MBB) const override;
   MachineBasicBlock::iterator

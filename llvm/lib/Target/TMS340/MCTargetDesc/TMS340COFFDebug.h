@@ -23,9 +23,12 @@ namespace TMS340 {
 
 // TI Assembly Language Tools User's Guide, Appendix A, Tables A-11 and A-15.
 enum COFFStorage : uint8_t {
+  C_AUTO = 1,
   C_EXT = 2,
   C_STAT = 3,
+  C_REG = 4,
   C_MOS = 8,
+  C_ARG = 9,
   C_STRTAG = 10,
   C_MOU = 11,
   C_UNTAG = 12,
@@ -67,12 +70,14 @@ struct COFFDebugRecord {
   uint16_t Size = 0;
   uint16_t LineNumber = 0;
   uint8_t Storage = 0;
+  uint32_t RegisterMask = 0;
+  uint32_t FrameSize = 0;
   StringRef TagName;
   SmallVector<uint16_t, 4> Dimensions;
 };
 
-void setCOFFDebugRecords(MCObjectWriter &Writer,
-                         ArrayRef<COFFDebugRecord> Records);
+void appendCOFFDebugRecords(MCObjectWriter &Writer,
+                            ArrayRef<COFFDebugRecord> Records);
 
 } // namespace TMS340
 } // namespace llvm

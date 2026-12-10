@@ -8,11 +8,13 @@
 //===----------------------------------------------------------------------===//
 
 #include "MCTargetDesc/TMS340MCTargetDesc.h"
+#include "TMS340Debug.h"
 #include "TargetInfo/TMS340TargetInfo.h"
 #include "llvm/ADT/STLFunctionalExtras.h"
 #include "llvm/ADT/SmallPtrSet.h"
 #include "llvm/BinaryFormat/ELF.h"
 #include "llvm/CodeGen/AsmPrinter.h"
+#include "llvm/CodeGen/AsmPrinterHandler.h"
 #include "llvm/CodeGen/MachineInstr.h"
 #include "llvm/IR/Constants.h"
 #include "llvm/IR/Function.h"
@@ -32,6 +34,7 @@
 #include "llvm/Support/ErrorHandling.h"
 #include "llvm/Support/MathExtras.h"
 #include "llvm/Target/TargetLoweringObjectFile.h"
+#include "llvm/Target/TargetMachine.h"
 #include <algorithm>
 
 using namespace llvm;
@@ -44,8 +47,7 @@ namespace {
 class TMS340AsmPrinter : public AsmPrinter {
 public:
   static char ID;
-  TMS340AsmPrinter(TargetMachine &TM, std::unique_ptr<MCStreamer> Streamer)
-      : AsmPrinter(TM, std::move(Streamer), ID) {}
+  TMS340AsmPrinter(TargetMachine &TM, std::unique_ptr<MCStreamer> Streamer);
 
   StringRef getPassName() const override { return "TMS340 Assembly Printer"; }
   void emitStartOfAsmFile(Module &M) override;
@@ -65,6 +67,13 @@ private:
 };
 
 } // namespace
+
+TMS340AsmPrinter::TMS340AsmPrinter(TargetMachine &TM,
+                                   std::unique_ptr<MCStreamer> Streamer)
+    : AsmPrinter(TM, std::move(Streamer), ID) {
+  if (TM.getMCSubtargetInfo().hasFeature(TMS340::FeatureTICOFF))
+    addAsmPrinterHandler(createTMS340DebugHandler(*this));
+}
 
 void TMS340AsmPrinter::emitStartOfAsmFile(Module &M) {
   if (!OutStreamer->hasRawTextSupport())

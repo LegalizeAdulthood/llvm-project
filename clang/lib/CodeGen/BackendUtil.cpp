@@ -566,10 +566,6 @@ void EmitAssemblyHelper::CreateTargetMachine(bool MustCreateTM) {
                     "COFF streamer";
     else if (CodeGenOpts.RelocationModel != llvm::Reloc::Static)
       Unsupported = "TMS340 native code emission requires static relocation";
-    else if (MustCreateTM &&
-             CodeGenOpts.getDebugInfo() != codegenoptions::NoDebugInfo)
-      Unsupported = "TMS340 native code emission does not support C/C++ debug "
-                    "information";
 
     if (!Unsupported.empty()) {
       if (MustCreateTM)
