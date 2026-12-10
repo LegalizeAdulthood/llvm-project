@@ -1,0 +1,71 @@
+# REQUIRES: tms340-registered-target, tms340-gspsim
+# DEFINE: %{cc} = %clang --target=tms340-unknown-none -mcpu=tms34010 -ffreestanding -mllvm -verify-machineinstrs -c %S/Inputs/paint.c
+# DEFINE: %{as} = llvm-mc -triple=tms340 -mcpu=tms34010 -filetype=obj %S/Inputs/fill.s
+# DEFINE: %{run} = %python %S/Inputs/run-answer.py tms34010 llvm-mc
+# DEFINE: %{coff} = %python %S/../../../../llvm/test/MC/TMS340/Inputs/print-ti-coff.py
+# DEFINE: %{checks} = FileCheck %s
+#
+# RUN: %{as} --defsym=DEBUG=1 -o %t.fill.dbg.obj
+# RUN: %{cc} -O0 -g -o %t.o0.obj
+# RUN: %{run} %t.o0.obj --probe %t.fill.dbg.obj --image-output %t.o0.out
+# RUN: %{coff} %t.o0.out | %{checks} --check-prefixes=DBG,O0
+#
+# RUN: %{cc} -O2 -g -o %t.o2.obj
+# RUN: %{run} %t.o2.obj --probe %t.fill.dbg.obj --image-output %t.o2.out
+# RUN: %{coff} %t.o2.out | %{checks} --check-prefixes=DBG,O2
+#
+# RUN: %{as} -o %t.fill.obj
+# RUN: %{cc} -O2 -g0 -o %t.nodebug.obj
+# RUN: %{run} %t.nodebug.obj --probe %t.fill.obj --image-output %t.nodebug.out
+# RUN: %{coff} %t.nodebug.out | %{checks} --check-prefix=NODEBUG
+# RUN: %{coff} --section-hex .text %t.o2.out > %t.debug.hex
+# RUN: %{coff} --section-hex .text %t.nodebug.out > %t.nodebug.hex
+# RUN: diff %t.debug.hex %t.nodebug.hex
+
+# The two .file entries describe the C frame and assembly frame in the
+# same image. The linked line table names both functions by symbol index.
+# DBG:      .text paddr=4096 vaddr=4096
+# DBG:      line function=[[#PAINT:]]
+# O0-NEXT:  line 2 address=4416
+# O2-NEXT:  line 2 address=4400
+# DBG:      line 12 address=
+# DBG:      line function=[[#ANSWER:]]
+# DBG-NEXT: line 1 address=[[#ENTRY:]]
+# DBG-NEXT: line function=[[#FILL:]]
+# DBG-NEXT: line 20 address=[[#PIXEL:]]
+# DBG-NEXT: line 27 address=[[#PIXEL+64]]
+
+# DBG:      .file value=[[#ASMFILE:]] section=-2 type=0 storage=103 aux=1
+# DBG-NEXT:   aux 7061696e742e630000000000000000000000
+# DBG:      symbol [[#PAINT]] _paint value=4320 section=1 type=36 storage=2 aux=1
+# O0:       .bf value=4320 section=1 type=0 storage=101 aux=1
+# O0-NEXT:    aux 036000001200{{([0-9a-f]{4})}}00010000
+# O0:       _ink value=4294967264 section=-1 type=14 storage=9 aux=1
+# O0:       _drawn value=0 section=-1 type=14 storage=1 aux=1
+# O2:       .bf value=4320 section=1 type=0 storage=101 aux=1
+# O2-NEXT:    aux 076000001200{{([0-9a-f]{4})}}00000000
+# DBG:      .ef value=[[#ENTRY]] section=1 type=0 storage=101 aux=1
+# DBG:      symbol [[#ANSWER]] _answer value=[[#ENTRY]] section=1 type=36 storage=2 aux=1
+# DBG:      _Frame value=0 section=-2 type=8 storage=10 aux=1
+# DBG:      _pixels value=32 section=-1 type=14 storage=8 aux=1
+
+# DBG:      symbol [[#ASMFILE]] .file value={{[0-9]+}} section=-2 type=0 storage=103 aux=1
+# DBG-NEXT:   aux 66696c6c2e73000000000000000000000000
+# DBG-NEXT: symbol [[#FILL]] _fill value=[[#PIXEL-192]] section=1 type=46 storage=2 aux=1
+# DBG-NEXT:   aux 0000000050010000
+# DBG-NEXT: symbol [[#FILL+2]] .bf value=[[#PIXEL-192]] section=1 type=0 storage=101 aux=1
+# DBG-NEXT:   aux 036000000b00020000000000
+# DBG:      dst value=4294967264 section=-1 type=30 storage=9 aux=1
+# DBG:      ink value=4294967232 section=-1 type=14 storage=9 aux=1
+# DBG:      count value=4294967200 section=-1 type=14 storage=9 aux=1
+# DBG:      cursor value=0 section=-1 type=30 storage=4 aux=1
+# DBG:      .ef value=[[#PIXEL+144]] section=1 type=0 storage=101 aux=1
+# DBG-NEXT:   aux 000000002700000000000000000000000000
+# DBG:      loop value=[[#PIXEL]] section=1 type=0 storage=3 aux=0
+# DBG:      _frame value={{[0-9]+}} section=3 type=8 storage=2 aux=1
+# DBG-NEXT:   aux {{([0-9a-f]{8})}}60000000
+
+# COFF can retain C source-file provenance even with -g0.
+# NODEBUG:     .text paddr=4096 vaddr=4096 {{.*}} line=0/0
+# NODEBUG-NOT: .bf value=
+# NODEBUG-NOT: aux 66696c6c2e73000000000000000000000000

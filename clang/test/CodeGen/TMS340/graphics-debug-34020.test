@@ -1,0 +1,23 @@
+# REQUIRES: tms340-registered-target, tms340-mame
+# DEFINE: %{cc} = %clang --target=tms340-unknown-none -mcpu=tms34020 -ffreestanding -mllvm -verify-machineinstrs -c %S/Inputs/paint.c
+# DEFINE: %{as} = llvm-mc -triple=tms340 -mcpu=tms34020 -filetype=obj %S/Inputs/fill.s
+# DEFINE: %{run} = %python %S/Inputs/run-answer.py tms34020 llvm-mc
+# DEFINE: %{coff} = %python %S/../../../../llvm/test/MC/TMS340/Inputs/print-ti-coff.py
+# DEFINE: %{checks} = FileCheck %S/graphics-debug.test
+#
+# RUN: %{as} --defsym=DEBUG=1 -o %t.fill.dbg.obj
+# RUN: %{cc} -O0 -g -o %t.o0.obj
+# RUN: %{run} %t.o0.obj --probe %t.fill.dbg.obj --image-output %t.o0.out
+# RUN: %{coff} %t.o0.out | %{checks} --check-prefixes=DBG,O0
+#
+# RUN: %{cc} -O2 -g -o %t.o2.obj
+# RUN: %{run} %t.o2.obj --probe %t.fill.dbg.obj --image-output %t.o2.out
+# RUN: %{coff} %t.o2.out | %{checks} --check-prefixes=DBG,O2
+#
+# RUN: %{as} -o %t.fill.obj
+# RUN: %{cc} -O2 -g0 -o %t.nodebug.obj
+# RUN: %{run} %t.nodebug.obj --probe %t.fill.obj --image-output %t.nodebug.out
+# RUN: %{coff} %t.nodebug.out | %{checks} --check-prefix=NODEBUG
+# RUN: %{coff} --section-hex .text %t.o2.out > %t.debug.hex
+# RUN: %{coff} --section-hex .text %t.nodebug.out > %t.nodebug.hex
+# RUN: diff %t.debug.hex %t.nodebug.hex

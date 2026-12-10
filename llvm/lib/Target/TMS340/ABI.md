@@ -412,8 +412,20 @@ The TI 5.01 `.endfunc` fields populate the `.bf` auxiliary entry with
 the saved-register mask and frame size in bits. Mask bit 14 describes
 the saved incoming A14. Function scope, source lines, and stable
 locations can be inspected using the TI COFF debugger format.
-Nested scopes, inline frames, and optimized variable locations are
-outside this coverage.
+Nested C scopes, inline frames, and optimized C local locations are
+outside this coverage. Global variable records are available at both
+optimization levels.
+
+The [mixed graphics test][mixed-debug] links `paint.c` and `fill.s`
+as separate objects. The assembly function saves A0, A1, and A13 on
+the system stack, uses A13-relative argument slots, and restores the
+incoming A14 before returning. Its debug records describe the saves,
+the argument slots, and the pixel cursor in A0. Both CPUs check the
+linked source and frame records and execute the loop. At `-O2`, the
+test compares linked code bytes and checks the framebuffer with and
+without debug records.
+
+[mixed-debug]: ../../../../clang/test/CodeGen/TMS340/graphics-debug.test
 
 ## Reproducing the probes
 
