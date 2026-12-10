@@ -10511,12 +10511,17 @@ SDValue SelectionDAG::getMemcpy(
     if (ConstantSize->isZero())
       return Chain;
 
-    SDValue Result = getMemcpyLoadsAndStores(
-        *this, dl, Chain, Dst, Src, ConstantSize->getZExtValue(), DstAlign,
-        SrcAlign, isVol, false, DstPtrInfo, SrcPtrInfo, AAInfo, BatchAA,
-        DstMemCacheHint, SrcMemCacheHint);
-    if (Result.getNode())
-      return Result;
+    if (!TSI ||
+        !TSI->shouldPreferTargetMemcpy(
+            *this, ConstantSize->getZExtValue(), DstAlign, SrcAlign, isVol,
+            DstPtrInfo.getAddrSpace(), SrcPtrInfo.getAddrSpace())) {
+      SDValue Result = getMemcpyLoadsAndStores(
+          *this, dl, Chain, Dst, Src, ConstantSize->getZExtValue(), DstAlign,
+          SrcAlign, isVol, false, DstPtrInfo, SrcPtrInfo, AAInfo, BatchAA,
+          DstMemCacheHint, SrcMemCacheHint);
+      if (Result.getNode())
+        return Result;
+    }
   }
 
   // Then check to see if we should lower the memcpy with target-specific

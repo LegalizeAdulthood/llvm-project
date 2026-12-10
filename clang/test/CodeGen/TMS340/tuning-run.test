@@ -1,9 +1,10 @@
 # REQUIRES: tms340-registered-target, tms340-gspsim
 
 # DEFINE: %{cc} = %clang --target=tms340-unknown-none -mcpu=tms34010 -ffreestanding -O2 -fno-unroll-loops -mllvm -verify-machineinstrs
+# RUN: %python %S/../../../../compiler-rt/lib/builtins/tms340/build.py --clang %clang --llvm-mc llvm-mc --sysroot %t.sysroot
 # RUN: %{cc} -c %S/Inputs/tuning-kernels.c -o %t.kernels.obj
 # RUN: %{cc} -c %S/Inputs/tuning-main.c -o %t.main.obj
-# RUN: %python %S/Inputs/run-answer.py tms34010 llvm-mc %t.main.obj --probe %t.kernels.obj --layout-file %S/Inputs/tuning-layout.cmd --steps 24000
+# RUN: %python %S/Inputs/run-answer.py tms34010 llvm-mc %t.main.obj --probe %t.kernels.obj --layout-file %S/Inputs/tuning-layout.cmd --library %t.sysroot/lib/builtins.lib --steps 24000
 # RUN: %{cc} -S %S/Inputs/tuning-kernels.c -o %t.s
 # RUN: llvm-mc -triple=tms340 -mcpu=tms34010 -filetype=obj %t.s -o %t.asm.obj
 # RUN: %python -c "from pathlib import Path; import sys; a,b=map(Path,sys.argv[1:]); assert a.read_bytes() == b.read_bytes()" %t.kernels.obj %t.asm.obj

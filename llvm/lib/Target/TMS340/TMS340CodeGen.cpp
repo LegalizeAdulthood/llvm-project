@@ -168,11 +168,25 @@ public:
                               MachineBasicBlock *MBB) const override;
 };
 
+class TMS340SelectionDAGInfo : public SelectionDAGTargetInfo {
+public:
+  bool shouldPreferTargetMemcpy(const SelectionDAG &DAG, uint64_t Size,
+                                Align DstAlign, Align SrcAlign, bool IsVolatile,
+                                unsigned DstAS, unsigned SrcAS) const override;
+  SDValue EmitTargetCodeForMemcpy(SelectionDAG &DAG, const SDLoc &DL,
+                                  SDValue Chain, SDValue Dst, SDValue Src,
+                                  SDValue Size, Align DstAlign, Align SrcAlign,
+                                  bool IsVolatile, bool AlwaysInline,
+                                  bool &IsTailCall,
+                                  MachinePointerInfo DstPtrInfo,
+                                  MachinePointerInfo SrcPtrInfo) const override;
+};
+
 class TMS340Subtarget : public TMS340GenSubtargetInfo {
   TMS340RegisterInfo RegInfo;
   TMS340InstrInfo InstrInfo;
   TMS340FrameLowering FrameLowering;
-  SelectionDAGTargetInfo SDInfo;
+  TMS340SelectionDAGInfo SDInfo;
   TMS340TargetLowering TLInfo;
 
 public:
@@ -768,6 +782,56 @@ static SDValue rotatePointer(SelectionDAG &DAG, const SDLoc &DL, SDValue Value,
                              unsigned Count) {
   return DAG.getNode(ISD::ROTL, DL, MVT::i32, Value,
                      DAG.getConstant(Count, DL, MVT::i32));
+}
+
+bool TMS340SelectionDAGInfo::shouldPreferTargetMemcpy(
+    const SelectionDAG &, uint64_t Size, Align DstAlign, Align SrcAlign,
+    bool IsVolatile, unsigned DstAS, unsigned SrcAS) const {
+  if (IsVolatile || DstAS || SrcAS || DstAlign < Align(4) ||
+      SrcAlign < Align(4))
+    return false;
+  return Size == 32;
+}
+
+SDValue TMS340SelectionDAGInfo::EmitTargetCodeForMemcpy(
+    SelectionDAG &DAG, const SDLoc &DL, SDValue Chain, SDValue Dst, SDValue Src,
+    SDValue Size, Align DstAlign, Align SrcAlign, bool IsVolatile, bool,
+    bool &IsTailCall, MachinePointerInfo DstPtrInfo,
+    MachinePointerInfo SrcPtrInfo) const {
+  IsTailCall = false;
+  auto *Bytes = dyn_cast<ConstantSDNode>(Size);
+  if (!Bytes || !shouldPreferTargetMemcpy(
+                    DAG, Bytes->getZExtValue(), DstAlign, SrcAlign, IsVolatile,
+                    DstPtrInfo.getAddrSpace(), SrcPtrInfo.getAddrSpace()))
+    return SDValue();
+
+  SDValue NativeDst = getNativeAddress(Dst);
+  if (!NativeDst)
+    NativeDst = rotatePointer(DAG, DL, Dst, 3);
+  SDValue NativeSrc = getNativeAddress(Src);
+  if (!NativeSrc)
+    NativeSrc = rotatePointer(DAG, DL, Src, 3);
+  MachineFunction &MF = DAG.getMachineFunction();
+  auto RecordCopy = [&](MachineSDNode *Copy, unsigned Offset, unsigned Count) {
+    auto *Read = MF.getMachineMemOperand(SrcPtrInfo.getWithOffset(Offset),
+                                         MachineMemOperand::MOLoad, Count,
+                                         commonAlignment(SrcAlign, Offset));
+    auto *Write = MF.getMachineMemOperand(DstPtrInfo.getWithOffset(Offset),
+                                          MachineMemOperand::MOStore, Count,
+                                          commonAlignment(DstAlign, Offset));
+    DAG.setNodeMemRefs(Copy, {Read, Write});
+    return SDValue(Copy, 0);
+  };
+
+  SDValue Field = DAG.getTargetConstant(1, DL, MVT::i32);
+  for (unsigned Offset = 0; Offset != 32; Offset += 4) {
+    SDValue Bits = DAG.getTargetConstant(Offset * 8, DL, MVT::i32);
+    Chain = RecordCopy(
+        DAG.getMachineNode(TMS340::MOVEmomo, DL, MVT::Other,
+                           {NativeDst, NativeSrc, Bits, Bits, Field, Chain}),
+        Offset, 4);
+  }
+  return Chain;
 }
 
 SDValue TMS340TargetLowering::LowerOperation(SDValue Op,

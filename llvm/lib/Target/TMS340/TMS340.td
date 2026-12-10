@@ -1327,6 +1327,7 @@ def MOVEmomo : SameFileRRTwoOffsets<0b1011100, "MOVE",
   let Inst{9} = selector;
   let AsmString = "MOVE\t*$src($srcOffset), *$dst($dstOffset), $selector";
   let DecoderMethod = "decodeSameFileWithTwoFieldOffsets";
+  let Uses = [Field1];
 }
 
 def LongImm : Operand<i32> {

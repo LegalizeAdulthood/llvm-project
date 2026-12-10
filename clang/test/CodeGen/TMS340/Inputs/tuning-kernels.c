@@ -53,3 +53,12 @@ unsigned compare_score(int signed_value, unsigned unsigned_value) {
          4 * (unsigned_value < 32) + 8 * (unsigned_value == 0) +
          16 * (unsigned_value == 33);
 }
+
+void copy_words32(unsigned *out, const unsigned *in) {
+  __builtin_memcpy(__builtin_assume_aligned(out, 4),
+                   __builtin_assume_aligned(in, 4), 32);
+}
+
+void copy_bytes32(unsigned char *out, const unsigned char *in) {
+  __builtin_memcpy(out, in, 32);
+}

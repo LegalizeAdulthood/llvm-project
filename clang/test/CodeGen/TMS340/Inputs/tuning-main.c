@@ -61,6 +61,30 @@ static int compares(void) {
          compare_score(2147483647, 32) == 0;
 }
 
+static _Alignas(4) unsigned input[34];
+static _Alignas(4) unsigned output[34];
+
+static int copies(void) {
+  for (unsigned i = 0; i != 34; ++i) {
+    input[i] = 0x10203040u + i * 0x01010101u;
+    output[i] = 0xabcdef01u;
+  }
+  copy_words32(output + 1, input + 1);
+  for (unsigned i = 0; i != 34; ++i) {
+    unsigned expected = i > 0 && i <= 8 ? input[i] : 0xabcdef01u;
+    if (output[i] != expected)
+      return 0;
+  }
+  unsigned char *dst = (unsigned char *)output;
+  const unsigned char *src = (const unsigned char *)input;
+  unsigned char before = dst[0], after = dst[33];
+  copy_bytes32(dst + 1, src + 1);
+  for (unsigned i = 1; i != 33; ++i)
+    if (dst[i] != src[i])
+      return 0;
+  return dst[0] == before && dst[33] == after;
+}
+
 #ifndef BENCH
 #define BENCH 0
 #endif
@@ -75,5 +99,10 @@ int answer(void) {
     return loops() ? 42 : 0;
   if (BENCH == 34)
     return compares() ? 42 : 0;
-  return loads() && stores() && stream() && loops() && compares() ? 42 : 0;
+  if (BENCH == 35)
+    return copies() ? 42 : 0;
+  return loads() && stores() && stream() && loops() && compares() &&
+                 copies()
+             ? 42
+             : 0;
 }

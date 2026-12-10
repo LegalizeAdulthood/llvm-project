@@ -60,6 +60,13 @@ public:
   virtual void verifyTargetNode(const SelectionDAG &DAG,
                                 const SDNode *N) const {}
 
+  /// Allow target-specific lowering before expanding a constant-sized memcpy
+  /// into generic loads and stores.
+  virtual bool shouldPreferTargetMemcpy(const SelectionDAG &, uint64_t, Align,
+                                        Align, bool, unsigned, unsigned) const {
+    return false;
+  }
+
   /// Emit target-specific code that performs a memcpy.
   /// This can be used by targets to provide code sequences for cases
   /// that don't fit the target's parameters for simple loads/stores and can be

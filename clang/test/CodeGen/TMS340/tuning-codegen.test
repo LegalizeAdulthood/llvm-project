@@ -46,3 +46,10 @@
 # GSP20: CMPK 32, {{A[0-9]+}}
 # GSP20: CMPK 1, {{A[0-9]+}}
 # GSP20: CMPK 16, {{A[0-9]+}}
+
+# CHECK-LABEL: _copy_words32:
+# CHECK-COUNT-8: MOVE *{{A[0-9]+}}({{[0-9]+}}), *{{A[0-9]+}}({{[0-9]+}}), 1
+# CHECK-LABEL: _copy_bytes32:
+# CHECK-NOT: BLMOVE
+# CHECK-NOT: MOVE *{{A[0-9]+.*}}, *{{A[0-9]+}}
+# CHECK: RETS
