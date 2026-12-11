@@ -1215,16 +1215,23 @@ TMS340TargetLowering::LowerCall(CallLoweringInfo &CLI,
     Target = DAG.getTargetGlobalAddress(Global->getGlobal(), DL, MVT::i32);
   else if (External) {
     const char *Symbol = External->getSymbol();
-    const char *FPUSymbol = StringSwitch<const char *>(Symbol)
-                                .Case("__addsf3", "__tms34082_addsf3")
-                                .Case("__adddf3", "__tms34082_adddf3")
-                                .Case("__subsf3", "__tms34082_subsf3")
-                                .Case("__mulsf3", "__tms34082_mulsf3")
-                                .Case("__divsf3", "__tms34082_divsf3")
-                                .Case("__subdf3", "__tms34082_subdf3")
-                                .Case("__muldf3", "__tms34082_muldf3")
-                                .Case("__divdf3", "__tms34082_divdf3")
-                                .Default(nullptr);
+    const char *FPUSymbol =
+        StringSwitch<const char *>(Symbol)
+            .Case("__addsf3", "__tms34082_addsf3")
+            .Case("__adddf3", "__tms34082_adddf3")
+            .Case("__subsf3", "__tms34082_subsf3")
+            .Case("__mulsf3", "__tms34082_mulsf3")
+            .Case("__divsf3", "__tms34082_divsf3")
+            .Case("__subdf3", "__tms34082_subdf3")
+            .Case("__muldf3", "__tms34082_muldf3")
+            .Case("__divdf3", "__tms34082_divdf3")
+            .Cases({"__lesf2", "__eqsf2", "__nesf2", "__ltsf2"},
+                   "__tms34082_lesf2")
+            .Cases({"__gesf2", "__gtsf2"}, "__tms34082_gesf2")
+            .Cases({"__ledf2", "__eqdf2", "__nedf2", "__ltdf2"},
+                   "__tms34082_ledf2")
+            .Cases({"__gedf2", "__gtdf2"}, "__tms34082_gedf2")
+            .Default(nullptr);
     if (FPUSymbol && usesTMS34082(MF))
       Symbol = FPUSymbol;
     Target = DAG.getTargetExternalSymbol(Symbol, MVT::i32);

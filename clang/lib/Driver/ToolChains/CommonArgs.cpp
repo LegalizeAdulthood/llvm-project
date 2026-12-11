@@ -980,8 +980,22 @@ void tools::getTargetFeatures(const Driver &D, const llvm::Triple &Triple,
       else if (std::string CPU = getCPUName(D, Args, Triple); CPU != "tms34020")
         D.Diag(diag::err_drv_unsupported_opt_for_target)
             << A->getAsString(Args) << CPU;
-      else
-        Features.push_back("+tms34082");
+      else {
+        const Arg *Model = Args.getLastArgNoClaim(options::OPT_ffp_model_EQ);
+        const Arg *Exceptions =
+            Args.getLastArgNoClaim(options::OPT_ffp_exception_behavior_EQ);
+        const Arg *Rounding = Args.getLastArgNoClaim(
+            options::OPT_frounding_math, options::OPT_fno_rounding_math);
+        // The coprocessor runtime assumes round-to-nearest and masked
+        // exceptions. Keep these requests on the software ABI even when
+        // the frontend drops unsupported floating-point environment flags.
+        const bool NeedsFPEnvironment =
+            (Model && StringRef(Model->getValue()) == "strict") ||
+            (Exceptions && StringRef(Exceptions->getValue()) != "ignore") ||
+            (Rounding &&
+             Rounding->getOption().matches(options::OPT_frounding_math));
+        Features.push_back(NeedsFPEnvironment ? "-tms34082" : "+tms34082");
+      }
     }
     break;
   case llvm::Triple::msp430:

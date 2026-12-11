@@ -26,9 +26,9 @@ C++.
 Build with `--fpu=tms34082` to install `lib/built82.lib`. Compile the
 selected application files with `-mcpu=tms34020 -mfpu=tms34082` and pass
 `-lbuilt82.lib` to GSPLNK. This selects the TMS34082 implementation of
-the arithmetic helpers for both precisions through distinct symbols.
-The archive also provides
-the software helpers for ordinary objects and for fallback.
+arithmetic and ordered comparison helpers for both precisions through
+distinct symbols. The archive also provides the software helpers for
+ordinary objects and for fallback.
 The external link step is the same as for `builtins.lib`.
 
 Before calling opt-in code, configure the TMS34082 for coprocessor
@@ -66,6 +66,12 @@ to preserve the sign of zero. Other inputs use software, including
 division by zero, subnormals, infinities and NaNs. The fixtures
 compare both precisions with software, including `long double` where
 it shares the binary64 representation.
+
+The comparison helpers read the FPU's less-than and equal status
+bits for normal operands in the same exponent intervals. Other inputs
+use compiler-rt's comparison helpers, including both possible
+unordered return values. Unordered tests and strict floating-point
+code use software.
 
 ## C++ startup and shutdown
 
