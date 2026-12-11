@@ -1386,7 +1386,7 @@ bool TMS340AsmParser::parseFPUMove(StringRef Name, SMLoc NameLoc,
     return Kind == AsmToken::Star || Kind == AsmToken::Minus ||
            Kind == AsmToken::At;
   };
-  if (!Wide && IsMemoryOperand())
+  if (IsMemoryOperand())
     return parseCoprocessorMemory(Name, NameLoc, Operands);
 
   const bool ToFPU =
@@ -1400,7 +1400,7 @@ bool TMS340AsmParser::parseFPUMove(StringRef Name, SMLoc NameLoc,
   } else {
     if (parseFPURegister(FPU, true) || Parser.parseComma())
       return true;
-    if (!Wide && IsMemoryOperand())
+    if (IsMemoryOperand())
       return parseCoprocessorMemory(Name, NameLoc, Operands, FPU);
     if (parseRegister(Host, HostRange.Start, HostRange.End) ||
         (Wide && (Parser.parseComma() ||
@@ -1562,18 +1562,21 @@ bool TMS340AsmParser::parseCoprocessorMemory(
   if (Pointer.Update == AddressUpdate::None)
     return Error(PointerLoc, "expected postincrement or predecrement address");
 
-  const bool Named = Name.equals_insensitive("MOVF");
+  const bool NamedWide = Name.equals_insensitive("MOVD");
+  const bool Named = NamedWide || Name.equals_insensitive("MOVF");
   const bool Load = Named ? !FPURegister : Name.equals_insensitive("CMOVMC");
   const bool Pre = Pointer.Update == AddressUpdate::PreDecrement;
   const SMRange NameRange = {NameLoc, NameLoc};
-  CoprocessorOperand Count{1, NameRange}, Size{0, NameRange};
+  CoprocessorOperand Count{1, NameRange}, Size{NamedWide, NameRange};
   CoprocessorOperand Command, ID;
   if (Named) {
     if (Load &&
         (Parser.parseComma() || parseFPURegister(FPURegister.emplace(), true)))
       return true;
     if (isFPUFeedbackRegister(FPURegister->Value))
-      return Error(FPURegister->Range.Start, "MOVF cannot transfer C or CT");
+      return Error(FPURegister->Range.Start,
+                   NamedWide ? "MOVD cannot transfer C or CT"
+                             : "MOVF cannot transfer C or CT");
 
     // TI Handbook, pp. 7-122 to 7-131.
     Command = {(FPURegister->Value << 8) | (Load ? 0x8d : 0x8f),

@@ -1809,6 +1809,14 @@ one. Postincrement loads also accept a host register holding the
 32-bit transfer count. See the TMS34082 handbook, pp. 7-122 to 7-131.
 [Memory move tests][fpu-movf-memory]
 
+The memory forms of `MOVD` use the same addressing modes and accept
+constant counts from 1 to 16 double-precision values. The transfer
+field encodes two 32-bit words per value. A host count register on a
+postincrement load holds the number of 32-bit words. It must hold an
+even value in the range 0 to 30, where zero encodes 32 words.
+[Memory double move tests][fpu-movd-memory]
+
+[fpu-movd-memory]: ../../../test/MC/TMS340/fpu-movd-memory.s
 [fpu-movf-memory]: ../../../test/MC/TMS340/fpu-movf-memory.s
 [fpu-movd]: ../../../test/MC/TMS340/fpu-movd.s
 [fpu-addd]: ../../../test/MC/TMS340/fpu-addd.s
