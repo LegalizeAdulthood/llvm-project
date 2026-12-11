@@ -159,6 +159,8 @@ private:
                                bool *ForceLong = nullptr);
   bool parseCoprocessorExec(StringRef Name, SMLoc NameLoc,
                             OperandVector &Operands);
+  bool parseFPURegister(CoprocessorOperand &Reg);
+  bool parseFPUAdd(StringRef Name, SMLoc NameLoc, OperandVector &Operands);
   bool parseCoprocessorStatus(StringRef Name, SMLoc NameLoc,
                               OperandVector &Operands);
   bool parseCoprocessorWrite(StringRef Name, SMLoc NameLoc,
@@ -1277,6 +1279,72 @@ bool TMS340AsmParser::parseCoprocessorExec(StringRef Name, SMLoc NameLoc,
       ForceLong || (Command.Value & 0xc0) ? TMS340::CEXECL : TMS340::CEXECS;
   Operands.push_back(std::make_unique<TMS340Operand>(Name, NameLoc, Opcode));
   appendCoprocessorImmediates(Operands, {Size, Command, ID});
+  return false;
+}
+
+static std::optional<unsigned> lookupFPURegister(StringRef Name) {
+  if (Name.size() == 3 && Name[2] >= '0' && Name[2] <= '9') {
+    if (Name.starts_with_insensitive("RA"))
+      return Name[2] - '0';
+    if (Name.starts_with_insensitive("RB"))
+      return 0x10 + Name[2] - '0';
+  }
+  return StringSwitch<std::optional<unsigned>>(Name.upper())
+      .Case("C", 0x0a)
+      .Case("CT", 0x0b)
+      .Default(std::nullopt);
+}
+
+static bool isFPUFeedbackRegister(unsigned Register) {
+  return Register == 0x0a || Register == 0x0b;
+}
+
+bool TMS340AsmParser::parseFPURegister(CoprocessorOperand &Reg) {
+  MCAsmParser &Parser = getParser();
+  const AsmToken &Token = Parser.getTok();
+  if (Token.is(AsmToken::Identifier)) {
+    if (auto Register = lookupFPURegister(Token.getIdentifier())) {
+      Reg = {*Register, {Token.getLoc(), Token.getEndLoc()}};
+      Parser.Lex();
+      return false;
+    }
+  }
+  return Error(Token.getLoc(), "expected TMS34082 register");
+}
+
+bool TMS340AsmParser::parseFPUAdd(StringRef Name, SMLoc NameLoc,
+                                  OperandVector &Operands) {
+  if (!getSTI().hasFeature(TMS340::FeatureTMS34020))
+    return Error(NameLoc, "instruction requires: TMS34020");
+
+  auto &Parser = getParser();
+  CoprocessorOperand SrcA, SrcB, Dst;
+  if (parseFPURegister(SrcA) || Parser.parseComma() || parseFPURegister(SrcB) ||
+      Parser.parseComma() || parseFPURegister(Dst) || Parser.parseEOL())
+    return true;
+
+  const bool AIsFeedback = isFPUFeedbackRegister(SrcA.Value);
+  const bool BIsFeedback = isFPUFeedbackRegister(SrcB.Value);
+  if (AIsFeedback && BIsFeedback && SrcA.Value != SrcB.Value)
+    return Error(SrcB.Range.Start,
+                 "cannot use both C and CT as source registers");
+  if (!AIsFeedback && !BIsFeedback && !((SrcA.Value ^ SrcB.Value) & 0x10))
+    return Error(SrcB.Range.Start,
+                 "source registers must be in opposite FPU banks");
+
+  // TI Handbook, p. 7-24. The short encoding carries the low register
+  // bits in fixed RA and RB fields. C and CT can use either field.
+  if ((SrcA.Value & 0x10) || (!BIsFeedback && !(SrcB.Value & 0x10)))
+    std::swap(SrcA, SrcB);
+  const int64_t Command = ((SrcA.Value & 0xf) << 17) |
+                          ((SrcB.Value & 0xf) << 13) | (Dst.Value << 8) | 1;
+  const SMRange NameRange = {NameLoc, NameLoc};
+  Operands.push_back(
+      std::make_unique<TMS340Operand>(Name, NameLoc, TMS340::CEXECS));
+  appendCoprocessorImmediates(Operands,
+                              {{0, NameRange},
+                               {Command, {SrcA.Range.Start, Dst.Range.End}},
+                               {DefaultCoprocessorID, NameRange}});
   return false;
 }
 
@@ -2415,6 +2483,8 @@ bool TMS340AsmParser::parseInstruction(ParseInstructionInfo &, StringRef Name,
     return parseSwapField(Name, NameLoc, Operands);
   if (Name.equals_insensitive("CEXEC"))
     return parseCoprocessorExec(Name, NameLoc, Operands);
+  if (Name.equals_insensitive("ADDF"))
+    return parseFPUAdd(Name, NameLoc, Operands);
   if (Name.equals_insensitive("CMOVCS"))
     return parseCoprocessorStatus(Name, NameLoc, Operands);
   if (Name.equals_insensitive("CMOVGC"))

@@ -1781,6 +1781,15 @@ it on long instructions.
 [truncation tests][coprocessor-exec-truncated] cover both encodings.
 See TMS34020 pp. 10-5 and 13-51 to 13-54. [TI manuals][guides]
 
+`ADDF CRs1, CRs2, CRd` selects the short `CEXEC` encoding with the
+current `.coproc` ID. An ordinary source register from each of the RA
+and RB banks can appear in either order. C or CT can supply either
+source, and the two different feedback registers cannot be paired as
+sources. The disassembler prints the equivalent raw `CEXEC`.
+[Named instruction tests][fpu-addf]
+
+[fpu-addf]: ../../../test/MC/TMS340/fpu-addf.s
+
 [coprocessor-exec]: ../../../test/MC/TMS340/coprocessor-exec.s
 [coprocessor-exec-invalid]:
   ../../../test/MC/TMS340/coprocessor-exec-invalid.s
