@@ -159,7 +159,8 @@ private:
                                bool *ForceLong = nullptr);
   bool parseCoprocessorExec(StringRef Name, SMLoc NameLoc,
                             OperandVector &Operands);
-  bool parseFPURegister(CoprocessorOperand &Reg);
+  bool parseFPURegister(CoprocessorOperand &Reg, bool AllowControl = false);
+  bool parseFPUMove(StringRef Name, SMLoc NameLoc, OperandVector &Operands);
   bool parseFPUAdd(StringRef Name, SMLoc NameLoc, OperandVector &Operands);
   bool parseCoprocessorStatus(StringRef Name, SMLoc NameLoc,
                               OperandVector &Operands);
@@ -1282,16 +1283,34 @@ bool TMS340AsmParser::parseCoprocessorExec(StringRef Name, SMLoc NameLoc,
   return false;
 }
 
-static std::optional<unsigned> lookupFPURegister(StringRef Name) {
+static std::optional<unsigned> lookupFPURegister(StringRef Name,
+                                                 bool AllowControl) {
   if (Name.size() == 3 && Name[2] >= '0' && Name[2] <= '9') {
     if (Name.starts_with_insensitive("RA"))
       return Name[2] - '0';
     if (Name.starts_with_insensitive("RB"))
       return 0x10 + Name[2] - '0';
   }
-  return StringSwitch<std::optional<unsigned>>(Name.upper())
-      .Case("C", 0x0a)
-      .Case("CT", 0x0b)
+  if (Name.equals_insensitive("C"))
+    return 0x0a;
+  if (Name.equals_insensitive("CT"))
+    return 0x0b;
+  if (!AllowControl)
+    return std::nullopt;
+
+  // TI Handbook, Table 4-3.
+  return StringSwitch<std::optional<unsigned>>(Name)
+      .CaseLower("STATUS", 0x0c)
+      .CaseLower("CONFIG", 0x0d)
+      .CaseLower("COUNTX", 0x0e)
+      .CaseLower("COUNTY", 0x0f)
+      .CaseLower("VECTOR", 0x1a)
+      .CaseLower("MCADDR", 0x1b)
+      .CaseLower("SUBADD0", 0x1c)
+      .CaseLower("SUBADD1", 0x1d)
+      .CaseLower("IRAREG", 0x1e)
+      .CaseLower("MINMAX", 0x1f)
+      .CaseLower("LOOPCT", 0x1f)
       .Default(std::nullopt);
 }
 
@@ -1299,11 +1318,13 @@ static bool isFPUFeedbackRegister(unsigned Register) {
   return Register == 0x0a || Register == 0x0b;
 }
 
-bool TMS340AsmParser::parseFPURegister(CoprocessorOperand &Reg) {
+bool TMS340AsmParser::parseFPURegister(CoprocessorOperand &Reg,
+                                       bool AllowControl) {
   MCAsmParser &Parser = getParser();
   const AsmToken &Token = Parser.getTok();
   if (Token.is(AsmToken::Identifier)) {
-    if (auto Register = lookupFPURegister(Token.getIdentifier())) {
+    if (auto Register =
+            lookupFPURegister(Token.getIdentifier(), AllowControl)) {
       Reg = {*Register, {Token.getLoc(), Token.getEndLoc()}};
       Parser.Lex();
       return false;
@@ -1345,6 +1366,43 @@ bool TMS340AsmParser::parseFPUAdd(StringRef Name, SMLoc NameLoc,
                               {{0, NameRange},
                                {Command, {SrcA.Range.Start, Dst.Range.End}},
                                {DefaultCoprocessorID, NameRange}});
+  return false;
+}
+
+bool TMS340AsmParser::parseFPUMove(StringRef Name, SMLoc NameLoc,
+                                   OperandVector &Operands) {
+  if (!getSTI().hasFeature(TMS340::FeatureTMS34020))
+    return Error(NameLoc, "instruction requires: TMS34020");
+
+  MCAsmParser &Parser = getParser();
+  MCRegister Host;
+  SMRange HostRange;
+  CoprocessorOperand FPU;
+  const bool ToFPU =
+      tryParseRegister(Host, HostRange.Start, HostRange.End).isSuccess();
+  if (ToFPU ? (Parser.parseComma() || parseFPURegister(FPU, true))
+            : (parseFPURegister(FPU, true) || Parser.parseComma() ||
+               parseRegister(Host, HostRange.Start, HostRange.End)))
+    return true;
+  if (Parser.parseEOL())
+    return true;
+  if (isFPUFeedbackRegister(FPU.Value))
+    return Error(FPU.Range.Start, "MOVF cannot transfer C or CT");
+
+  // TI Handbook, pp. 7-118 and 7-120. The command includes the move
+  // type and direction in its low byte and the FPU register above it.
+  const int64_t Command = (FPU.Value << 8) | (ToFPU ? 0x4d : 0x4f);
+  const unsigned Opcode = ToFPU ? TMS340::CMOVGC1 : TMS340::CMOVCG1;
+  Operands.push_back(std::make_unique<TMS340Operand>(Name, NameLoc, Opcode));
+  auto HostOperand = std::make_unique<TMS340Operand>(
+      MCOperand::createReg(Host), HostRange.Start, HostRange.End);
+  if (ToFPU)
+    Operands.push_back(std::move(HostOperand));
+  appendCoprocessorImmediates(
+      Operands,
+      {{Command, FPU.Range}, {DefaultCoprocessorID, {NameLoc, NameLoc}}});
+  if (!ToFPU)
+    Operands.push_back(std::move(HostOperand));
   return false;
 }
 
@@ -2483,6 +2541,8 @@ bool TMS340AsmParser::parseInstruction(ParseInstructionInfo &, StringRef Name,
     return parseSwapField(Name, NameLoc, Operands);
   if (Name.equals_insensitive("CEXEC"))
     return parseCoprocessorExec(Name, NameLoc, Operands);
+  if (Name.equals_insensitive("MOVF"))
+    return parseFPUMove(Name, NameLoc, Operands);
   if (Name.equals_insensitive("ADDF"))
     return parseFPUAdd(Name, NameLoc, Operands);
   if (Name.equals_insensitive("CMOVCS"))

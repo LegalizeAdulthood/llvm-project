@@ -1788,7 +1788,14 @@ source, and the two different feedback registers cannot be paired as
 sources. The disassembler prints the equivalent raw `CEXEC`.
 [Named instruction tests][fpu-addf]
 
+The register forms `MOVF Rs, CRd` and `MOVF CRs, Rd` transfer one
+32-bit word between a TMS34020 register and a TMS34082 data or control
+register. They use the current `.coproc` ID and disassemble as the
+one-register `CMOVGC` and `CMOVCG` forms, respectively. See the TMS34082
+handbook, Table 4-3 and pp. 7-118 and 7-120. [Move tests][fpu-movf]
+
 [fpu-addf]: ../../../test/MC/TMS340/fpu-addf.s
+[fpu-movf]: ../../../test/MC/TMS340/fpu-movf.s
 
 [coprocessor-exec]: ../../../test/MC/TMS340/coprocessor-exec.s
 [coprocessor-exec-invalid]:
