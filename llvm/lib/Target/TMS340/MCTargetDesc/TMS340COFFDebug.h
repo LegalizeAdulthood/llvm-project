@@ -72,8 +72,8 @@ struct COFFDebugRecord {
   uint8_t Storage = 0;
   uint32_t RegisterMask = 0;
   uint32_t FrameSize = 0;
-  StringRef TagName;
-  SmallVector<uint16_t, 4> Dimensions;
+  StringRef TagName{};
+  SmallVector<uint16_t, 4> Dimensions{};
 };
 
 void appendCOFFDebugRecords(MCObjectWriter &Writer,

@@ -46,15 +46,12 @@
 
 using namespace llvm;
 
-namespace {
 using TMS340::fixup_tms340_bitaddr32;
 using TMS340::fixup_tms340_complement32;
 using TMS340::fixup_tms340_dsjs;
 using TMS340::fixup_tms340_rel16;
 using TMS340::fixup_tms340_rel16_relax;
 using TMS340::fixup_tms340_rel8;
-constexpr unsigned RelaxedRelativeJump = 1;
-constexpr unsigned R_TMS340_BIT32 = 1;
 
 static bool isRelativeBranchFixup(MCFixupKind Kind) {
   return Kind == fixup_tms340_rel16 || Kind == fixup_tms340_dsjs ||
@@ -64,6 +61,10 @@ static bool isRelativeBranchFixup(MCFixupKind Kind) {
 static unsigned encodeShortLoopOffset(int64_t Offset) {
   return Offset < 0 ? 0x20 | (-Offset & 0x1f) : Offset;
 }
+
+namespace {
+constexpr unsigned RelaxedRelativeJump = 1;
+constexpr unsigned Bit32Relocation = 1;
 
 class TMS340MCAsmInfo : public MCAsmInfo {
 public:
@@ -398,13 +399,13 @@ unsigned TMS340ELFObjectWriter::getRelocType(const MCFixup &Fixup,
                                              const MCValue &,
                                              bool IsPCRel) const {
   assert(Fixup.getKind() == fixup_tms340_bitaddr32 && !IsPCRel);
-  return R_TMS340_BIT32;
+  return Bit32Relocation;
 }
 
 bool TMS340ELFObjectWriter::needsRelocateWithSymbol(const MCValue &,
                                                     unsigned Type) const {
   // Rebasing onto a section symbol would add a byte offset to a bit addend.
-  return Type == R_TMS340_BIT32;
+  return Type == Bit32Relocation;
 }
 
 std::unique_ptr<MCObjectWriter>
@@ -634,7 +635,7 @@ bool TMS340AsmBackend::fixupNeedsRelaxationAdvanced(const MCFragment &,
 void TMS340AsmBackend::relaxInstruction(MCInst &Inst,
                                         const MCSubtargetInfo &) const {
   const ArrayRef<unsigned> Short = TMS340::ShortJumpOpcodes;
-  if (auto I = llvm::find(Short, Inst.getOpcode()); I != Short.end()) {
+  if (const auto *I = llvm::find(Short, Inst.getOpcode()); I != Short.end()) {
     const unsigned Condition = I - Short.begin();
     if (Asm->getRelaxAll()) {
       Inst.setOpcode(TMS340::AbsoluteJumpOpcodes[Condition]);
@@ -645,7 +646,7 @@ void TMS340AsmBackend::relaxInstruction(MCInst &Inst,
     return;
   }
   const ArrayRef<unsigned> Long = TMS340::LongJumpOpcodes;
-  const auto I = llvm::find(Long, Inst.getOpcode());
+  const auto *const I = llvm::find(Long, Inst.getOpcode());
   assert(I != Long.end() && "expected a relative conditional jump");
   Inst.setOpcode(TMS340::AbsoluteJumpOpcodes[I - Long.begin()]);
 }

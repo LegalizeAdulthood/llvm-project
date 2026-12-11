@@ -1,8 +1,8 @@
 // REQUIRES: tms340-registered-target
 // RUN: %clang --target=tms340-unknown-none -ffreestanding -mllvm -verify-machineinstrs -O2 -S %S/Inputs/integer-callee.c -o - | FileCheck %s
 
-#include <tms340/builtins.h>
 #include "Inputs/integer-arith.h"
+#include <tms340/builtins.h>
 
 volatile int counter = 1;
 U64 (*volatile multiply)(U64, U64) = product;

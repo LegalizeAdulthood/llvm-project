@@ -34,8 +34,6 @@ public:
                             DiagnosticsEngine &Diags) override;
 
   llvm::SmallVector<Builtin::InfosShard> getTargetBuiltins() const override;
-  ArrayRef<const char *> getGCCRegNames() const override;
-  ArrayRef<GCCRegAlias> getGCCRegAliases() const override;
   bool validateLocalRegisterVariable(StringRef RegName) const override;
   bool validateGlobalRegisterVariable(StringRef, unsigned,
                                       bool &HasSizeMismatch) const override;
@@ -49,6 +47,10 @@ public:
   BuiltinVaListKind getBuiltinVaListKind() const override {
     return CharPtrBuiltinVaList;
   }
+
+protected:
+  ArrayRef<const char *> getGCCRegNames() const override;
+  ArrayRef<GCCRegAlias> getGCCRegAliases() const override;
 };
 
 } // namespace clang::targets

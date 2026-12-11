@@ -6,6 +6,7 @@
 //
 //===----------------------------------------------------------------------===//
 
+#include "TMS340.h"
 #include "MCTargetDesc/TMS340MCTargetDesc.h"
 #include "TMS340FrameLowering.h"
 #include "TargetInfo/TMS340TargetInfo.h"
@@ -60,11 +61,7 @@ static cl::opt<bool>
     InlineTMS34082Add("tms34082-inline-add", cl::Hidden, cl::init(true),
                       cl::desc("Lower guarded TMS34082 float adds directly"));
 
-namespace llvm {
-void initializeTMS340ISelLegacyPass(PassRegistry &);
-void initializeTMS340AsmPrinterPass(PassRegistry &);
-void initializeTMS340CountedBranchPass(PassRegistry &);
-void initializeTMS340InlineAddPass(PassRegistry &);
+namespace {
 
 namespace TMS340ISD {
 enum NodeType : unsigned {
@@ -79,11 +76,22 @@ enum NodeType : unsigned {
   BR_CC,
   SELECT_CC,
 };
-}
+} // namespace TMS340ISD
 
-} // namespace llvm
-
-namespace {
+// These conditions occupy adjacent inverse pairs in the jump opcode.
+enum JumpCondition : unsigned {
+  JumpAlways = 0,
+  JumpLS = 2,
+  JumpHI,
+  JumpLT,
+  JumpGE,
+  JumpLE,
+  JumpGT,
+  JumpLO,
+  JumpHS,
+  JumpEQ,
+  JumpNE
+};
 
 struct TMS340MachineFunctionInfo : MachineFunctionInfo {
   int VarArgsFrameIndex = 0;
@@ -270,6 +278,8 @@ class TMS340CountedBranch : public MachineFunctionPass {
 public:
   static char ID;
   TMS340CountedBranch() : MachineFunctionPass(ID) {}
+
+protected:
   bool runOnMachineFunction(MachineFunction &MF) override;
 };
 
@@ -289,6 +299,8 @@ public:
       : TargetPassConfig(TM, PM) {}
   void addIRPasses() override;
   bool addInstSelector() override;
+
+protected:
   void addPreEmitPass2() override;
 };
 
@@ -499,21 +511,6 @@ bool TMS340InstrInfo::expandPostRAPseudo(MachineInstr &MI) const {
   MI.eraseFromParent();
   return true;
 }
-
-// These conditions occupy adjacent inverse pairs in the jump opcode.
-enum JumpCondition : unsigned {
-  JumpAlways = 0,
-  JumpLS = 2,
-  JumpHI,
-  JumpLT,
-  JumpGE,
-  JumpLE,
-  JumpGT,
-  JumpLO,
-  JumpHS,
-  JumpEQ,
-  JumpNE
-};
 
 static unsigned getCompareBranchOpcode(const MachineOperand &RHS) {
   if (RHS.isReg())
@@ -1375,9 +1372,9 @@ TMS340TargetLowering::LowerCall(CallLoweringInfo &CLI,
   SDValue Target;
   if (const auto *Global = dyn_cast<GlobalAddressSDNode>(CLI.Callee);
       Global && !Global->getOffset() && !Global->getAddressSpace() &&
-      isa<Function>(Global->getGlobal()))
+      isa<Function>(Global->getGlobal())) {
     Target = DAG.getTargetGlobalAddress(Global->getGlobal(), DL, MVT::i32);
-  else if (External) {
+  } else if (External) {
     const char *Symbol = External->getSymbol();
     const char *FPUSymbol =
         StringSwitch<const char *>(Symbol)
@@ -1407,8 +1404,9 @@ TMS340TargetLowering::LowerCall(CallLoweringInfo &CLI,
                      MF.getSubtarget().hasFeature(TMS340::FeatureTMS34082)))
       Symbol = FPUSymbol;
     Target = DAG.getTargetExternalSymbol(Symbol, MVT::i32);
-  } else
+  } else {
     Target = rotatePointer(DAG, DL, CLI.Callee, 3);
+  }
   bool Wide = OriginalRet->isIntegerTy(64);
   const auto *TRI = MF.getSubtarget().getRegisterInfo();
   SDValue Mask =

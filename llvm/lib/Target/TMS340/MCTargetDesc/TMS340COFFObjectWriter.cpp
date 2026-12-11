@@ -72,7 +72,7 @@ class TMS340COFFObjectWriter final : public MCObjectWriter {
     uint16_t Flags;
     uint32_t RelocationOffset = 0;
     uint32_t LineOffset = 0;
-    SmallVector<LineNumber, 0> Lines;
+    SmallVector<LineNumber, 0> Lines{};
   };
 
   struct Symbol {
@@ -363,7 +363,7 @@ bool TMS340COFFObjectWriter::resolveDebugValue(
   Sym.SectionNumber = -1;
   if (const MCSymbol *Base = Value.getAddSym()) {
     if (Base->isInSection()) {
-      auto Sec = llvm::find_if(Sections, [&](const Section &S) {
+      const auto *Sec = llvm::find_if(Sections, [&](const Section &S) {
         return S.MC == &Base->getSection();
       });
       auto Address = getSymbolBitAddress(*Base);
@@ -421,11 +421,11 @@ bool TMS340COFFObjectWriter::collectDebugSymbols(
   auto Get = [&](size_t I) -> Symbol & { return Symbols[Positions[I]]; };
   for (auto [I, R] : llvm::enumerate(DebugRecords)) {
     if (R.RecordKind == Kind::Line) {
-      const unsigned Number = Get(R.Related).SectionNumber;
+      const int16_t Number = Get(R.Related).SectionNumber;
       Symbol Address{};
       if (!resolveDebugValue(R, Sections, Address))
         return false;
-      if (!Number || Number > Sections.size() ||
+      if (Number <= 0 || static_cast<size_t>(Number) > Sections.size() ||
           (Address.SectionNumber != -1 && Address.SectionNumber != Number)) {
         Asm->reportError(
             R.Loc, "TI COFF line address must be in its function section");
@@ -462,8 +462,9 @@ bool TMS340COFFObjectWriter::collectDebugSymbols(
       Sym.Storage = C_FCN;
       write16le(Aux + 4, R.LineNumber);
       Symbol &Function = Get(R.Related);
-      const unsigned Number = Function.SectionNumber;
-      if (!Number || Number > Sections.size() || Number != Sym.SectionNumber) {
+      const int16_t Number = Function.SectionNumber;
+      if (Number <= 0 || static_cast<size_t>(Number) > Sections.size() ||
+          Number != Sym.SectionNumber) {
         Asm->reportError(R.Loc,
                          "TI COFF function must be in its .func section");
         return false;

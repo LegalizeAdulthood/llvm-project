@@ -1,3 +1,6 @@
+#ifndef TMS340_TEST_TUNING_H
+#define TMS340_TEST_TUNING_H
+
 struct Row {
   unsigned before;
   unsigned value;
@@ -19,3 +22,5 @@ unsigned compare_score(int signed_value, unsigned unsigned_value);
 void copy_words32(unsigned *out, const unsigned *in);
 void copy_words128(unsigned *out, const unsigned *in);
 void copy_bytes32(unsigned char *out, const unsigned char *in);
+
+#endif

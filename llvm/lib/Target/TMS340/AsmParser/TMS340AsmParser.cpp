@@ -68,6 +68,23 @@ public:
   TMS340AsmParser(const MCSubtargetInfo &STI, MCAsmParser &,
                   const MCInstrInfo &MII);
 
+  bool parseRegister(MCRegister &Reg, SMLoc &Start, SMLoc &End) override;
+  ParseStatus tryParseRegister(MCRegister &Reg, SMLoc &Start,
+                               SMLoc &End) override;
+  void onEndOfFile() override;
+  bool parsePrimaryExpr(const MCExpr *&Res, SMLoc &EndLoc) override;
+  void onLabelParsed(MCSymbol *Sym) override;
+  ParseStatus parseLabeledDirective(StringRef Label, SMLoc Loc) override;
+  ParseStatus parseDirective(AsmToken DirectiveID) override;
+  bool parseInstruction(ParseInstructionInfo &Info, StringRef Name,
+                        SMLoc NameLoc, OperandVector &Operands) override;
+  bool matchAndEmitInstruction(SMLoc IDLoc, unsigned &Opcode,
+                               OperandVector &Operands, MCStreamer &Out,
+                               uint64_t &ErrorInfo,
+                               bool MatchingInlineAsm) override;
+  void convertToMapAndConstraints(unsigned Kind,
+                                  const OperandVector &Operands) override;
+
 private:
   unsigned DefaultCoprocessorID = 0;
   // The MC layout stores bytes. These are the unused bits in the trailing
@@ -82,9 +99,6 @@ private:
   void prepareTIInstruction();
 
   MCRegister lookupRegister(StringRef Name);
-  bool parseRegister(MCRegister &Reg, SMLoc &Start, SMLoc &End) override;
-  ParseStatus tryParseRegister(MCRegister &Reg, SMLoc &Start,
-                               SMLoc &End) override;
   bool matchRegisterFiles(MCRegister &Src, SMRange SrcRange, MCRegister &Dst,
                           SMRange DstRange);
   enum class AddressUpdate { None, PostIncrement, PreDecrement };
@@ -197,7 +211,6 @@ private:
   };
   DenseMap<MCSymbol *, ExternalDecl> ExternalDeclarations;
   bool parseExternal(ExternalKind Kind);
-  void onEndOfFile() override;
   SmallVector<TMS340::COFFDebugRecord, 0> DebugRecords;
   std::optional<size_t> PendingFunction, DebugFunction, DebugTag;
   SmallVector<size_t, 4> DebugBlocks;
@@ -211,7 +224,6 @@ private:
   bool parseTIFloat(unsigned Size, StringRef Label = {}, SMLoc Loc = {});
   bool parseTIString(StringRef Label = {}, SMLoc Loc = {});
   bool parseTIStringLiteral(std::string &Data);
-  bool parsePrimaryExpr(const MCExpr *&Res, SMLoc &EndLoc) override;
   MCSymbol *getNewTILabel(StringRef Name, SMLoc Loc);
   BitTail &getBitTail(MCStreamer &Out);
   void emitAbsoluteField(MCStreamer &Out, uint32_t Value, unsigned Width);
@@ -221,27 +233,16 @@ private:
   void reserveBits(MCStreamer &Out, uint64_t Bits);
   bool parseBitReservation(bool LabelAtEnd, StringRef Label = {},
                            SMLoc Loc = {});
-  void onLabelParsed(MCSymbol *Sym) override;
   bool parseBSS();
   bool parseSection();
   bool parseUsect(StringRef Name, SMLoc Loc);
   bool parseStorageSize(StringRef Name, SMLoc Loc, MCSection &Section);
   MCSectionELF *getTISection(StringRef Name, unsigned Type, SMLoc Loc);
-  ParseStatus parseLabeledDirective(StringRef Label, SMLoc Loc) override;
   bool reserveStorage(MCSection &Section, StringRef Name, SMLoc Loc,
                       uint64_t Bits, Align Alignment);
-  ParseStatus parseDirective(AsmToken DirectiveID) override;
   bool parseImmediateWidth(StringRef Name, SMLoc ImmLoc, int64_t &Imm,
                            unsigned LongOpcode, unsigned &Opcode,
                            bool Relocatable = false);
-  bool parseInstruction(ParseInstructionInfo &Info, StringRef Name,
-                        SMLoc NameLoc, OperandVector &Operands) override;
-  bool matchAndEmitInstruction(SMLoc IDLoc, unsigned &Opcode,
-                               OperandVector &Operands, MCStreamer &Out,
-                               uint64_t &ErrorInfo,
-                               bool MatchingInlineAsm) override;
-  void convertToMapAndConstraints(unsigned Kind,
-                                  const OperandVector &Operands) override;
 };
 } // namespace
 
@@ -648,7 +649,7 @@ bool TMS340AsmParser::parseRegisterList(MCRegister &Pointer,
     Registers |= Bit;
   } while (parseOptionalToken(AsmToken::Comma));
 
-  if (Pointer == TMS340::SP && File == 0x10)
+  if (Pointer == TMS340::SP && File == 0x10u)
     Pointer = TMS340::B15;
   return false;
 }

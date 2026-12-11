@@ -7,6 +7,7 @@
 //
 //===----------------------------------------------------------------------===//
 
+#include "TMS340.h"
 #include "MCTargetDesc/TMS340MCTargetDesc.h"
 #include "TMS340Debug.h"
 #include "TargetInfo/TMS340TargetInfo.h"
@@ -16,6 +17,7 @@
 #include "llvm/CodeGen/AsmPrinter.h"
 #include "llvm/CodeGen/AsmPrinterHandler.h"
 #include "llvm/CodeGen/MachineInstr.h"
+#include "llvm/CodeGen/TargetSubtargetInfo.h"
 #include "llvm/IR/Constants.h"
 #include "llvm/IR/Function.h"
 #include "llvm/IR/GlobalVariable.h"
@@ -39,10 +41,6 @@
 #include <algorithm>
 
 using namespace llvm;
-
-namespace llvm {
-void initializeTMS340AsmPrinterPass(PassRegistry &);
-}
 
 namespace {
 class TMS340AsmPrinter : public AsmPrinter {
@@ -193,14 +191,14 @@ void TMS340AsmPrinter::emitInstruction(const MachineInstr *MI) {
   Inst.setOpcode(Opcode);
   for (unsigned I = 0; I < NumOperands; ++I) {
     const MachineOperand &MO = MI->getOperand(I);
-    if (MO.isReg())
+    if (MO.isReg()) {
       Inst.addOperand(MCOperand::createReg(MO.getReg()));
-    else if (MO.isImm())
+    } else if (MO.isImm()) {
       Inst.addOperand(MCOperand::createImm(MO.getImm()));
-    else if (MO.isMBB())
+    } else if (MO.isMBB()) {
       Inst.addOperand(MCOperand::createExpr(
           MCSymbolRefExpr::create(MO.getMBB()->getSymbol(), OutContext)));
-    else if (MO.isGlobal()) {
+    } else if (MO.isGlobal()) {
       const MCExpr *Expr =
           MCSymbolRefExpr::create(getSymbol(MO.getGlobal()), OutContext);
       if (MO.getOffset())
@@ -214,8 +212,9 @@ void TMS340AsmPrinter::emitInstruction(const MachineInstr *MI) {
         OutStreamer->emitSymbolAttribute(Symbol, MCSA_Global);
       Inst.addOperand(
           MCOperand::createExpr(MCSymbolRefExpr::create(Symbol, OutContext)));
-    } else if (!MO.isRegMask())
+    } else if (!MO.isRegMask()) {
       reportFatalUsageError("unsupported TMS340 machine operand");
+    }
   }
   if (UsesField0)
     Inst.addOperand(MCOperand::createImm(0));

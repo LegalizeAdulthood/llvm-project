@@ -70,9 +70,9 @@ static int copies(unsigned n) {
     input[i] = 0x10203040u + i * 0x01010101u;
     output[i] = 0xabcdef01u;
   }
-  if (n == 8)
+  if (n == 8) {
     copy_words32(output + 1, input + 1);
-  else {
+  } else {
     unsigned saved_b0, saved_b2, saved_b7;
     // These fixed B-file registers are reserved from general allocation.
     __asm__ volatile("MOVE B0,%0\n\tMOVE B2,%1\n\tMOVE B7,%2\n\t"
