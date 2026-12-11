@@ -1802,6 +1802,14 @@ word moves first. The default is the most significant word first.
 The disassembler prints the two-register raw forms. See the TMS34082
 handbook, pp. 7-119 and 7-121. [Double move tests][fpu-movd]
 
+The memory forms of `MOVF` load with `CMOVMC` or store with `CMOVCM`.
+Use `*Rn+` for postincrement or `-*Rn` for predecrement. A constant
+count from 1 to 32 selects the number of 32-bit words and defaults to
+one. Postincrement loads also accept a host register holding the
+32-bit transfer count. See the TMS34082 handbook, pp. 7-122 to 7-131.
+[Memory move tests][fpu-movf-memory]
+
+[fpu-movf-memory]: ../../../test/MC/TMS340/fpu-movf-memory.s
 [fpu-movd]: ../../../test/MC/TMS340/fpu-movd.s
 [fpu-addd]: ../../../test/MC/TMS340/fpu-addd.s
 [fpu-addf]: ../../../test/MC/TMS340/fpu-addf.s

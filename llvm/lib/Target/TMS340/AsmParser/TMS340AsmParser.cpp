@@ -170,8 +170,9 @@ private:
                             OperandVector &Operands);
   bool parseCoprocessorReadPair(CoprocessorOperand &Command,
                                 CoprocessorOperand &ID, bool &Wide);
-  bool parseCoprocessorMemory(StringRef Name, SMLoc NameLoc,
-                              OperandVector &Operands);
+  bool parseCoprocessorMemory(
+      StringRef Name, SMLoc NameLoc, OperandVector &Operands,
+      std::optional<CoprocessorOperand> FPURegister = std::nullopt);
   void appendCoprocessorImmediates(OperandVector &Operands,
                                    ArrayRef<CoprocessorOperand> Fields);
   enum class ExternalKind { Global, Def, Ref };
@@ -1380,6 +1381,14 @@ bool TMS340AsmParser::parseFPUMove(StringRef Name, SMLoc NameLoc,
   SMRange HostRange, SecondRange;
   CoprocessorOperand FPU;
   const bool Wide = Name.equals_insensitive("MOVD");
+  const auto IsMemoryOperand = [&] {
+    const auto Kind = Parser.getTok().getKind();
+    return Kind == AsmToken::Star || Kind == AsmToken::Minus ||
+           Kind == AsmToken::At;
+  };
+  if (!Wide && IsMemoryOperand())
+    return parseCoprocessorMemory(Name, NameLoc, Operands);
+
   const bool ToFPU =
       tryParseRegister(Host, HostRange.Start, HostRange.End).isSuccess();
   if (ToFPU) {
@@ -1388,12 +1397,15 @@ bool TMS340AsmParser::parseFPUMove(StringRef Name, SMLoc NameLoc,
                   Parser.parseComma())) ||
         parseFPURegister(FPU, true))
       return true;
-  } else if (parseFPURegister(FPU, true) || Parser.parseComma() ||
-             parseRegister(Host, HostRange.Start, HostRange.End) ||
-             (Wide &&
-              (Parser.parseComma() ||
-               parseRegister(Second, SecondRange.Start, SecondRange.End)))) {
-    return true;
+  } else {
+    if (parseFPURegister(FPU, true) || Parser.parseComma())
+      return true;
+    if (!Wide && IsMemoryOperand())
+      return parseCoprocessorMemory(Name, NameLoc, Operands, FPU);
+    if (parseRegister(Host, HostRange.Start, HostRange.End) ||
+        (Wide && (Parser.parseComma() ||
+                  parseRegister(Second, SecondRange.Start, SecondRange.End))))
+      return true;
   }
   if (Parser.parseEOL())
     return true;
@@ -1536,8 +1548,9 @@ bool TMS340AsmParser::parseCoprocessorReadPair(CoprocessorOperand &Command,
   return false;
 }
 
-bool TMS340AsmParser::parseCoprocessorMemory(StringRef Name, SMLoc NameLoc,
-                                             OperandVector &Operands) {
+bool TMS340AsmParser::parseCoprocessorMemory(
+    StringRef Name, SMLoc NameLoc, OperandVector &Operands,
+    std::optional<CoprocessorOperand> FPURegister) {
   if (!getSTI().hasFeature(TMS340::FeatureTMS34020))
     return Error(NameLoc, "instruction requires: TMS34020");
 
@@ -1549,26 +1562,43 @@ bool TMS340AsmParser::parseCoprocessorMemory(StringRef Name, SMLoc NameLoc,
   if (Pointer.Update == AddressUpdate::None)
     return Error(PointerLoc, "expected postincrement or predecrement address");
 
-  const bool Load = Name.equals_insensitive("CMOVMC");
+  const bool Named = Name.equals_insensitive("MOVF");
+  const bool Load = Named ? !FPURegister : Name.equals_insensitive("CMOVMC");
   const bool Pre = Pointer.Update == AddressUpdate::PreDecrement;
-  CoprocessorOperand Count, Size, Command, ID;
+  const SMRange NameRange = {NameLoc, NameLoc};
+  CoprocessorOperand Count{1, NameRange}, Size{0, NameRange};
+  CoprocessorOperand Command, ID;
+  if (Named) {
+    if (Load &&
+        (Parser.parseComma() || parseFPURegister(FPURegister.emplace(), true)))
+      return true;
+    if (isFPUFeedbackRegister(FPURegister->Value))
+      return Error(FPURegister->Range.Start, "MOVF cannot transfer C or CT");
+
+    // TI Handbook, pp. 7-122 to 7-131.
+    Command = {(FPURegister->Value << 8) | (Load ? 0x8d : 0x8f),
+               FPURegister->Range};
+    ID = {DefaultCoprocessorID, NameRange};
+  } else if (Parser.parseComma()) {
+    return true;
+  }
+
+  const bool HasCount = !Named || parseOptionalToken(AsmToken::Comma);
+  const SMLoc CountLoc = Parser.getTok().getLoc();
   MCRegister CountReg;
   SMRange CountRange;
-  if (Parser.parseComma())
-    return true;
-  const SMLoc CountLoc = Parser.getTok().getLoc();
   const bool HasCountReg =
-      Load &&
+      HasCount && Load &&
       tryParseRegister(CountReg, CountRange.Start, CountRange.End).isSuccess();
   if (HasCountReg && Pre)
     return Error(CountLoc, "register count requires postincrement addressing");
-  if (!HasCountReg) {
+  if (HasCount && !HasCountReg) {
     if (Parser.parseAbsoluteExpression(Count.Value))
       return true;
     Count.Range = {CountLoc, Parser.getTok().getLoc()};
   }
-  if (Parser.parseComma() ||
-      parseCoprocessorImmediate("coprocessor size", 1, Size))
+  if (!Named && (Parser.parseComma() ||
+                 parseCoprocessorImmediate("coprocessor size", 1, Size)))
     return true;
 
   const bool Wide = Size.Value == 1;
@@ -1577,7 +1607,8 @@ bool TMS340AsmParser::parseCoprocessorMemory(StringRef Name, SMLoc NameLoc,
     return Error(CountLoc,
                  Twine("coprocessor transfer count must be between 1 and ") +
                      Twine(Limit));
-  if (Parser.parseComma() || parseCoprocessorCommand(Command, ID) ||
+  if ((!Named &&
+       (Parser.parseComma() || parseCoprocessorCommand(Command, ID))) ||
       Parser.parseEOL())
     return true;
 
