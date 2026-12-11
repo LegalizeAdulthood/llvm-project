@@ -706,6 +706,27 @@ class PixelBlockWrite<bits<16> Word, string Assembly, list<Register> Inputs,
   let mayStore = 1;
 }
 
+class PixelBlockPseudo<int Bytes, dag Operands, list<dag> Patterns>
+    : Instruction {
+  let Namespace = "TMS340";
+  let Size = Bytes;
+  let OutOperandList = (outs);
+  let InOperandList = Operands;
+  let Pattern = Patterns;
+  let isPseudo = 1;
+  let isCodeGenOnly = 1;
+  let mayLoad = 1;
+  let mayStore = 1;
+  let hasSideEffects = 1;
+  let Uses = [SP];
+  let Defs = [ST];
+}
+
+def FillRect : PixelBlockPseudo<18,
+    (ins GR32:$dst, GR32:$pitch, GR32:$extent, GR32:$color),
+    [(int_tms340_pixel_fill GR32:$dst, GR32:$pitch, GR32:$extent,
+                            GR32:$color)]>;
+
 // Common records include the scratch registers changed on TMS34010.
 def FILLL : PixelBlockWrite<0x0fc0, "FILL\tL", [B2, B3, B7, B9],
                             [B2, B10, B11, B12, B13, B14]>;

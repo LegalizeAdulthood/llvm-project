@@ -38,4 +38,18 @@ tms340_copy_pixel(__UINTPTR_TYPE__ __destination, __UINTPTR_TYPE__ __source) {
   __builtin_tms340_copy_pixel(__destination, __source);
 }
 
+/* Fill a linear rectangle with a pixel replicated throughout color.
+ * Width and height are 1 to 32767 pixels. Pitch is a positive bit count,
+ * at least the row width in bits and at most 0x7fffffff. Address and pitch
+ * must be multiples of PSIZE. Use replace mode with transparency and
+ * windowing disabled, forward traversal, and PMASK cleared.
+ */
+static __inline__ __attribute__((__always_inline__, __nodebug__)) void
+tms340_fill_rect(__UINTPTR_TYPE__ __destination, unsigned int __pitch,
+                 unsigned int __width, unsigned int __height,
+                 unsigned int __color) {
+  __builtin_tms340_fill_rect(__destination, __pitch, (__height << 16) | __width,
+                             __color);
+}
+
 #endif

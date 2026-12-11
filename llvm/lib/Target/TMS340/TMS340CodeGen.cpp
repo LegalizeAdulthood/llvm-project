@@ -138,6 +138,8 @@ public:
                             unsigned SubReg,
                             MachineInstr::MIFlag Flags) const override;
   bool expandPostRAPseudo(MachineInstr &MI) const override;
+  void expandPixelBlock(MachineInstr &MI, unsigned Opcode,
+                        ArrayRef<MCPhysReg> Inputs) const;
   bool analyzeBranch(MachineBasicBlock &MBB, MachineBasicBlock *&TBB,
                      MachineBasicBlock *&FBB,
                      SmallVectorImpl<MachineOperand> &Cond,
@@ -459,6 +461,39 @@ void TMS340InstrInfo::loadRegFromStackSlot(MachineBasicBlock &MBB,
       .setMIFlag(Flags);
 }
 
+void TMS340InstrInfo::expandPixelBlock(MachineInstr &MI, unsigned Opcode,
+                                       ArrayRef<MCPhysReg> Inputs) const {
+  const auto &Op = get(Opcode);
+  const auto &TRI = *MI.getMF()->getSubtarget().getRegisterInfo();
+  MachineBasicBlock &MBB = *MI.getParent();
+  auto Where = MI.getIterator();
+  const DebugLoc &DL = MI.getDebugLoc();
+  SmallVector<MCPhysReg, 10> Saved(Inputs);
+  for (MCPhysReg Reg : Op.implicit_defs())
+    if (!llvm::is_contained(Saved, Reg))
+      Saved.push_back(Reg);
+
+  uint16_t Mask = 0;
+  for (MCPhysReg Reg : Saved)
+    Mask |= uint16_t(1) << (TRI.getEncodingValue(Reg) & 15);
+
+  auto Save = BuildMI(MBB, Where, DL, get(TMS340::MMTM), TMS340::B15)
+                  .addReg(TMS340::B15)
+                  .addImm(reverseBits(Mask));
+  for (MCPhysReg Reg : Saved)
+    Save.addReg(Reg, RegState::Implicit);
+
+  for (auto [Index, Reg] : llvm::enumerate(Inputs))
+    BuildMI(MBB, Where, DL, get(TMS340::MOVErr), Reg).add(MI.getOperand(Index));
+  BuildMI(MBB, Where, DL, Op);
+
+  auto Restore = BuildMI(MBB, Where, DL, get(TMS340::MMFM), TMS340::B15)
+                     .addReg(TMS340::B15)
+                     .addImm(Mask);
+  for (MCPhysReg Reg : Saved)
+    Restore.addReg(Reg, RegState::ImplicitDefine);
+}
+
 bool TMS340InstrInfo::expandPostRAPseudo(MachineInstr &MI) const {
   MachineBasicBlock &MBB = *MI.getParent();
   auto Where = MI.getIterator();
@@ -480,6 +515,10 @@ bool TMS340InstrInfo::expandPostRAPseudo(MachineInstr &MI) const {
   case TMS340::CallAbsWide:
     MI.setDesc(get(TMS340::CALLA));
     return true;
+  case TMS340::FillRect:
+    expandPixelBlock(MI, TMS340::FILLL,
+                     {TMS340::B2, TMS340::B3, TMS340::B7, TMS340::B9});
+    break;
   case TMS340::SaveProgramSP:
     BuildMI(MBB, Where, MI.getDebugLoc(), get(TMS340::MOVErmd), TMS340::SP)
         .addReg(TMS340::A14)

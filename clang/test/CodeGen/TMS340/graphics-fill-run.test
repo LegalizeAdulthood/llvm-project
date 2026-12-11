@@ -1,0 +1,6 @@
+# REQUIRES: tms340-registered-target, tms340-gspsim || tms340-mame
+
+# RUN: %if tms340-gspsim %{ %clang --target=tms340 -mcpu=tms34010 -O2 -c %S/graphics-fill.c -o %t.10.obj %}
+# RUN: %if tms340-gspsim %{ %python %S/Inputs/run-answer.py tms34010 llvm-mc %t.10.obj --probe %S/Inputs/graphics-block-probe.s %}
+# RUN: %if tms340-mame %{ %clang --target=tms340 -mcpu=tms34020 -O2 -c %S/graphics-fill.c -o %t.20.obj %}
+# RUN: %if tms340-mame %{ %python %S/Inputs/run-answer.py tms34020 llvm-mc %t.20.obj --probe %S/Inputs/graphics-block-probe.s %}

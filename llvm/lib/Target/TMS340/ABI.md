@@ -205,6 +205,21 @@ transparency in CONTROL, and observes PMASK. It may read the old
 destination as well as write it. The B registers and both field
 settings are preserved.
 
+## Linear rectangle fill
+
+`tms340_fill_rect(destination, pitch, width, height, color)` uses
+`FILL L` with DADDR, DPTCH, DYDX, and COLOR1. See the graphics
+instruction and operand register descriptions in SPVU001A and SPVU019.
+Supply the pixel replicated throughout the 32-bit color word, for
+example `0x55555555` for color 5 at PSIZE=4. The pitch must cover a row
+and the destination and pitch must be aligned to PSIZE. Use the
+forward, replace configuration documented in `<tms340_graphics.h>`.
+
+Code generation saves the B registers used for setup or changed by
+the instruction, including the TMS34010 scratch registers, and
+restores them on return from the operation. Arithmetic flags are
+clobbered by register setup.
+
 ## Byte-layout records
 
 Ordinary members are contiguous, including nested records and arrays.

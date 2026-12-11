@@ -20,4 +20,9 @@ def int_tms340_pixel_load : ClangBuiltin<"__builtin_tms340_get_pixel">,
 // The source is read and the destination may be read and written.
 def int_tms340_pixel_copy : ClangBuiltin<"__builtin_tms340_copy_pixel">,
     Intrinsic<[], [llvm_i32_ty, llvm_i32_ty], [IntrHasSideEffects]>;
+
+// The rectangle extent is packed as height:width in DYDX order.
+def int_tms340_pixel_fill : ClangBuiltin<"__builtin_tms340_fill_rect">,
+    Intrinsic<[], [llvm_i32_ty, llvm_i32_ty, llvm_i32_ty, llvm_i32_ty],
+              [IntrHasSideEffects]>;
 }
