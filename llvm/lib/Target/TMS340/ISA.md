@@ -1789,6 +1789,15 @@ source, and the two different feedback registers cannot be paired as
 sources. The disassembler prints the equivalent raw `CEXEC`. See the
 TMS34082 handbook, p. 7-24. [ADDF tests][fpu-addf] [ADDD tests][fpu-addd]
 
+Register-only `SUBF`, `MPYF`, and `DIVF` use the same short `CEXEC`
+register fields. `MPYF` accepts the two banks in either order.
+`SUBF` selects a direction bit when the minuend occupies the RB
+field. `DIVF` requires the dividend in the RA field and the divisor
+in the RB field. See the TMS34082 handbook, pp. 7-89, 7-139, and
+7-171 to 7-172. [Single arithmetic tests][fpu-arithmetic-f]
+
+[fpu-arithmetic-f]: ../../../test/MC/TMS340/fpu-arithmetic-f.s
+
 The register forms `MOVF Rs, CRd` and `MOVF CRs, Rd` transfer one
 32-bit word between a TMS34020 register and a TMS34082 data or control
 register. They use the current `.coproc` ID and disassemble as the

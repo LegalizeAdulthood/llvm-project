@@ -161,7 +161,14 @@ private:
                             OperandVector &Operands);
   bool parseFPURegister(CoprocessorOperand &Reg, bool AllowControl = false);
   bool parseFPUMove(StringRef Name, SMLoc NameLoc, OperandVector &Operands);
-  bool parseFPUAdd(StringRef Name, SMLoc NameLoc, OperandVector &Operands);
+  enum class FPUArithmetic {
+    Add = 0x01,
+    Subtract = 0x03,
+    Multiply = 0x11,
+    Divide = 0x13
+  };
+  bool parseFPUArithmetic(StringRef Name, SMLoc NameLoc,
+                          OperandVector &Operands, FPUArithmetic Operation);
   bool parseCoprocessorStatus(StringRef Name, SMLoc NameLoc,
                               OperandVector &Operands);
   bool parseCoprocessorWrite(StringRef Name, SMLoc NameLoc,
@@ -1334,8 +1341,9 @@ bool TMS340AsmParser::parseFPURegister(CoprocessorOperand &Reg,
   return Error(Token.getLoc(), "expected TMS34082 register");
 }
 
-bool TMS340AsmParser::parseFPUAdd(StringRef Name, SMLoc NameLoc,
-                                  OperandVector &Operands) {
+bool TMS340AsmParser::parseFPUArithmetic(StringRef Name, SMLoc NameLoc,
+                                         OperandVector &Operands,
+                                         FPUArithmetic Operation) {
   if (!getSTI().hasFeature(TMS340::FeatureTMS34020))
     return Error(NameLoc, "instruction requires: TMS34020");
 
@@ -1354,12 +1362,21 @@ bool TMS340AsmParser::parseFPUAdd(StringRef Name, SMLoc NameLoc,
     return Error(SrcB.Range.Start,
                  "source registers must be in opposite FPU banks");
 
-  // TI Handbook, p. 7-24. The short encoding carries the low register
-  // bits in fixed RA and RB fields. C and CT can use either field.
-  if ((SrcA.Value & 0x10) || (!BIsFeedback && !(SrcB.Value & 0x10)))
+  // Short CEXEC uses fixed RA and RB fields. C and CT can use either
+  // field. SUB selects its direction with a separate command bit.
+  const bool FirstIsRB = SrcA.Value & 0x10;
+  const bool Reverse = FirstIsRB || (!BIsFeedback && !(SrcB.Value & 0x10));
+  if (Operation == FPUArithmetic::Divide && Reverse)
+    return Error(FirstIsRB ? SrcA.Range.Start : SrcB.Range.Start,
+                 "division requires the RA source before the RB source");
+  if (Reverse)
     std::swap(SrcA, SrcB);
+  const unsigned Selector =
+      static_cast<unsigned>(Operation) |
+      (Operation == FPUArithmetic::Subtract && Reverse ? 0x04 : 0);
   const int64_t Command = ((SrcA.Value & 0xf) << 17) |
-                          ((SrcB.Value & 0xf) << 13) | (Dst.Value << 8) | 1;
+                          ((SrcB.Value & 0xf) << 13) | (Dst.Value << 8) |
+                          Selector;
   const SMRange NameRange = {NameLoc, NameLoc};
   Operands.push_back(
       std::make_unique<TMS340Operand>(Name, NameLoc, TMS340::CEXECS));
@@ -2596,8 +2613,14 @@ bool TMS340AsmParser::parseInstruction(ParseInstructionInfo &, StringRef Name,
     return parseCoprocessorExec(Name, NameLoc, Operands);
   if (Name.equals_insensitive("MOVF") || Name.equals_insensitive("MOVD"))
     return parseFPUMove(Name, NameLoc, Operands);
-  if (Name.equals_insensitive("ADDF") || Name.equals_insensitive("ADDD"))
-    return parseFPUAdd(Name, NameLoc, Operands);
+  const auto FPUOp = StringSwitch<std::optional<FPUArithmetic>>(Name)
+                         .CasesLower({"ADDF", "ADDD"}, FPUArithmetic::Add)
+                         .CaseLower("SUBF", FPUArithmetic::Subtract)
+                         .CaseLower("MPYF", FPUArithmetic::Multiply)
+                         .CaseLower("DIVF", FPUArithmetic::Divide)
+                         .Default(std::nullopt);
+  if (FPUOp)
+    return parseFPUArithmetic(Name, NameLoc, Operands, *FPUOp);
   if (Name.equals_insensitive("CMOVCS"))
     return parseCoprocessorStatus(Name, NameLoc, Operands);
   if (Name.equals_insensitive("CMOVGC"))
