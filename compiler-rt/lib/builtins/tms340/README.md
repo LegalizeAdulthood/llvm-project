@@ -80,6 +80,14 @@ Fractional inputs use compiler-rt's conversion toward zero so the
 FPU rounding mode stays unchanged. Unsigned and 64-bit integer
 conversions use software.
 
+The compiler emits the binary32 add command and readback directly
+for same-sign normal inputs in the helper's safe range. Other inputs
+call the software helper. The sequence reserves the same FPU registers
+as the add helper, and the compiler keeps the commands together.
+Use the hidden `-mllvm -tms34082-inline-add=false` switch to exercise
+the out-of-line path. The `fpu-inline-add.test` fixture compares both
+paths at `-O0` and `-O2`.
+
 ## C++ startup and shutdown
 
 Link the board startup, `crtbegin.obj`, the application objects in

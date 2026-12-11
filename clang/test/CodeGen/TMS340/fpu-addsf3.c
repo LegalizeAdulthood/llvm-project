@@ -1,5 +1,5 @@
 // REQUIRES: tms340-registered-target
-// RUN: %clang --target=tms340-unknown-none -mcpu=tms34020 -mfpu=tms34082 -O2 -S %s -o - | FileCheck %s --check-prefix=FPU
+// RUN: %clang --target=tms340-unknown-none -mcpu=tms34020 -mfpu=tms34082 -mllvm -tms34082-inline-add=false -O2 -S %s -o - | FileCheck %s --check-prefix=FPU
 // RUN: %clang --target=tms340-unknown-none -mcpu=tms34020 -O2 -S %s -o - | FileCheck %s --check-prefix=SOFT
 // RUN: %clang --target=tms340-unknown-none -mcpu=tms34020 -mfpu=tms34082 -mfpu=none -O2 -S %s -o - | FileCheck %s --check-prefix=SOFT
 // RUN: not %clang --target=tms340-unknown-none -mcpu=tms34010 -mfpu=tms34082 -S %s -o - 2>&1 | FileCheck %s --check-prefix=CPU

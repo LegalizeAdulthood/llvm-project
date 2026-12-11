@@ -1,7 +1,7 @@
 # REQUIRES: tms340-registered-target, tms340-ti-linker
 # RUN: llvm-mc -triple=tms340 -mcpu=tms34020 -show-encoding %S/../../../../compiler-rt/lib/builtins/tms340/tms34082-addsf3.s | FileCheck %s --check-prefix=OPS
 # RUN: %python %S/../../../../compiler-rt/lib/builtins/tms340/build.py --clang %clang --llvm-mc llvm-mc --fpu=tms34082 --sysroot %t.sysroot
-# RUN: %clang --target=tms340-unknown-none -mcpu=tms34020 -mfpu=tms34082 -O2 -ffreestanding -c %S/fpu-addsf3.c -o %t.add.obj
+# RUN: %clang --target=tms340-unknown-none -mcpu=tms34020 -mfpu=tms34082 -mllvm -tms34082-inline-add=false -O2 -ffreestanding -c %S/fpu-addsf3.c -o %t.add.obj
 # RUN: %clang --target=tms340-unknown-none -mcpu=tms34020 -O2 -ffreestanding -c %S/Inputs/fpu-addsf3-probe.c -o %t.probe.obj
 # RUN: %python %S/Inputs/run-answer.py tms34020 llvm-mc %t.probe.obj --probe %t.add.obj --layout-file %S/Inputs/floating-layout.cmd --library %t.sysroot/lib/built82.lib --link-only --image-output %t.fpu.out
 # RUN: %python %S/../../../../llvm/test/MC/TMS340/Inputs/print-ti-coff.py %t.fpu.out | FileCheck %s

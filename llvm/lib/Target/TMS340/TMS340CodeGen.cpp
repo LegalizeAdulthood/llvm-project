@@ -9,6 +9,8 @@
 #include "MCTargetDesc/TMS340MCTargetDesc.h"
 #include "TMS340FrameLowering.h"
 #include "TargetInfo/TMS340TargetInfo.h"
+#include "llvm/ADT/APFloat.h"
+#include "llvm/ADT/FloatingPointMode.h"
 #include "llvm/ADT/STLExtras.h"
 #include "llvm/CodeGen/CodeGenTargetMachineImpl.h"
 #include "llvm/CodeGen/LivePhysRegs.h"
@@ -28,12 +30,19 @@
 #include "llvm/CodeGen/TargetSubtargetInfo.h"
 #include "llvm/IR/Function.h"
 #include "llvm/IR/GlobalVariable.h"
+#include "llvm/IR/IRBuilder.h"
+#include "llvm/IR/InlineAsm.h"
+#include "llvm/IR/InstIterator.h"
 #include "llvm/IR/Instructions.h"
 #include "llvm/IR/IntrinsicsTMS340.h"
+#include "llvm/IR/Module.h"
 #include "llvm/InitializePasses.h"
 #include "llvm/MC/TargetRegistry.h"
+#include "llvm/Pass.h"
+#include "llvm/Support/CommandLine.h"
 #include "llvm/Support/ErrorHandling.h"
 #include "llvm/Support/MathExtras.h"
+#include "llvm/Transforms/Utils/BasicBlockUtils.h"
 #include <iterator>
 
 #define GET_INSTRINFO_HEADER
@@ -47,10 +56,15 @@ using namespace llvm;
 
 #define DEBUG_TYPE "tms340-isel"
 
+static cl::opt<bool>
+    InlineTMS34082Add("tms34082-inline-add", cl::Hidden, cl::init(true),
+                      cl::desc("Lower guarded TMS34082 float adds directly"));
+
 namespace llvm {
 void initializeTMS340ISelLegacyPass(PassRegistry &);
 void initializeTMS340AsmPrinterPass(PassRegistry &);
 void initializeTMS340CountedBranchPass(PassRegistry &);
+void initializeTMS340InlineAddPass(PassRegistry &);
 
 namespace TMS340ISD {
 enum NodeType : unsigned {
@@ -259,10 +273,21 @@ public:
   bool runOnMachineFunction(MachineFunction &MF) override;
 };
 
+class TMS340InlineAdd : public FunctionPass {
+  const TMS340TargetMachine &TM;
+
+public:
+  static char ID;
+  explicit TMS340InlineAdd(const TMS340TargetMachine &TM)
+      : FunctionPass(ID), TM(TM) {}
+  bool runOnFunction(Function &F) override;
+};
+
 class TMS340PassConfig : public TargetPassConfig {
 public:
   TMS340PassConfig(TMS340TargetMachine &TM, PassManagerBase &PM)
       : TargetPassConfig(TM, PM) {}
+  void addIRPasses() override;
   bool addInstSelector() override;
   void addPreEmitPass2() override;
 };
@@ -1117,19 +1142,82 @@ static SDValue pushByValArgument(SelectionDAG &DAG, const SDLoc &DL,
   return Chain;
 }
 
-static bool usesTMS34082(const MachineFunction &MF) {
-  const Function &F = MF.getFunction();
+static bool usesTMS34082(const Function &F, bool Enabled) {
   if (F.hasFnAttribute(Attribute::StrictFP) ||
       F.hasFnAttribute("tms340-interrupt"))
     return false;
 
-  bool Enabled = MF.getSubtarget().hasFeature(TMS340::FeatureTMS34082);
   SmallVector<StringRef, 4> Features;
   F.getFnAttribute("target-features").getValueAsString().split(Features, ',');
   for (StringRef Feature : Features)
     if (Feature == "+tms34082" || Feature == "-tms34082")
       Enabled = Feature.front() == '+';
   return Enabled;
+}
+
+// A side-effecting asm block keeps the transfers and add together, and
+// invalidates the caller-clobbered FPU state at the compiler boundary.
+static void lowerInlineFPUAdd(Instruction &Add) {
+  IRBuilder<> Builder(&Add);
+  Type *F32 = Add.getType();
+  Type *I32 = Builder.getInt32Ty();
+  // Branching on poison would make otherwise unused arithmetic undefined.
+  Value *LHS =
+      Builder.CreateFreeze(Builder.CreateBitCast(Add.getOperand(0), I32));
+  Value *RHS =
+      Builder.CreateFreeze(Builder.CreateBitCast(Add.getOperand(1), I32));
+
+  // Match the runtime helper: same-sign normals excluding exponent 254
+  // keep the result normal and finite for every rounding tie.
+  auto InRange = [&](Value *Bits) {
+    Value *Exponent = Builder.CreateAnd(Bits, 0x7f800000);
+    return Builder.CreateAnd(
+        Builder.CreateICmpNE(Exponent, Builder.getInt32(0)),
+        Builder.CreateICmpULT(Exponent, Builder.getInt32(0x7f000000)));
+  };
+  Value *SameSign =
+      Builder.CreateICmpSGE(Builder.CreateXor(LHS, RHS), Builder.getInt32(0));
+  Value *Supported = Builder.CreateAnd(
+      SameSign, Builder.CreateAnd(InRange(LHS), InRange(RHS)));
+
+  Instruction *HardwareTerm, *SoftwareTerm;
+  SplitBlockAndInsertIfThenElse(Supported, &Add, &HardwareTerm, &SoftwareTerm);
+  Builder.SetInsertPoint(HardwareTerm);
+  FunctionType *AsmType = FunctionType::get(I32, {I32, I32}, false);
+  InlineAsm *Asm = InlineAsm::get(
+      AsmType, "ADDF $1,$2,RA0,RB0,RA1\n\tMOVF RA1,$0", "=r,r,r,~{memory}",
+      /*hasSideEffects=*/true);
+  Value *Hardware =
+      Builder.CreateBitCast(Builder.CreateCall(AsmType, Asm, {LHS, RHS}), F32);
+
+  Builder.SetInsertPoint(SoftwareTerm);
+  FunctionCallee Helper = Add.getModule()->getOrInsertFunction(
+      "__addsf3", FunctionType::get(F32, {F32, F32}, false));
+  Value *Software =
+      Builder.CreateCall(Helper, {Builder.CreateBitCast(LHS, F32),
+                                  Builder.CreateBitCast(RHS, F32)});
+
+  Builder.SetInsertPoint(&Add);
+  PHINode *Result = Builder.CreatePHI(F32, 2, "fpu.add");
+  Result->addIncoming(Hardware, HardwareTerm->getParent());
+  Result->addIncoming(Software, SoftwareTerm->getParent());
+  Add.replaceAllUsesWith(Result);
+  Add.eraseFromParent();
+}
+
+bool TMS340InlineAdd::runOnFunction(Function &F) {
+  if (!usesTMS34082(
+          F, TM.getSubtargetImpl(F)->hasFeature(TMS340::FeatureTMS34082)) ||
+      F.getDenormalMode(APFloat::IEEEsingle()) != DenormalMode::getIEEE())
+    return false;
+  SmallVector<Instruction *, 4> Adds;
+  for (Instruction &I : instructions(F))
+    if (I.getOpcode() == Instruction::FAdd && I.getType()->isFloatTy() &&
+        !I.use_empty())
+      Adds.push_back(&I);
+  for (Instruction *Add : Adds)
+    lowerInlineFPUAdd(*Add);
+  return !Adds.empty();
 }
 
 SDValue
@@ -1238,7 +1326,9 @@ TMS340TargetLowering::LowerCall(CallLoweringInfo &CLI,
             .Case("__truncdfsf2", "__tms34082_truncdfsf2")
             .Case("__extendsfdf2", "__tms34082_extendsfdf2")
             .Default(nullptr);
-    if (FPUSymbol && usesTMS34082(MF))
+    if (FPUSymbol &&
+        usesTMS34082(MF.getFunction(),
+                     MF.getSubtarget().hasFeature(TMS340::FeatureTMS34082)))
       Symbol = FPUSymbol;
     Target = DAG.getTargetExternalSymbol(Symbol, MVT::i32);
   } else
@@ -1441,6 +1531,12 @@ void TMS340PassConfig::addPreEmitPass2() {
     addPass(new TMS340CountedBranch());
 }
 
+void TMS340PassConfig::addIRPasses() {
+  TargetPassConfig::addIRPasses();
+  if (InlineTMS34082Add)
+    addPass(new TMS340InlineAdd(getTM<TMS340TargetMachine>()));
+}
+
 bool TMS340PassConfig::addInstSelector() {
   addPass(new TMS340ISelLegacy(getTM<TMS340TargetMachine>(), getOptLevel()));
   return false;
@@ -1602,6 +1698,10 @@ char TMS340CountedBranch::ID = 0;
 INITIALIZE_PASS(TMS340CountedBranch, "tms340-counted-branch",
                 "TMS340 counted loop branches", false, false)
 
+char TMS340InlineAdd::ID = 0;
+INITIALIZE_PASS(TMS340InlineAdd, "tms340-inline-add",
+                "Lower TMS34082 float adds", false, false)
+
 char TMS340ISelLegacy::ID = 0;
 
 INITIALIZE_PASS(TMS340ISelLegacy, DEBUG_TYPE,
@@ -1612,5 +1712,6 @@ extern "C" LLVM_ABI LLVM_EXTERNAL_VISIBILITY void LLVMInitializeTMS340Target() {
   PassRegistry &PR = *PassRegistry::getPassRegistry();
   initializeTMS340ISelLegacyPass(PR);
   initializeTMS340CountedBranchPass(PR);
+  initializeTMS340InlineAddPass(PR);
   initializeTMS340AsmPrinterPass(PR);
 }

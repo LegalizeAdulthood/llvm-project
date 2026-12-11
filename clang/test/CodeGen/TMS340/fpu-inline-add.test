@@ -1,0 +1,14 @@
+# REQUIRES: tms340-registered-target, tms340-ti-linker
+# RUN: %clang --target=tms340-unknown-none -mcpu=tms34020 -mfpu=tms34082 -DADD_NAME=f32_inline_o0 -O0 -ffreestanding -c %S/fpu-inline-add.c -o %t.o0.obj
+# RUN: %clang --target=tms340-unknown-none -mcpu=tms34020 -mfpu=tms34082 -DADD_NAME=f32_inline_o2 -O2 -ffreestanding -c %S/fpu-inline-add.c -o %t.o2.obj
+# RUN: %python %S/../../../../llvm/test/MC/TMS340/Inputs/print-ti-coff.py --section-hex=.text %t.o0.obj | llvm-mc -triple=tms340 -mcpu=tms34020 -disassemble --hex -show-encoding | FileCheck %s
+# RUN: %python %S/../../../../llvm/test/MC/TMS340/Inputs/print-ti-coff.py --section-hex=.text %t.o2.obj | llvm-mc -triple=tms340 -mcpu=tms34020 -disassemble --hex -show-encoding | FileCheck %s
+# RUN: %clang --target=tms340-unknown-none -mcpu=tms34020 -mfpu=tms34082 -mllvm -tms34082-inline-add=false -DADD_NAME=f32_helper -O2 -ffreestanding -c %S/fpu-inline-add.c -o %t.helper.obj
+# RUN: %clang --target=tms340-unknown-none -mcpu=tms34020 -O2 -ffreestanding -c %S/Inputs/fpu-inline-add-probe.c -o %t.probe.obj
+# RUN: %python %S/../../../../compiler-rt/lib/builtins/tms340/build.py --clang %clang --llvm-mc llvm-mc --fpu=tms34082 --sysroot %t.sysroot
+# RUN: %python %S/Inputs/run-answer.py tms34020 llvm-mc %t.probe.obj --probe %t.o0.obj --link-input %t.o2.obj --link-input %t.helper.obj --layout-file %S/Inputs/floating-layout.cmd --extended-stack --library %t.sysroot/lib/built82.lib --link-only --image-output %t.fpu.out
+# RUN: %if tms340-mame %{ %clang --target=tms340-unknown-none -mcpu=tms34020 -O2 -ffreestanding -DTEST_FALLBACK_ONLY -c %S/Inputs/fpu-inline-add-probe.c -o %t.fallback.obj %}
+# RUN: %if tms340-mame %{ %python %S/Inputs/run-answer.py tms34020 llvm-mc %t.fallback.obj --probe %t.o0.obj --link-input %t.o2.obj --link-input %t.helper.obj --layout-file %S/Inputs/floating-layout.cmd --extended-stack --library %t.sysroot/lib/built82.lib %}
+
+# CHECK: CMOVGC {{.*}}, 0, 321, 0{{.*}}encoding: [0x{{[45][0-9a-f]}},0x06,0x{{[01][0-9a-f]}},0x41,0x01,0x00]
+# CHECK-NEXT: CMOVCG {{.*}}, 335, 0{{.*}}encoding: [0x{{[67][0-9a-f]}},0x06,0x00,0x4f,0x01,0x00]

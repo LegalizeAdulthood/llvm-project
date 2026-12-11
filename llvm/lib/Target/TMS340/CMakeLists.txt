@@ -31,6 +31,7 @@ add_llvm_target(TMS340CodeGen
   Support
   Target
   TargetParser
+  TransformUtils
   TMS340Desc
   TMS340Info
 
