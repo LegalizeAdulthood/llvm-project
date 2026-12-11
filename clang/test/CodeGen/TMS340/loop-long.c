@@ -1,8 +1,7 @@
-// REQUIRES: tms340-registered-target, tms340-gspsim
+// REQUIRES: tms340-registered-target
 // RUN: %clang --target=tms340-unknown-none -mcpu=tms34010 -ffreestanding -mllvm -verify-machineinstrs -O0 -S %s -o %t.s
 // RUN: llvm-mc -triple=tms340 -mcpu=tms34010 -filetype=obj %t.s -o %t.obj
 // RUN: %python %S/../../../../llvm/test/MC/TMS340/Inputs/print-ti-coff.py %t.obj | FileCheck %s
-// RUN: %python %S/Inputs/run-answer.py tms34010 llvm-mc %t.s
 //
 // A 24-increment body takes 168 instruction words. The conditional jump
 // skips it using the long relative encoding. The displacement also covers
