@@ -21,6 +21,10 @@ def FeatureTICOFF
 def FeatureTMS34020
     : SubtargetFeature<"tms34020", "HasTMS34020", "true",
                        "Enable TMS34020 instructions">;
+def FeatureTMS34082
+    : SubtargetFeature<"tms34082", "HasTMS34082", "true",
+                       "Enable the TMS34082 floating-point runtime">;
+
 def HasTMS34020
     : Predicate<"MF->getSubtarget().hasFeature(TMS340::FeatureTMS34020)">,
       AssemblerPredicate<(all_of FeatureTMS34020), "TMS34020">;

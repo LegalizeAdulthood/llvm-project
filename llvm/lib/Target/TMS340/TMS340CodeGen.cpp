@@ -1117,6 +1117,21 @@ static SDValue pushByValArgument(SelectionDAG &DAG, const SDLoc &DL,
   return Chain;
 }
 
+static bool usesTMS34082(const MachineFunction &MF) {
+  const Function &F = MF.getFunction();
+  if (F.hasFnAttribute(Attribute::StrictFP) ||
+      F.hasFnAttribute("tms340-interrupt"))
+    return false;
+
+  bool Enabled = MF.getSubtarget().hasFeature(TMS340::FeatureTMS34082);
+  SmallVector<StringRef, 4> Features;
+  F.getFnAttribute("target-features").getValueAsString().split(Features, ',');
+  for (StringRef Feature : Features)
+    if (Feature == "+tms34082" || Feature == "-tms34082")
+      Enabled = Feature.front() == '+';
+  return Enabled;
+}
+
 SDValue
 TMS340TargetLowering::LowerCall(CallLoweringInfo &CLI,
                                 SmallVectorImpl<SDValue> &InVals) const {
@@ -1198,9 +1213,12 @@ TMS340TargetLowering::LowerCall(CallLoweringInfo &CLI,
       Global && !Global->getOffset() && !Global->getAddressSpace() &&
       isa<Function>(Global->getGlobal()))
     Target = DAG.getTargetGlobalAddress(Global->getGlobal(), DL, MVT::i32);
-  else if (External)
-    Target = DAG.getTargetExternalSymbol(External->getSymbol(), MVT::i32);
-  else
+  else if (External) {
+    const char *Symbol = External->getSymbol();
+    if (StringRef(Symbol) == "__addsf3" && usesTMS34082(MF))
+      Symbol = "__tms34082_addsf3";
+    Target = DAG.getTargetExternalSymbol(Symbol, MVT::i32);
+  } else
     Target = rotatePointer(DAG, DL, CLI.Callee, 3);
   bool Wide = OriginalRet->isIntegerTy(64);
   const auto *TRI = MF.getSubtarget().getRegisterInfo();
@@ -1268,7 +1286,8 @@ static StringRef getSupportedFeatures(StringRef CPU, StringRef FS) {
   SmallVector<StringRef, 4> Features;
   FS.split(Features, ',', -1, false);
   for (StringRef Feature : Features) {
-    if (Feature == "+ti-coff" ||
+    if (Feature == "+ti-coff" || Feature == "-tms34082" ||
+        (CPU == "tms34020" && Feature == "+tms34082") ||
         Feature == (CPU == "tms34020" ? "+tms34020" : "-tms34020"))
       continue;
     reportFatalUsageError(

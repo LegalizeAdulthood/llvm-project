@@ -67,7 +67,8 @@ def read_gspsim_state(
 
 def main(cpu, mc, answer, global_result=None, callee=None, narrow=False,
          probe=None, layout_file=None, library=None, steps=2048,
-         image_output=None, cxx_sysroot=None, report_cycles=False):
+         image_output=None, cxx_sysroot=None, report_cycles=False,
+         link_only=False):
     inputs = Path(__file__).resolve().parent
     tools = Path(os.environ["TMS340_TI_TOOLS"]).resolve()
     dosbox = Path(os.environ["TMS340_DOSBOX"]).resolve()
@@ -119,6 +120,9 @@ def main(cpu, mc, answer, global_result=None, callee=None, narrow=False,
         if "answer.out" not in outputs:
             raise RuntimeError(outputs["link.log"].read_text(errors="replace"))
         image = outputs["answer.out"]
+        if link_only:
+            shutil.copyfile(image, image_output)
+            return
         symbols = linked_symbols(image)
         addresses = [symbols["RESULT"]]
         result = 42
@@ -180,10 +184,14 @@ if __name__ == "__main__":
     parser.add_argument("--library", type=lambda name: Path(name).resolve())
     parser.add_argument("--steps", type=int, default=2048)
     parser.add_argument("--image-output", type=lambda name: Path(name).resolve())
+    parser.add_argument("--link-only", action="store_true",
+                        help="save the linked image without running a simulator")
     parser.add_argument("--cxx-sysroot", type=lambda name: Path(name).resolve())
     parser.add_argument("--report-cycles", action="store_true",
                         help="report GSPSIM clock cycles after --steps")
     args = parser.parse_args()
+    if args.link_only and args.image_output is None:
+        parser.error("--link-only requires --image-output")
     if args.report_cycles and args.cpu != "tms34010":
         parser.error("--report-cycles requires tms34010")
     main(**vars(args))

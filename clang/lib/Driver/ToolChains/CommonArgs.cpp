@@ -970,6 +970,20 @@ void tools::getTargetFeatures(const Driver &D, const llvm::Triple &Triple,
   case llvm::Triple::m68k:
     m68k::getM68kTargetFeatures(D, Triple, Args, Features);
     break;
+  case llvm::Triple::tms340:
+    if (const Arg *A = Args.getLastArg(options::OPT_mfpu_EQ)) {
+      StringRef FPU = A->getValue();
+      if (FPU == "none")
+        Features.push_back("-tms34082");
+      else if (FPU != "tms34082")
+        D.Diag(diag::err_drv_invalid_value) << A->getSpelling() << FPU;
+      else if (std::string CPU = getCPUName(D, Args, Triple); CPU != "tms34020")
+        D.Diag(diag::err_drv_unsupported_opt_for_target)
+            << A->getAsString(Args) << CPU;
+      else
+        Features.push_back("+tms34082");
+    }
+    break;
   case llvm::Triple::msp430:
     msp430::getMSP430TargetFeatures(D, Args, Features);
     break;

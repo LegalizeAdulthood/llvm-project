@@ -21,6 +21,38 @@ with the sysroot's `lib` directory on the module search path. Include the
 sysroot's `include` directory to use the helper declarations from C or
 C++.
 
+## TMS34082 runtime
+
+Build with `--fpu=tms34082` to install `lib/built82.lib`. Compile the
+selected application files with `-mcpu=tms34020 -mfpu=tms34082` and pass
+`-lbuilt82.lib` to GSPLNK. This selects the TMS34082 implementation of
+`__addsf3` through its distinct symbol. The archive also provides the
+software helpers for ordinary objects and for fallback. The external
+link step is the same as for `builtins.lib`.
+
+Before calling opt-in code, configure the TMS34082 for coprocessor
+ID 0, IEEE mode (FAST clear), nearest-even rounding (RND1:RND0 clear)
+and interrupt-free operation (exception enables 31:21 clear). The
+fixture uses CONFIG value 0x24 with the reset pipeline settings and
+least-significant-word-first transfers. Board startup must preserve
+its required pipeline and bus configuration. See the TMS34082
+Designer's Handbook, Table 4-4 and pp. 5-17, 7-14 and 7-25.
+
+The helper reserves RA0, RB0, RA1 and FPU status as volatile. Firmware
+must serialize access to this coprocessor. Keep interrupt handlers
+and their callees on software floating point unless they preserve
+the FPU configuration, status and registers. The normal C calling
+convention stays in effect. The fast path accepts same-sign normal
+inputs whose exponents exclude possible overflow. Other values
+tail-call the software helper using the original arguments and
+result slot. TI's compiler uses `-mc` for the corresponding workflow
+(SPVU021A, pp. 3-9 to 3-10).
+
+The `fpu-addsf3-link.test` fixture links an image with finite values,
+a rounding tie, and IEEE edge cases. Run that image on a configured
+TMS34020/TMS34082 and check for 42 at RESULT when execution reaches
+DONE. A second image exercises the software fallback in MAME.
+
 ## C++ startup and shutdown
 
 Link the board startup, `crtbegin.obj`, the application objects in

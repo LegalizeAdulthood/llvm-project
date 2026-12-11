@@ -150,7 +150,8 @@ bool TMS340TargetInfo::validateOutputSize(
 bool TMS340TargetInfo::handleTargetFeatures(std::vector<std::string> &Features,
                                             DiagnosticsEngine &Diags) {
   for (StringRef Feature : Features) {
-    if (Feature == "+ti-coff" ||
+    if (Feature == "+ti-coff" || Feature == "-tms34082" ||
+        (IsTMS34020 && Feature == "+tms34082") ||
         Feature == (IsTMS34020 ? "+tms34020" : "-tms34020"))
       continue;
     Diags.Report(diag::err_invalid_feature_combination)

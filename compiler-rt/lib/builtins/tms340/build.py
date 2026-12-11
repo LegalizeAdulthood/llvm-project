@@ -12,7 +12,7 @@ import subprocess
 import tempfile
 
 
-def build(clang, mc, tools, dosbox, sysroot):
+def build(clang, mc, tools, dosbox, sysroot, fpu=None):
     source = Path(__file__).resolve().parent
     builtins = (
         "divdi3",
@@ -58,6 +58,15 @@ def build(clang, mc, tools, dosbox, sysroot):
         )
         objects.append(obj)
 
+        if fpu == "tms34082":
+            obj = f"rt{len(objects)}.obj"
+            subprocess.run(
+                [mc, "-triple=tms340", "-mcpu=tms34020", "-filetype=obj",
+                 str(source / "tms34082-addsf3.s"), "-o", str(work / obj)],
+                check=True,
+            )
+            objects.append(obj)
+
         for name, flags in (("crtbegin.obj", ()),
                             ("crtend.obj", ("--defsym=TMS340_CRT_END=1",))):
             subprocess.run(
@@ -100,7 +109,7 @@ def build(clang, mc, tools, dosbox, sysroot):
         headers = sysroot / "include" / "tms340"
         lib.mkdir(exist_ok=True)
         headers.mkdir(parents=True, exist_ok=True)
-        archive.replace(lib / "builtins.lib")
+        archive.replace(lib / ("built82.lib" if fpu else "builtins.lib"))
         for name in ("builtins.h", "cxx.h"):
             shutil.copyfile(source / name, headers / name)
         for name in ("crtbegin.obj", "crtend.obj"):
@@ -111,6 +120,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--sysroot", type=lambda name: Path(name).resolve(),
                         required=True)
+    parser.add_argument("--fpu", choices=("tms34082",))
     parser.add_argument("--clang", default="clang")
     parser.add_argument("--llvm-mc", dest="mc", default="llvm-mc")
     parser.add_argument("--tools", type=lambda name: Path(name).resolve(),
