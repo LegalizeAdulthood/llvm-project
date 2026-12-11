@@ -164,6 +164,7 @@ private:
   enum class FPUArithmetic {
     Add = 0x01,
     Subtract = 0x03,
+    Compare = 0x05,
     Multiply = 0x11,
     Divide = 0x13
   };
@@ -1348,9 +1349,11 @@ bool TMS340AsmParser::parseFPUArithmetic(StringRef Name, SMLoc NameLoc,
     return Error(NameLoc, "instruction requires: TMS34020");
 
   auto &Parser = getParser();
-  CoprocessorOperand SrcA, SrcB, Dst;
+  const bool Compare = Operation == FPUArithmetic::Compare;
+  CoprocessorOperand SrcA, SrcB, Dst{0, {}};
   if (parseFPURegister(SrcA) || Parser.parseComma() || parseFPURegister(SrcB) ||
-      Parser.parseComma() || parseFPURegister(Dst) || Parser.parseEOL())
+      (!Compare && (Parser.parseComma() || parseFPURegister(Dst))) ||
+      Parser.parseEOL())
     return true;
 
   const bool AIsFeedback = isFPUFeedbackRegister(SrcA.Value);
@@ -1366,9 +1369,16 @@ bool TMS340AsmParser::parseFPUArithmetic(StringRef Name, SMLoc NameLoc,
   // field. SUB selects its direction with a separate command bit.
   const bool FirstIsRB = SrcA.Value & 0x10;
   const bool Reverse = FirstIsRB || (!BIsFeedback && !(SrcB.Value & 0x10));
-  if (Operation == FPUArithmetic::Divide && Reverse)
-    return Error(FirstIsRB ? SrcA.Range.Start : SrcB.Range.Start,
-                 "division requires the RA source before the RB source");
+  if (Reverse) {
+    const SMLoc Loc = FirstIsRB ? SrcA.Range.Start : SrcB.Range.Start;
+    if (Operation == FPUArithmetic::Divide)
+      return Error(Loc, "division requires the RA source before the RB source");
+    if (Compare)
+      return Error(Loc,
+                   "comparison requires the RA source before the RB source");
+  }
+  const SMRange CommandRange = {SrcA.Range.Start,
+                                Compare ? SrcB.Range.End : Dst.Range.End};
   if (Reverse)
     std::swap(SrcA, SrcB);
   const unsigned Selector =
@@ -1381,10 +1391,9 @@ bool TMS340AsmParser::parseFPUArithmetic(StringRef Name, SMLoc NameLoc,
   Operands.push_back(
       std::make_unique<TMS340Operand>(Name, NameLoc, TMS340::CEXECS));
   const bool Double = Name.ends_with_insensitive("D");
-  appendCoprocessorImmediates(Operands,
-                              {{Double, NameRange},
-                               {Command, {SrcA.Range.Start, Dst.Range.End}},
-                               {DefaultCoprocessorID, NameRange}});
+  appendCoprocessorImmediates(Operands, {{Double, NameRange},
+                                         {Command, CommandRange},
+                                         {DefaultCoprocessorID, NameRange}});
   return false;
 }
 
@@ -1459,8 +1468,12 @@ bool TMS340AsmParser::parseCoprocessorStatus(StringRef Name, SMLoc NameLoc,
   if (!getSTI().hasFeature(TMS340::FeatureTMS34020))
     return Error(NameLoc, "instruction requires: TMS34020");
 
-  CoprocessorOperand Command, ID;
-  if (parseCoprocessorCommand(Command, ID) || getParser().parseEOL())
+  const SMRange NameRange = {NameLoc, NameLoc};
+  CoprocessorOperand Command{0x0c4e, NameRange};
+  CoprocessorOperand ID{DefaultCoprocessorID, NameRange};
+  if ((!Name.equals_insensitive("GETCST") &&
+       parseCoprocessorCommand(Command, ID)) ||
+      getParser().parseEOL())
     return true;
 
   Operands.push_back(
@@ -2616,12 +2629,13 @@ bool TMS340AsmParser::parseInstruction(ParseInstructionInfo &, StringRef Name,
   const auto FPUOp = StringSwitch<std::optional<FPUArithmetic>>(Name)
                          .CasesLower({"ADDF", "ADDD"}, FPUArithmetic::Add)
                          .CasesLower({"SUBF", "SUBD"}, FPUArithmetic::Subtract)
+                         .CasesLower({"CMPF", "CMPD"}, FPUArithmetic::Compare)
                          .CasesLower({"MPYF", "MPYD"}, FPUArithmetic::Multiply)
                          .CasesLower({"DIVF", "DIVD"}, FPUArithmetic::Divide)
                          .Default(std::nullopt);
   if (FPUOp)
     return parseFPUArithmetic(Name, NameLoc, Operands, *FPUOp);
-  if (Name.equals_insensitive("CMOVCS"))
+  if (Name.equals_insensitive("CMOVCS") || Name.equals_insensitive("GETCST"))
     return parseCoprocessorStatus(Name, NameLoc, Operands);
   if (Name.equals_insensitive("CMOVGC"))
     return parseCoprocessorWrite(Name, NameLoc, Operands);

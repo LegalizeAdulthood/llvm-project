@@ -1801,6 +1801,15 @@ RB field. See the TMS34082 handbook, pp. 7-89, 7-139, and 7-171 to
 [fpu-arithmetic-f]: ../../../test/MC/TMS340/fpu-arithmetic-f.s
 [fpu-arithmetic-d]: ../../../test/MC/TMS340/fpu-arithmetic-d.s
 
+Register-only `CMPF CRs1, CRs2` and `CMPD CRs1, CRs2` set FPU status
+from the difference of the two operands. They require the RA source
+before the RB source. `GETCST` copies the four condition flags into
+the host status register through `CMOVCS`. Both use the current
+`.coproc` ID. See the TMS34082 handbook, pp. 7-57 and 7-93.
+[Compare tests][fpu-compare]
+
+[fpu-compare]: ../../../test/MC/TMS340/fpu-compare.s
+
 The register forms `MOVF Rs, CRd` and `MOVF CRs, Rd` transfer one
 32-bit word between a TMS34020 register and a TMS34082 data or control
 register. They use the current `.coproc` ID and disassemble as the
