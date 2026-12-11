@@ -228,6 +228,22 @@ own bit pitch. The rectangles must not overlap. The dimension,
 alignment, and graphics state requirements match linear fill. Code
 generation preserves B registers around the block transfer.
 
+## Surface pixel operations
+
+A `tms340_surface` describes a bit origin, bit pitch, dimensions, and
+pixel width. `tms340_point` uses signed 16-bit coordinates and
+`tms340_rect` uses half-open bounds. The surface load, store, and copy
+operations convert XY to a linear bit address and reuse the existing
+PIXT intrinsics. On TMS34010, 32-bit pixels use field transfers. A load
+outside the surface returns zero and an out-of-bounds write has no
+effect. Copy requires equal pixel widths. A clip applies to writes.
+
+The surface functions support replace and transparent-zero modes. They
+temporarily select the pixel size and clear the plane mask. They save
+and restore graphics I/O state, preserve the non-graphics CONTROL
+bits, and wait for posted state writes on TMS34020. A drawing interrupt
+handler must restore the interrupted graphics state.
+
 ## Byte-layout records
 
 Ordinary members are contiguous, including nested records and arrays.

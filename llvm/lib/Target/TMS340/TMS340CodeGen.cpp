@@ -1723,6 +1723,15 @@ void TMS340ISel::Select(SDNode *Node) {
   }
   SDLoc DL(Node);
   switch (Node->getOpcode()) {
+  case ISD::INTRINSIC_VOID:
+    if (Node->getConstantOperandVal(1) == Intrinsic::tms340_graphics_sync) {
+      if (!CurDAG->getSubtarget().hasFeature(TMS340::FeatureTMS34020))
+        reportFatalUsageError("TMS340 graphics wait requires TMS34020");
+      CurDAG->SelectNodeTo(Node, TMS340::MWAIT, MVT::Other,
+                           Node->getOperand(0));
+      return;
+    }
+    break;
   case ISD::INTRINSIC_W_CHAIN:
     if (Node->getConstantOperandVal(1) == Intrinsic::tms340_pixel_load) {
       // Keep the volatile-like chain without marking PIXT as a store.
