@@ -52,4 +52,17 @@ tms340_fill_rect(__UINTPTR_TYPE__ __destination, unsigned int __pitch,
                              __color);
 }
 
+/* Copy between non-overlapping linear rectangles. The dimensions, alignment,
+ * and graphics state have the same requirements as tms340_fill_rect. Each
+ * pitch is in bits and must cover a complete row.
+ */
+static __inline__ __attribute__((__always_inline__, __nodebug__)) void
+tms340_blit_rect(__UINTPTR_TYPE__ __destination,
+                 unsigned int __destination_pitch, __UINTPTR_TYPE__ __source,
+                 unsigned int __source_pitch, unsigned int __width,
+                 unsigned int __height) {
+  __builtin_tms340_blit_rect(__source, __source_pitch, __destination,
+                             __destination_pitch, (__height << 16) | __width);
+}
+
 #endif

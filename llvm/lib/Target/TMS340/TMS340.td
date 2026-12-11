@@ -727,6 +727,12 @@ def FillRect : PixelBlockPseudo<18,
     [(int_tms340_pixel_fill GR32:$dst, GR32:$pitch, GR32:$extent,
                             GR32:$color)]>;
 
+def BlitRect : PixelBlockPseudo<20,
+    (ins GR32:$src, GR32:$src_pitch, GR32:$dst, GR32:$dst_pitch,
+         GR32:$extent),
+    [(int_tms340_pixel_blit GR32:$src, GR32:$src_pitch, GR32:$dst,
+                            GR32:$dst_pitch, GR32:$extent)]>;
+
 // Common records include the scratch registers changed on TMS34010.
 def FILLL : PixelBlockWrite<0x0fc0, "FILL\tL", [B2, B3, B7, B9],
                             [B2, B10, B11, B12, B13, B14]>;

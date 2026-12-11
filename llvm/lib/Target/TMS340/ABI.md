@@ -220,6 +220,14 @@ the instruction, including the TMS34010 scratch registers, and
 restores them on return from the operation. Arithmetic flags are
 clobbered by register setup.
 
+## Linear rectangle blit
+
+`tms340_blit_rect(destination, destination_pitch, source, source_pitch,
+width, height)` emits `PIXBLT L, L` on both CPUs. Each surface has its
+own bit pitch. The rectangles must not overlap. The dimension,
+alignment, and graphics state requirements match linear fill. Code
+generation preserves B registers around the block transfer.
+
 ## Byte-layout records
 
 Ordinary members are contiguous, including nested records and arrays.

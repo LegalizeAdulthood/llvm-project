@@ -519,6 +519,11 @@ bool TMS340InstrInfo::expandPostRAPseudo(MachineInstr &MI) const {
     expandPixelBlock(MI, TMS340::FILLL,
                      {TMS340::B2, TMS340::B3, TMS340::B7, TMS340::B9});
     break;
+  case TMS340::BlitRect:
+    expandPixelBlock(
+        MI, TMS340::PIXBLTLL,
+        {TMS340::B0, TMS340::B1, TMS340::B2, TMS340::B3, TMS340::B7});
+    break;
   case TMS340::SaveProgramSP:
     BuildMI(MBB, Where, MI.getDebugLoc(), get(TMS340::MOVErmd), TMS340::SP)
         .addReg(TMS340::A14)

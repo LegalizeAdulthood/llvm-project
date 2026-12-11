@@ -25,4 +25,10 @@ def int_tms340_pixel_copy : ClangBuiltin<"__builtin_tms340_copy_pixel">,
 def int_tms340_pixel_fill : ClangBuiltin<"__builtin_tms340_fill_rect">,
     Intrinsic<[], [llvm_i32_ty, llvm_i32_ty, llvm_i32_ty, llvm_i32_ty],
               [IntrHasSideEffects]>;
+
+// The rectangle extent is packed as height:width in DYDX order.
+def int_tms340_pixel_blit : ClangBuiltin<"__builtin_tms340_blit_rect">,
+    Intrinsic<[], [llvm_i32_ty, llvm_i32_ty, llvm_i32_ty, llvm_i32_ty,
+                   llvm_i32_ty],
+              [IntrHasSideEffects]>;
 }
