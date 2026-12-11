@@ -68,7 +68,7 @@ def read_gspsim_state(
 def main(cpu, mc, answer, global_result=None, callee=None, narrow=False,
          probe=None, layout_file=None, library=None, steps=2048,
          image_output=None, cxx_sysroot=None, report_cycles=False,
-         link_only=False):
+         link_only=False, link_input=()):
     inputs = Path(__file__).resolve().parent
     tools = Path(os.environ["TMS340_TI_TOOLS"]).resolve()
     dosbox = Path(os.environ["TMS340_DOSBOX"]).resolve()
@@ -91,6 +91,7 @@ def main(cpu, mc, answer, global_result=None, callee=None, narrow=False,
         sources.append((inputs / "narrow-check.s", "probe"))
     if probe is not None:
         sources.append((probe, "extra"))
+    sources.extend((path, f"input{i}") for i, path in enumerate(link_input))
     if cxx_sysroot is not None:
         sources.insert(1, (cxx_sysroot / "lib" / "crtbegin.obj", "crtbegin"))
         sources.append((cxx_sysroot / "lib" / "crtend.obj", "crtend"))
@@ -180,6 +181,8 @@ if __name__ == "__main__":
     parser.add_argument("--callee", type=lambda name: Path(name).resolve())
     parser.add_argument("--narrow", action="store_true")
     parser.add_argument("--probe", type=lambda name: Path(name).resolve())
+    parser.add_argument("--link-input", action="append", default=[],
+                        type=lambda name: Path(name).resolve())
     parser.add_argument("--layout-file", type=lambda name: Path(name).resolve())
     parser.add_argument("--library", type=lambda name: Path(name).resolve())
     parser.add_argument("--steps", type=int, default=2048)

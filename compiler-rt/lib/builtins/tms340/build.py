@@ -59,13 +59,14 @@ def build(clang, mc, tools, dosbox, sysroot, fpu=None):
         objects.append(obj)
 
         if fpu == "tms34082":
-            obj = f"rt{len(objects)}.obj"
-            subprocess.run(
-                [mc, "-triple=tms340", "-mcpu=tms34020", "-filetype=obj",
-                 str(source / "tms34082-addsf3.s"), "-o", str(work / obj)],
-                check=True,
-            )
-            objects.append(obj)
+            for helper in ("addsf3", "adddf3"):
+                obj = f"rt{len(objects)}.obj"
+                subprocess.run(
+                    [mc, "-triple=tms340", "-mcpu=tms34020", "-filetype=obj",
+                     str(source / f"tms34082-{helper}.s"), "-o", str(work / obj)],
+                    check=True,
+                )
+                objects.append(obj)
 
         for name, flags in (("crtbegin.obj", ()),
                             ("crtend.obj", ("--defsym=TMS340_CRT_END=1",))):

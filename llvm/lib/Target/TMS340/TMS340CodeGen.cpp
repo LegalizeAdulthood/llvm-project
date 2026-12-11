@@ -1215,8 +1215,10 @@ TMS340TargetLowering::LowerCall(CallLoweringInfo &CLI,
     Target = DAG.getTargetGlobalAddress(Global->getGlobal(), DL, MVT::i32);
   else if (External) {
     const char *Symbol = External->getSymbol();
-    if (StringRef(Symbol) == "__addsf3" && usesTMS34082(MF))
-      Symbol = "__tms34082_addsf3";
+    if ((StringRef(Symbol) == "__addsf3" || StringRef(Symbol) == "__adddf3") &&
+        usesTMS34082(MF))
+      Symbol = StringRef(Symbol) == "__addsf3" ? "__tms34082_addsf3"
+                                               : "__tms34082_adddf3";
     Target = DAG.getTargetExternalSymbol(Symbol, MVT::i32);
   } else
     Target = rotatePointer(DAG, DL, CLI.Callee, 3);

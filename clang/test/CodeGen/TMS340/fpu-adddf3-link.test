@@ -1,0 +1,19 @@
+# REQUIRES: tms340-registered-target, tms340-ti-linker
+# RUN: llvm-mc -triple=tms340 -mcpu=tms34020 -show-encoding %S/../../../../compiler-rt/lib/builtins/tms340/tms34082-adddf3.s | FileCheck %s --check-prefix=OPS
+# RUN: %python %S/../../../../compiler-rt/lib/builtins/tms340/build.py --clang %clang --llvm-mc llvm-mc --fpu=tms34082 --sysroot %t.sysroot
+# RUN: %clang --target=tms340-unknown-none -mcpu=tms34020 -mfpu=tms34082 -O2 -ffreestanding -c %S/fpu-adddf3.c -o %t.add.obj
+# RUN: %clang --target=tms340-unknown-none -mcpu=tms34020 -O2 -ffreestanding -c %S/Inputs/fpu-adddf3-probe.c -o %t.probe.obj
+# RUN: %python %S/Inputs/run-answer.py tms34020 llvm-mc %t.probe.obj --probe %S/Inputs/fpu-adddf3-call.s --link-input %t.add.obj --layout-file %S/Inputs/floating-layout.cmd --library %t.sysroot/lib/built82.lib --link-only --image-output %t.fpu.out
+# RUN: %python %S/../../../../llvm/test/MC/TMS340/Inputs/print-ti-coff.py %t.fpu.out | FileCheck %s
+# RUN: %if tms340-mame %{ %clang --target=tms340-unknown-none -mcpu=tms34020 -O2 -ffreestanding -DTEST_FALLBACK_ONLY -c %S/Inputs/fpu-adddf3-probe.c -o %t.fallback.obj %}
+# RUN: %if tms340-mame %{ %python %S/Inputs/run-answer.py tms34020 llvm-mc %t.fallback.obj --probe %S/Inputs/fpu-adddf3-call.s --link-input %t.add.obj --layout-file %S/Inputs/floating-layout.cmd --library %t.sysroot/lib/built82.lib %}
+
+# OPS: CMOVGC A0, A1, 1, 77, 0{{.*}}encoding: [0x40,0x06,0x81,0x4d,0x00,0x00]
+# OPS-NEXT: CMOVGC A2, A3, 1, 4173, 0{{.*}}encoding: [0x42,0x06,0x83,0x4d,0x10,0x00]
+# OPS-NEXT: CEXEC 1, 257, 0{{.*}}encoding: [0x03,0xd8,0x01,0x00]
+# OPS-NEXT: CMOVCG A0, A1, 1, 335, 0{{.*}}encoding: [0x60,0x06,0x81,0x4f,0x01,0x00]
+
+# CHECK-DAG: symbol {{[0-9]+}} _asm_add_f64 {{.*}} section={{[1-9][0-9]*}}
+# CHECK-DAG: symbol {{[0-9]+}} _add_f64 {{.*}} section={{[1-9][0-9]*}}
+# CHECK-DAG: symbol {{[0-9]+}} ___tms34082_adddf3 {{.*}} section={{[1-9][0-9]*}}
+# CHECK-DAG: symbol {{[0-9]+}} ___adddf3 {{.*}} section={{[1-9][0-9]*}}
