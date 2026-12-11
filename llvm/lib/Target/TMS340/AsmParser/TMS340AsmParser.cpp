@@ -1376,29 +1376,47 @@ bool TMS340AsmParser::parseFPUMove(StringRef Name, SMLoc NameLoc,
     return Error(NameLoc, "instruction requires: TMS34020");
 
   MCAsmParser &Parser = getParser();
-  MCRegister Host;
-  SMRange HostRange;
+  MCRegister Host, Second;
+  SMRange HostRange, SecondRange;
   CoprocessorOperand FPU;
+  const bool Wide = Name.equals_insensitive("MOVD");
   const bool ToFPU =
       tryParseRegister(Host, HostRange.Start, HostRange.End).isSuccess();
-  if (ToFPU ? (Parser.parseComma() || parseFPURegister(FPU, true))
-            : (parseFPURegister(FPU, true) || Parser.parseComma() ||
-               parseRegister(Host, HostRange.Start, HostRange.End)))
+  if (ToFPU) {
+    if (Parser.parseComma() ||
+        (Wide && (parseRegister(Second, SecondRange.Start, SecondRange.End) ||
+                  Parser.parseComma())) ||
+        parseFPURegister(FPU, true))
+      return true;
+  } else if (parseFPURegister(FPU, true) || Parser.parseComma() ||
+             parseRegister(Host, HostRange.Start, HostRange.End) ||
+             (Wide &&
+              (Parser.parseComma() ||
+               parseRegister(Second, SecondRange.Start, SecondRange.End)))) {
     return true;
+  }
   if (Parser.parseEOL())
     return true;
   if (isFPUFeedbackRegister(FPU.Value))
-    return Error(FPU.Range.Start, "MOVF cannot transfer C or CT");
+    return Error(FPU.Range.Start, Wide ? "MOVD cannot transfer C or CT"
+                                       : "MOVF cannot transfer C or CT");
 
-  // TI Handbook, pp. 7-118 and 7-120. The command includes the move
-  // type and direction in its low byte and the FPU register above it.
+  // TI Handbook, pp. 7-118 to 7-121. Preserve the host register order.
+  // The FPU's LOAD configuration bit controls which half comes first.
   const int64_t Command = (FPU.Value << 8) | (ToFPU ? 0x4d : 0x4f);
-  const unsigned Opcode = ToFPU ? TMS340::CMOVGC1 : TMS340::CMOVCG1;
+  const unsigned Opcode = ToFPU ? (Wide ? TMS340::CMOVGC2 : TMS340::CMOVGC1)
+                                : (Wide ? TMS340::CMOVCG2 : TMS340::CMOVCG1);
   Operands.push_back(std::make_unique<TMS340Operand>(Name, NameLoc, Opcode));
   auto HostOperand = std::make_unique<TMS340Operand>(
       MCOperand::createReg(Host), HostRange.Start, HostRange.End);
   if (ToFPU)
     Operands.push_back(std::move(HostOperand));
+  if (Wide) {
+    Operands.push_back(std::make_unique<TMS340Operand>(
+        MCOperand::createReg(Second), SecondRange.Start, SecondRange.End));
+    if (ToFPU)
+      appendCoprocessorImmediates(Operands, {{1, {NameLoc, NameLoc}}});
+  }
   appendCoprocessorImmediates(
       Operands,
       {{Command, FPU.Range}, {DefaultCoprocessorID, {NameLoc, NameLoc}}});
@@ -2542,7 +2560,7 @@ bool TMS340AsmParser::parseInstruction(ParseInstructionInfo &, StringRef Name,
     return parseSwapField(Name, NameLoc, Operands);
   if (Name.equals_insensitive("CEXEC"))
     return parseCoprocessorExec(Name, NameLoc, Operands);
-  if (Name.equals_insensitive("MOVF"))
+  if (Name.equals_insensitive("MOVF") || Name.equals_insensitive("MOVD"))
     return parseFPUMove(Name, NameLoc, Operands);
   if (Name.equals_insensitive("ADDF") || Name.equals_insensitive("ADDD"))
     return parseFPUAdd(Name, NameLoc, Operands);

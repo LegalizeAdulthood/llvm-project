@@ -1795,6 +1795,14 @@ register. They use the current `.coproc` ID and disassemble as the
 one-register `CMOVGC` and `CMOVCG` forms, respectively. See the TMS34082
 handbook, Table 4-3 and pp. 7-118 and 7-120. [Move tests][fpu-movf]
 
+The register forms `MOVD Rs1, Rs2, CRd` and `MOVD CRs, Rd1, Rd2`
+transfer one 64-bit value using two host registers in assembly operand
+order. The TMS34082 configuration register's LOAD bit determines which
+word moves first. The default is the most significant word first.
+The disassembler prints the two-register raw forms. See the TMS34082
+handbook, pp. 7-119 and 7-121. [Double move tests][fpu-movd]
+
+[fpu-movd]: ../../../test/MC/TMS340/fpu-movd.s
 [fpu-addd]: ../../../test/MC/TMS340/fpu-addd.s
 [fpu-addf]: ../../../test/MC/TMS340/fpu-addf.s
 [fpu-movf]: ../../../test/MC/TMS340/fpu-movf.s
