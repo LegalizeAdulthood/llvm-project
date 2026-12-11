@@ -1781,12 +1781,13 @@ it on long instructions.
 [truncation tests][coprocessor-exec-truncated] cover both encodings.
 See TMS34020 pp. 10-5 and 13-51 to 13-54. [TI manuals][guides]
 
-`ADDF CRs1, CRs2, CRd` selects the short `CEXEC` encoding with the
-current `.coproc` ID. An ordinary source register from each of the RA
-and RB banks can appear in either order. C or CT can supply either
+`ADDF CRs1, CRs2, CRd` and `ADDD CRs1, CRs2, CRd` select the short
+`CEXEC` encoding with the current `.coproc` ID. `ADDD` sets the size
+bit for double precision. An ordinary source register from each of the
+RA and RB banks can appear in either order. C or CT can supply either
 source, and the two different feedback registers cannot be paired as
-sources. The disassembler prints the equivalent raw `CEXEC`.
-[Named instruction tests][fpu-addf]
+sources. The disassembler prints the equivalent raw `CEXEC`. See the
+TMS34082 handbook, p. 7-24. [ADDF tests][fpu-addf] [ADDD tests][fpu-addd]
 
 The register forms `MOVF Rs, CRd` and `MOVF CRs, Rd` transfer one
 32-bit word between a TMS34020 register and a TMS34082 data or control
@@ -1794,6 +1795,7 @@ register. They use the current `.coproc` ID and disassemble as the
 one-register `CMOVGC` and `CMOVCG` forms, respectively. See the TMS34082
 handbook, Table 4-3 and pp. 7-118 and 7-120. [Move tests][fpu-movf]
 
+[fpu-addd]: ../../../test/MC/TMS340/fpu-addd.s
 [fpu-addf]: ../../../test/MC/TMS340/fpu-addf.s
 [fpu-movf]: ../../../test/MC/TMS340/fpu-movf.s
 

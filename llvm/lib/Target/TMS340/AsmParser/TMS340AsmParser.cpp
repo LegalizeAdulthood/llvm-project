@@ -1362,8 +1362,9 @@ bool TMS340AsmParser::parseFPUAdd(StringRef Name, SMLoc NameLoc,
   const SMRange NameRange = {NameLoc, NameLoc};
   Operands.push_back(
       std::make_unique<TMS340Operand>(Name, NameLoc, TMS340::CEXECS));
+  const bool Double = Name.equals_insensitive("ADDD");
   appendCoprocessorImmediates(Operands,
-                              {{0, NameRange},
+                              {{Double, NameRange},
                                {Command, {SrcA.Range.Start, Dst.Range.End}},
                                {DefaultCoprocessorID, NameRange}});
   return false;
@@ -2543,7 +2544,7 @@ bool TMS340AsmParser::parseInstruction(ParseInstructionInfo &, StringRef Name,
     return parseCoprocessorExec(Name, NameLoc, Operands);
   if (Name.equals_insensitive("MOVF"))
     return parseFPUMove(Name, NameLoc, Operands);
-  if (Name.equals_insensitive("ADDF"))
+  if (Name.equals_insensitive("ADDF") || Name.equals_insensitive("ADDD"))
     return parseFPUAdd(Name, NameLoc, Operands);
   if (Name.equals_insensitive("CMOVCS"))
     return parseCoprocessorStatus(Name, NameLoc, Operands);
