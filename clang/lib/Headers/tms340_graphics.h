@@ -30,4 +30,12 @@ tms340_put_pixel(__UINTPTR_TYPE__ __bit_address, unsigned int __pixel) {
   __builtin_tms340_put_pixel(__bit_address, __pixel);
 }
 
+/* Copy one pixel between native bit addresses aligned to PSIZE.
+ * CONTROL selects raster processing and transparency; PMASK protects planes.
+ */
+static __inline__ __attribute__((__always_inline__, __nodebug__)) void
+tms340_copy_pixel(__UINTPTR_TYPE__ __destination, __UINTPTR_TYPE__ __source) {
+  __builtin_tms340_copy_pixel(__destination, __source);
+}
+
 #endif

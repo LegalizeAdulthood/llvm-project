@@ -11,5 +11,6 @@ BUILTIN(__builtin_tms340_write_bits, "vUiIUiUi", "n")
 BUILTIN(__builtin_tms340_rmo, "UiUi", "nc")
 BUILTIN(__builtin_tms340_put_pixel, "vUiUi", "n")
 BUILTIN(__builtin_tms340_get_pixel, "UiUi", "n")
+BUILTIN(__builtin_tms340_copy_pixel, "vUiUi", "n")
 
 #undef BUILTIN

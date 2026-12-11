@@ -196,6 +196,15 @@ the settings needed by the interrupted drawing code. The linked tests
 exercise an interrupt between pixel stores as well as a pixel store
 in the handler.
 
+## Linear pixel copy
+
+`tms340_copy_pixel(destination, source)` emits `PIXT *Rs, *Rd` on either
+CPU. Both native bit addresses must be aligned to PSIZE. The instruction
+reads the source, applies the configured raster processing and
+transparency in CONTROL, and observes PMASK. It may read the old
+destination as well as write it. The B registers and both field
+settings are preserved.
+
 ## Byte-layout records
 
 Ordinary members are contiguous, including nested records and arrays.

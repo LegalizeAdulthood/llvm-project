@@ -1225,6 +1225,7 @@ def PIXTmm : SameFileRR<0b1111110, "PIXT", (outs), (ins GR32:$dst, GR32:$src)> {
   let AsmString = "PIXT\t*$src, *$dst";
   let mayLoad = 1;
   let mayStore = 1;
+  let Pattern = [(int_tms340_pixel_copy GR32:$dst, GR32:$src)];
 }
 
 def PIXTrxy : SameFileRR<0b1111000, "PIXT", (outs),

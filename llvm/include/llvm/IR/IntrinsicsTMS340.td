@@ -16,4 +16,8 @@ def int_tms340_pixel_store : ClangBuiltin<"__builtin_tms340_put_pixel">,
 // Keep the access ordered even when its result is unused.
 def int_tms340_pixel_load : ClangBuiltin<"__builtin_tms340_get_pixel">,
     Intrinsic<[llvm_i32_ty], [llvm_i32_ty], [IntrHasSideEffects]>;
+
+// The source is read and the destination may be read and written.
+def int_tms340_pixel_copy : ClangBuiltin<"__builtin_tms340_copy_pixel">,
+    Intrinsic<[], [llvm_i32_ty, llvm_i32_ty], [IntrHasSideEffects]>;
 }
