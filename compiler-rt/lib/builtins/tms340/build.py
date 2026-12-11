@@ -68,6 +68,15 @@ def build(clang, mc, tools, dosbox, sysroot, fpu=None):
                 )
                 objects.append(obj)
 
+            obj = f"rt{len(objects)}.obj"
+            subprocess.run(
+                [clang, "--target=tms340-unknown-none", "-mcpu=tms34020",
+                 "-ffreestanding", "-fno-builtin", "-O2", "-c",
+                 str(source / "tms34082-arith.c"), "-o", str(work / obj)],
+                check=True,
+            )
+            objects.append(obj)
+
         for name, flags in (("crtbegin.obj", ()),
                             ("crtend.obj", ("--defsym=TMS340_CRT_END=1",))):
             subprocess.run(

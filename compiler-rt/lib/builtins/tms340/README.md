@@ -26,8 +26,9 @@ C++.
 Build with `--fpu=tms34082` to install `lib/built82.lib`. Compile the
 selected application files with `-mcpu=tms34020 -mfpu=tms34082` and pass
 `-lbuilt82.lib` to GSPLNK. This selects the TMS34082 implementation of
-`__addsf3` and `__adddf3` through distinct symbols. The archive also
-provides the software helpers for ordinary objects and for fallback.
+the add helpers and the single-precision subtract, multiply and
+divide helpers through distinct symbols. The archive also provides
+the software helpers for ordinary objects and for fallback.
 The external link step is the same as for `builtins.lib`.
 
 Before calling opt-in code, configure the TMS34082 for coprocessor
@@ -56,6 +57,14 @@ The binary64 fixture also calls C from assembly and compares both
 words of each result. Run the images on a configured TMS34020/TMS34082
 and check for 42 at RESULT when execution reaches DONE. Separate
 images exercise the software fallback in MAME.
+
+Single-precision subtract, multiply and divide use inputs with
+unbiased exponents between -30 and 30. This keeps nonzero results
+normal and finite, including in a near cancellation. Exact
+cancellation uses the software subtract helper to preserve the sign
+of zero. Other inputs use software, including division by zero,
+subnormals, infinities and NaNs. The fixture compares hardware and
+software result bits and exercises the fallback path locally.
 
 ## C++ startup and shutdown
 

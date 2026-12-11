@@ -1,0 +1,12 @@
+# REQUIRES: tms340-registered-target, tms340-ti-linker
+# RUN: %clang --target=tms340-unknown-none -mcpu=tms34020 -mfpu=tms34082 -O2 -ffreestanding -c %S/fpu-arith-f.c -o %t.ops.obj
+# RUN: %clang --target=tms340-unknown-none -mcpu=tms34020 -O2 -ffreestanding -DTEST_PROBE -c %S/fpu-arith-f.c -o %t.probe.obj
+# RUN: %python %S/../../../../compiler-rt/lib/builtins/tms340/build.py --clang %clang --llvm-mc llvm-mc --fpu=tms34082 --sysroot %t.sysroot
+# RUN: %python %S/Inputs/run-answer.py tms34020 llvm-mc %t.probe.obj --probe %t.ops.obj --layout-file %S/Inputs/floating-layout.cmd --library %t.sysroot/lib/built82.lib --link-only --image-output %t.fpu.out
+# RUN: %python %S/../../../../llvm/test/MC/TMS340/Inputs/print-ti-coff.py %t.fpu.out | FileCheck %s
+# RUN: %if tms340-mame %{ %clang --target=tms340-unknown-none -mcpu=tms34020 -O2 -ffreestanding -DTEST_PROBE -DTEST_FALLBACK_ONLY -c %S/fpu-arith-f.c -o %t.fallback.obj %}
+# RUN: %if tms340-mame %{ %python %S/Inputs/run-answer.py tms34020 llvm-mc %t.fallback.obj --probe %t.ops.obj --layout-file %S/Inputs/floating-layout.cmd --library %t.sysroot/lib/built82.lib %}
+
+# CHECK-DAG: symbol {{[0-9]+}} ___tms34082_subsf3 {{.*}} section={{[1-9][0-9]*}}
+# CHECK-DAG: symbol {{[0-9]+}} ___tms34082_mulsf3 {{.*}} section={{[1-9][0-9]*}}
+# CHECK-DAG: symbol {{[0-9]+}} ___tms34082_divsf3 {{.*}} section={{[1-9][0-9]*}}

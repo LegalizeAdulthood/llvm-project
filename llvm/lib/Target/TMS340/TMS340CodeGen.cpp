@@ -1215,10 +1215,15 @@ TMS340TargetLowering::LowerCall(CallLoweringInfo &CLI,
     Target = DAG.getTargetGlobalAddress(Global->getGlobal(), DL, MVT::i32);
   else if (External) {
     const char *Symbol = External->getSymbol();
-    if ((StringRef(Symbol) == "__addsf3" || StringRef(Symbol) == "__adddf3") &&
-        usesTMS34082(MF))
-      Symbol = StringRef(Symbol) == "__addsf3" ? "__tms34082_addsf3"
-                                               : "__tms34082_adddf3";
+    const char *FPUSymbol = StringSwitch<const char *>(Symbol)
+                                .Case("__addsf3", "__tms34082_addsf3")
+                                .Case("__adddf3", "__tms34082_adddf3")
+                                .Case("__subsf3", "__tms34082_subsf3")
+                                .Case("__mulsf3", "__tms34082_mulsf3")
+                                .Case("__divsf3", "__tms34082_divsf3")
+                                .Default(nullptr);
+    if (FPUSymbol && usesTMS34082(MF))
+      Symbol = FPUSymbol;
     Target = DAG.getTargetExternalSymbol(Symbol, MVT::i32);
   } else
     Target = rotatePointer(DAG, DL, CLI.Callee, 3);
