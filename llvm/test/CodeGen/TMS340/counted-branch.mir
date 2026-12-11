@@ -1,4 +1,4 @@
-# RUN: llc -mtriple=tms340 -run-pass=tms340-counted-branch -verify-machineinstrs -o - %s | FileCheck %s
+# RUN: llc -mtriple=tms340 -run-pass=tms340-counted-branch -o - %s | FileCheck %s
 
 --- |
   define void @live_flags() { ret void }

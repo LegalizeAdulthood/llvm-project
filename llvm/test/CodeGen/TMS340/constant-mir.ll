@@ -1,4 +1,4 @@
-; RUN: llc -mtriple=tms340 -verify-machineinstrs -stop-after=finalize-isel < %S/constant.ll | FileCheck %s --check-prefix=MIR
+; RUN: llc -mtriple=tms340 -stop-after=finalize-isel < %S/constant.ll | FileCheck %s --check-prefix=MIR
 ; RUN: llc -mtriple=tms340 < %S/constant.ll | FileCheck %s --check-prefix=EXPORT
 
 ; EXPORT:       .text

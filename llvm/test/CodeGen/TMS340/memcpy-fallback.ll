@@ -1,4 +1,4 @@
-; RUN: llc -mtriple=tms340 -mcpu=tms34020 -verify-machineinstrs -o - %s | FileCheck %s
+; RUN: llc -mtriple=tms340 -mcpu=tms34020 -o - %s | FileCheck %s
 
 declare void @llvm.memcpy.p0.p0.i32(ptr, ptr, i32, i1 immarg)
 

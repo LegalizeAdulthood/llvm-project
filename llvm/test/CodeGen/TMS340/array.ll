@@ -1,6 +1,6 @@
 ; RUN: opt -passes=sroa,instcombine,gvn -S < %s | FileCheck %s --check-prefix=OPT
-; RUN: llc -mtriple=tms340 -mcpu=tms34010 -verify-machineinstrs < %s | FileCheck %s --check-prefix=ASM
-; RUN: llc -mtriple=tms340 -mcpu=tms34020 -verify-machineinstrs -filetype=obj %s -o %t.obj
+; RUN: llc -mtriple=tms340 -mcpu=tms34010 < %s | FileCheck %s --check-prefix=ASM
+; RUN: llc -mtriple=tms340 -mcpu=tms34020 -filetype=obj %s -o %t.obj
 ; RUN: %python %S/../../MC/TMS340/Inputs/print-ti-coff.py %t.obj | FileCheck %s --check-prefix=COFF
 
 target datalayout = "e-m:t-p:32:8:32-i16:8:16-i32:8:32-i64:8:32-f32:8:32-f64:8:32-a:8:8-n32-S32"

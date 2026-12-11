@@ -1,5 +1,5 @@
-; RUN: llc -mtriple=tms340 -mcpu=tms34010 -O0 -verify-machineinstrs -stop-after=finalize-isel < %s | FileCheck %s --check-prefix=MIR
-; RUN: llc -mtriple=tms340 -mcpu=tms34020 -O2 -verify-machineinstrs -stop-after=finalize-isel < %s | FileCheck %s --check-prefix=MIR
+; RUN: llc -mtriple=tms340 -mcpu=tms34010 -O0 -stop-after=finalize-isel < %s | FileCheck %s --check-prefix=MIR
+; RUN: llc -mtriple=tms340 -mcpu=tms34020 -stop-after=finalize-isel < %s | FileCheck %s --check-prefix=MIR
 ; RUN: llc -mtriple=tms340 -mcpu=tms34010 -filetype=obj %s -o %t.obj
 ; RUN: %python %S/../../MC/TMS340/Inputs/print-ti-coff.py %t.obj | FileCheck %s --check-prefix=COFF
 

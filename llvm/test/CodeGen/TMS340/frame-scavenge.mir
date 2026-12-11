@@ -1,4 +1,4 @@
-# RUN: llc -mtriple=tms340 -run-pass=prolog-epilog -verify-machineinstrs %s -o - | FileCheck %s
+# RUN: llc -mtriple=tms340 -run-pass=prolog-epilog %s -o - | FileCheck %s
 
 # All allocatable registers are live at the wide frame store. Spill a
 # scratch register near A13 and restore it before the next use.

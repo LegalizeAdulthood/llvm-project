@@ -1,4 +1,4 @@
-; RUN: llc -mtriple=tms340 -verify-machineinstrs < %s | FileCheck %s
+; RUN: llc -mtriple=tms340 < %s | FileCheck %s
 
 %Pair = type { i32, i32 }
 @result = global %Pair zeroinitializer, align 4

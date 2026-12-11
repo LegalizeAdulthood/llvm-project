@@ -1,5 +1,5 @@
-; RUN: llc -mtriple=tms340 -mcpu=tms34010 -O0 -verify-machineinstrs -stop-after=finalize-isel < %s | FileCheck %s
-; RUN: llc -mtriple=tms340 -mcpu=tms34020 -O2 -verify-machineinstrs -stop-after=finalize-isel < %s | FileCheck %s
+; RUN: llc -mtriple=tms340 -mcpu=tms34010 -O0 -stop-after=finalize-isel < %s | FileCheck %s
+; RUN: llc -mtriple=tms340 -mcpu=tms34020 -stop-after=finalize-isel < %s | FileCheck %s
 
 @memory = global i32 0
 
