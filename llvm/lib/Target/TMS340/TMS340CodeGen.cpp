@@ -1679,6 +1679,14 @@ void TMS340ISel::Select(SDNode *Node) {
   }
   SDLoc DL(Node);
   switch (Node->getOpcode()) {
+  case ISD::INTRINSIC_W_CHAIN:
+    if (Node->getConstantOperandVal(1) == Intrinsic::tms340_pixel_load) {
+      // Keep the volatile-like chain without marking PIXT as a store.
+      CurDAG->SelectNodeTo(Node, TMS340::PIXTmr, MVT::i32, MVT::Other,
+                           {Node->getOperand(2), Node->getOperand(0)});
+      return;
+    }
+    break;
   case ISD::LOAD:
   case ISD::STORE: {
     auto *Mem = cast<LSBaseSDNode>(Node);

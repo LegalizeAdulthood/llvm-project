@@ -165,7 +165,14 @@ overlapping ordinary memory. Code generation emits a field-0 SETF
 and a single MOVE together, preserving field 1. Use only widths and
 addresses supported by the addressed device.
 
-## Linear pixel stores
+## Linear pixel loads and stores
+
+`tms340_get_pixel(bit_address)` emits `PIXT *Rs, Rd` on either CPU.
+PSIZE determines the pixel width and the required alignment of the
+native bit address. The destination gets the zero-extended pixel and
+the instruction updates the overflow flag. The access remains ordered
+with graphics register writes even if the returned value is unused.
+See the linear PIXT forms in SPVU001A and SPVU019.
 
 Include `<tms340_graphics.h>` and call
 `tms340_put_pixel(bit_address, color)` on either CPU. The first

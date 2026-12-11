@@ -14,6 +14,14 @@
 #error "tms340_graphics.h requires a TMS340 target"
 #endif
 
+/* Read one pixel at a native bit address aligned to the current PSIZE.
+ * The result is zero-extended to unsigned int.
+ */
+static __inline__ __attribute__((__always_inline__, __nodebug__)) unsigned int
+tms340_get_pixel(__UINTPTR_TYPE__ __bit_address) {
+  return __builtin_tms340_get_pixel(__bit_address);
+}
+
 /* Store one pixel using the current PSIZE, CONTROL, and PMASK settings.
  * The native bit address must be aligned to the configured pixel size.
  */
