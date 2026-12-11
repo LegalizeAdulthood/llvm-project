@@ -1221,6 +1221,9 @@ TMS340TargetLowering::LowerCall(CallLoweringInfo &CLI,
                                 .Case("__subsf3", "__tms34082_subsf3")
                                 .Case("__mulsf3", "__tms34082_mulsf3")
                                 .Case("__divsf3", "__tms34082_divsf3")
+                                .Case("__subdf3", "__tms34082_subdf3")
+                                .Case("__muldf3", "__tms34082_muldf3")
+                                .Case("__divdf3", "__tms34082_divdf3")
                                 .Default(nullptr);
     if (FPUSymbol && usesTMS34082(MF))
       Symbol = FPUSymbol;

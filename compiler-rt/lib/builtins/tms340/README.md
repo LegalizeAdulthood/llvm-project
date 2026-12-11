@@ -26,8 +26,8 @@ C++.
 Build with `--fpu=tms34082` to install `lib/built82.lib`. Compile the
 selected application files with `-mcpu=tms34020 -mfpu=tms34082` and pass
 `-lbuilt82.lib` to GSPLNK. This selects the TMS34082 implementation of
-the add helpers and the single-precision subtract, multiply and
-divide helpers through distinct symbols. The archive also provides
+the arithmetic helpers for both precisions through distinct symbols.
+The archive also provides
 the software helpers for ordinary objects and for fallback.
 The external link step is the same as for `builtins.lib`.
 
@@ -58,13 +58,14 @@ words of each result. Run the images on a configured TMS34020/TMS34082
 and check for 42 at RESULT when execution reaches DONE. Separate
 images exercise the software fallback in MAME.
 
-Single-precision subtract, multiply and divide use inputs with
-unbiased exponents between -30 and 30. This keeps nonzero results
-normal and finite, including in a near cancellation. Exact
-cancellation uses the software subtract helper to preserve the sign
-of zero. Other inputs use software, including division by zero,
-subnormals, infinities and NaNs. The fixture compares hardware and
-software result bits and exercises the fallback path locally.
+Subtract, multiply and divide use inputs with unbiased exponents
+between -30 and 30 for binary32 and -250 and 250 for binary64. This
+keeps nonzero results normal and finite, including in a near
+cancellation. Exact cancellation uses the software subtract helper
+to preserve the sign of zero. Other inputs use software, including
+division by zero, subnormals, infinities and NaNs. The fixtures
+compare both precisions with software, including `long double` where
+it shares the binary64 representation.
 
 ## C++ startup and shutdown
 

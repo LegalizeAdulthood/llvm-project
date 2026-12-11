@@ -59,7 +59,7 @@ def build(clang, mc, tools, dosbox, sysroot, fpu=None):
         objects.append(obj)
 
         if fpu == "tms34082":
-            for helper in ("addsf3", "adddf3"):
+            for helper in ("addsf3", "adddf3", "arith-d"):
                 obj = f"rt{len(objects)}.obj"
                 subprocess.run(
                     [mc, "-triple=tms340", "-mcpu=tms34020", "-filetype=obj",

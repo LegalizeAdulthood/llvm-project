@@ -68,7 +68,7 @@ def read_gspsim_state(
 def main(cpu, mc, answer, global_result=None, callee=None, narrow=False,
          probe=None, layout_file=None, library=None, steps=2048,
          image_output=None, cxx_sysroot=None, report_cycles=False,
-         link_only=False, link_input=()):
+         link_only=False, link_input=(), extended_stack=False):
     inputs = Path(__file__).resolve().parent
     tools = Path(os.environ["TMS340_TI_TOOLS"]).resolve()
     dosbox = Path(os.environ["TMS340_DOSBOX"]).resolve()
@@ -84,6 +84,8 @@ def main(cpu, mc, answer, global_result=None, callee=None, narrow=False,
         fixture = layout = "cxx"
         link_options = "-c -e START"
         library = cxx_sysroot / "lib" / "builtins.lib"
+    if extended_stack and fixture != "answer":
+        raise ValueError("--extended-stack requires the answer startup fixture")
     sources = [(inputs / f"{fixture}-start.s", "start"), (answer, "answer")]
     if callee is not None:
         sources.append((callee, "callee"))
@@ -102,9 +104,12 @@ def main(cpu, mc, answer, global_result=None, callee=None, narrow=False,
             if src.suffix.lower() in (".o", ".obj"):
                 shutil.copyfile(src, obj)
             else:
+                flags = []
+                if name == "start" and extended_stack:
+                    flags.append("--defsym=TMS340_TEST_EXTENDED_STACK=1")
                 subprocess.run(
                     [mc, "-triple=tms340", f"-mcpu={cpu}", "-filetype=obj",
-                     str(src), "-o", str(obj)],
+                     *flags, str(src), "-o", str(obj)],
                     check=True,
                 )
         shutil.copyfile(tools / "gsplnk.exe", work / "gsplnk.exe")
@@ -133,7 +138,8 @@ def main(cpu, mc, answer, global_result=None, callee=None, narrow=False,
             if symbols["_counter"] % 32:
                 raise RuntimeError("The linked counter is not 32-bit aligned")
         registers = ("PC", "A8", "A13", "A14", "SP")
-        expected = (symbols["DONE"], result, 0x3700, 0x3800, 0x4000)
+        expected = (symbols["DONE"], result, 0x3700, 0x3800,
+                    0x7000 if extended_stack else 0x4000)
         if fixture == "call":
             registers += ("A0", "A1", "A2", "A7", "A9", "B0", "B7", "B14")
             expected += (8, 9, 10, 11, 12, 13, 14, 15)
@@ -187,6 +193,8 @@ if __name__ == "__main__":
     parser.add_argument("--library", type=lambda name: Path(name).resolve())
     parser.add_argument("--steps", type=int, default=2048)
     parser.add_argument("--image-output", type=lambda name: Path(name).resolve())
+    parser.add_argument("--extended-stack", action="store_true",
+                        help="give nested runtime calls extra system stack space")
     parser.add_argument("--link-only", action="store_true",
                         help="save the linked image without running a simulator")
     parser.add_argument("--cxx-sysroot", type=lambda name: Path(name).resolve())
