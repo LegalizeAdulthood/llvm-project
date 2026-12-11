@@ -1810,6 +1810,15 @@ the host status register through `CMOVCS`. Both use the current
 
 [fpu-compare]: ../../../test/MC/TMS340/fpu-compare.s
 
+Register-only `CVFD`, `CVDF`, `CVFI`, `CVDI`, `CVIF`, and `CVID`
+convert between IEEE binary32, IEEE binary64, and signed 32-bit
+integers. Each uses an RA source, a destination in either register
+bank, and the current `.coproc` ID. Conversion from integer excludes
+the C and CT feedback registers. See the TMS34082 handbook,
+pp. 7-65 to 7-83. [Conversion tests][fpu-convert]
+
+[fpu-convert]: ../../../test/MC/TMS340/fpu-convert.s
+
 The register forms `MOVF Rs, CRd` and `MOVF CRs, Rd` transfer one
 32-bit word between a TMS34020 register and a TMS34082 data or control
 register. They use the current `.coproc` ID and disassemble as the

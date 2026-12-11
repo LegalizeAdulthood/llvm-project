@@ -170,6 +170,13 @@ private:
   };
   bool parseFPUArithmetic(StringRef Name, SMLoc NameLoc,
                           OperandVector &Operands, FPUArithmetic Operation);
+  enum class FPUConversionMode { BetweenFloats = 4, ToInteger, FromInteger };
+  struct FPUConversion {
+    FPUConversionMode Mode;
+    bool Wide;
+  };
+  bool parseFPUConversion(StringRef Name, SMLoc NameLoc,
+                          OperandVector &Operands, FPUConversion Conversion);
   bool parseCoprocessorStatus(StringRef Name, SMLoc NameLoc,
                               OperandVector &Operands);
   bool parseCoprocessorWrite(StringRef Name, SMLoc NameLoc,
@@ -1394,6 +1401,40 @@ bool TMS340AsmParser::parseFPUArithmetic(StringRef Name, SMLoc NameLoc,
   appendCoprocessorImmediates(Operands, {{Double, NameRange},
                                          {Command, CommandRange},
                                          {DefaultCoprocessorID, NameRange}});
+  return false;
+}
+
+bool TMS340AsmParser::parseFPUConversion(StringRef Name, SMLoc NameLoc,
+                                         OperandVector &Operands,
+                                         FPUConversion Conversion) {
+  if (!getSTI().hasFeature(TMS340::FeatureTMS34020))
+    return Error(NameLoc, "instruction requires: TMS34020");
+
+  MCAsmParser &Parser = getParser();
+  CoprocessorOperand Src, Dst;
+  if (parseFPURegister(Src) || Parser.parseComma() || parseFPURegister(Dst) ||
+      Parser.parseEOL())
+    return true;
+  if (Src.Value & 0x10)
+    return Error(Src.Range.Start, "conversion requires an RA source");
+  if (Conversion.Mode == FPUConversionMode::FromInteger) {
+    if (isFPUFeedbackRegister(Src.Value))
+      return Error(Src.Range.Start, "integer conversion cannot use C or CT");
+    if (isFPUFeedbackRegister(Dst.Value))
+      return Error(Dst.Range.Start, "integer conversion cannot use C or CT");
+  }
+
+  // TI Handbook, pp. 7-65 to 7-83. The conversion mode uses the RB field.
+  const int64_t Command = (Src.Value << 17) |
+                          (static_cast<int64_t>(Conversion.Mode) << 13) |
+                          (Dst.Value << 8) | 0x1f;
+  const SMRange NameRange = {NameLoc, NameLoc};
+  Operands.push_back(
+      std::make_unique<TMS340Operand>(Name, NameLoc, TMS340::CEXECS));
+  appendCoprocessorImmediates(Operands,
+                              {{Conversion.Wide, NameRange},
+                               {Command, {Src.Range.Start, Dst.Range.End}},
+                               {DefaultCoprocessorID, NameRange}});
   return false;
 }
 
@@ -2635,6 +2676,21 @@ bool TMS340AsmParser::parseInstruction(ParseInstructionInfo &, StringRef Name,
                          .Default(std::nullopt);
   if (FPUOp)
     return parseFPUArithmetic(Name, NameLoc, Operands, *FPUOp);
+  const auto Conversion =
+      StringSwitch<std::optional<FPUConversion>>(Name)
+          .CaseLower("CVFD",
+                     FPUConversion{FPUConversionMode::BetweenFloats, false})
+          .CaseLower("CVDF",
+                     FPUConversion{FPUConversionMode::BetweenFloats, true})
+          .CaseLower("CVFI", FPUConversion{FPUConversionMode::ToInteger, false})
+          .CaseLower("CVDI", FPUConversion{FPUConversionMode::ToInteger, true})
+          .CaseLower("CVIF",
+                     FPUConversion{FPUConversionMode::FromInteger, false})
+          .CaseLower("CVID",
+                     FPUConversion{FPUConversionMode::FromInteger, true})
+          .Default(std::nullopt);
+  if (Conversion)
+    return parseFPUConversion(Name, NameLoc, Operands, *Conversion);
   if (Name.equals_insensitive("CMOVCS") || Name.equals_insensitive("GETCST"))
     return parseCoprocessorStatus(Name, NameLoc, Operands);
   if (Name.equals_insensitive("CMOVGC"))
