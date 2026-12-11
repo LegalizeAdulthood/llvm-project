@@ -487,6 +487,55 @@ tms340_surface_draw_line(const tms340_surface *__surface, tms340_point __start,
 
 #undef __TMS340_CONVDP
 
+/* Return the intersection, or {0, 0, 0, 0} if it has no pixels. */
+__TMS340_GRAPHICS_INLINE tms340_rect tms340_clip_rect(tms340_rect __area,
+                                                      tms340_rect __clip) {
+  return __tms340_intersect(__area, __clip.x0, __clip.y0, __clip.x1, __clip.y1);
+}
+
+typedef struct {
+  unsigned int offset;
+  int found;
+} tms340_pixel_match;
+
+/* Search up to count pixels to the right, starting at the given point.
+ * The search ends at the row boundary. The first match has found = 1 and
+ * a zero-based offset from the starting point. The search value is truncated
+ * to the pixel width. A miss returns {0, 0}.
+ */
+__TMS340_GRAPHICS_INLINE tms340_pixel_match
+tms340_find_pixel(const tms340_surface *__surface, tms340_point __start,
+                  unsigned int __count, unsigned int __value) {
+  tms340_pixel_match __result = {0, 0};
+  if (__count == 0 || !__tms340_visible(__surface, __start, 0))
+    return __result;
+  unsigned int __remaining = (unsigned int)(__surface->width - __start.x);
+  if (__count > __remaining)
+    __count = __remaining;
+
+  unsigned int __bits = __surface->pixel_bits;
+  __value = __tms340_pixel_value(__value, __bits);
+  __UINTPTR_TYPE__ __address =
+      __tms340_surface_address(__surface, __start.x, __start.y);
+  int __native = __tms340_native_pixels(__bits);
+  __tms340_graphics_state __state;
+  if (__native)
+    __state = __tms340_begin_graphics(__bits, TMS340_REPLACE);
+  for (unsigned int __i = 0; __i < __count; ++__i, __address += __bits) {
+    unsigned int __current = __native
+                                 ? tms340_get_pixel(__address)
+                                 : __builtin_tms340_read_bits(__address, 32);
+    if (__current == __value) {
+      __result.offset = __i;
+      __result.found = 1;
+      break;
+    }
+  }
+  if (__native)
+    __tms340_end_graphics(__state);
+  return __result;
+}
+
 #undef __TMS340_GRAPHICS_INLINE
 #undef __TMS340_CONTROL
 #undef __TMS340_PSIZE

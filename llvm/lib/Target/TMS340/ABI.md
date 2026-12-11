@@ -260,6 +260,13 @@ it draws the visible pixels with the same decision rule. The processor
 manuals specify the [line decision variable][line10] and the
 [destination pitch conversion][conv20].
 
+The rectangle query returns a half-open intersection, with a zero
+rectangle for empty or edge-only intersections. The pixel query searches
+left to right over a bounded row span, truncates the key to the pixel
+width, and returns the first zero-based match offset with its found flag.
+An empty span, a start outside the surface, or a miss yields a clear
+found flag and a zero offset. Queries preserve framebuffer contents.
+
 ## Byte-layout records
 
 Ordinary members are contiguous, including nested records and arrays.
