@@ -1357,6 +1357,21 @@ bool TMS340AsmParser::parseFPUArithmetic(StringRef Name, SMLoc NameLoc,
 
   auto &Parser = getParser();
   const bool Compare = Operation == FPUArithmetic::Compare;
+  const bool Double = Name.ends_with_insensitive("D");
+  MCRegister HostA, HostB;
+  SMRange HostARange, HostBRange;
+  const bool Load =
+      Operation == FPUArithmetic::Add &&
+      tryParseRegister(HostA, HostARange.Start, HostARange.End).isSuccess();
+  if (Load) {
+    if (Double)
+      return Error(NameLoc, "ADDD does not support loading two host registers");
+    if (Parser.parseComma() ||
+        parseRegister(HostB, HostBRange.Start, HostBRange.End) ||
+        Parser.parseComma())
+      return true;
+  }
+
   CoprocessorOperand SrcA, SrcB, Dst{0, {}};
   if (parseFPURegister(SrcA) || Parser.parseComma() || parseFPURegister(SrcB) ||
       (!Compare && (Parser.parseComma() || parseFPURegister(Dst))) ||
@@ -1365,6 +1380,9 @@ bool TMS340AsmParser::parseFPUArithmetic(StringRef Name, SMLoc NameLoc,
 
   const bool AIsFeedback = isFPUFeedbackRegister(SrcA.Value);
   const bool BIsFeedback = isFPUFeedbackRegister(SrcB.Value);
+  if (Load && (AIsFeedback || BIsFeedback))
+    return Error(AIsFeedback ? SrcA.Range.Start : SrcB.Range.Start,
+                 "load-and-add cannot use C or CT as source registers");
   if (AIsFeedback && BIsFeedback && SrcA.Value != SrcB.Value)
     return Error(SrcB.Range.Start,
                  "cannot use both C and CT as source registers");
@@ -1386,18 +1404,28 @@ bool TMS340AsmParser::parseFPUArithmetic(StringRef Name, SMLoc NameLoc,
   }
   const SMRange CommandRange = {SrcA.Range.Start,
                                 Compare ? SrcB.Range.End : Dst.Range.End};
-  if (Reverse)
+  if (Reverse) {
     std::swap(SrcA, SrcB);
+    if (Load) {
+      std::swap(HostA, HostB);
+      std::swap(HostARange, HostBRange);
+    }
+  }
   const unsigned Selector =
-      static_cast<unsigned>(Operation) |
+      static_cast<unsigned>(Operation) | (Load ? 0x40 : 0) |
       (Operation == FPUArithmetic::Subtract && Reverse ? 0x04 : 0);
   const int64_t Command = ((SrcA.Value & 0xf) << 17) |
                           ((SrcB.Value & 0xf) << 13) | (Dst.Value << 8) |
                           Selector;
   const SMRange NameRange = {NameLoc, NameLoc};
-  Operands.push_back(
-      std::make_unique<TMS340Operand>(Name, NameLoc, TMS340::CEXECS));
-  const bool Double = Name.ends_with_insensitive("D");
+  const unsigned Opcode = Load ? TMS340::CMOVGC2 : TMS340::CEXECS;
+  Operands.push_back(std::make_unique<TMS340Operand>(Name, NameLoc, Opcode));
+  if (Load) {
+    Operands.push_back(std::make_unique<TMS340Operand>(
+        MCOperand::createReg(HostA), HostARange.Start, HostARange.End));
+    Operands.push_back(std::make_unique<TMS340Operand>(
+        MCOperand::createReg(HostB), HostBRange.Start, HostBRange.End));
+  }
   appendCoprocessorImmediates(Operands, {{Double, NameRange},
                                          {Command, CommandRange},
                                          {DefaultCoprocessorID, NameRange}});

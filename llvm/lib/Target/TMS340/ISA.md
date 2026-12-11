@@ -1789,6 +1789,14 @@ source, and the two different feedback registers cannot be paired as
 sources. The disassembler prints the equivalent raw `CEXEC`. See the
 TMS34082 handbook, p. 7-24. [ADDF tests][fpu-addf] [ADDD tests][fpu-addd]
 
+The five-operand form `ADDF Rs1, Rs2, CRs1, CRs2, CRd` loads two
+host registers into opposite FPU banks, preserving the supplied
+host-to-FPU register pairing, and adds the loaded values. It uses
+the two-register `CMOVGC` command. See the TMS34082 handbook,
+p. 7-25. [Load-and-add tests][fpu-load-add]
+
+[fpu-load-add]: ../../../test/MC/TMS340/fpu-load-add.s
+
 Register-only `SUBF`, `MPYF`, and `DIVF` and their double-precision
 forms `SUBD`, `MPYD`, and `DIVD` use the same short `CEXEC` register
 fields. Multiply accepts the two banks in either order. Subtract
