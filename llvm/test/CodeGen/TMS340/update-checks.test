@@ -1,0 +1,16 @@
+# DEFINE: %{update} = %python %S/../../../utils/update_llc_test_checks.py --llc-binary llc --version=1
+# RUN: mkdir -p %t
+# RUN: cp %S/Inputs/update-checks.ll %t/input.ll
+# RUN: %{update} %t/input.ll
+# RUN: FileCheck %s --check-prefix=UPDATE < %t/input.ll
+# RUN: llc -mtriple=tms340 -mcpu=tms34010 < %t/input.ll | FileCheck %t/input.ll
+# RUN: llc -mtriple=tms340 -mcpu=tms34020 < %t/input.ll | FileCheck %t/input.ll
+# RUN: cp %t/input.ll %t/before.ll
+# RUN: %{update} %t/input.ll
+# RUN: cmp %t/before.ll %t/input.ll
+
+# UPDATE: CHECK-LABEL: choose:
+# UPDATE: CHECK{{(-NEXT)?}}: {{.*}}BB0_{{[0-9]+}}:
+# UPDATE: CHECK-LABEL: answer:
+# UPDATE: CHECK-NEXT: {{.*}}MOVI 42, A8, W
+# UPDATE: CHECK-NEXT: {{.*}}RETS 0

@@ -104,6 +104,13 @@ ASM_FUNCTION_MSP430_RE = re.compile(
     flags=(re.M | re.S),
 )
 
+ASM_FUNCTION_TMS340_RE = re.compile(
+    r'^_?(?P<func>[^:\n]+):[ \t]*;[ \t]*@"?(?P=func)"?[ \t]*\n'
+    r"(?P<body>.*?)\n"
+    r"^[ \t]*; -- End function$",
+    flags=(re.M | re.S),
+)
+
 ASM_FUNCTION_AVR_RE = re.compile(
     r'^_?(?P<func>[^:]+):[ \t]*;+[ \t]*@"?(?P=func)"?\n[^:]*?'
     r"(?P<body>.*?)\n"
@@ -435,6 +442,12 @@ def scrub_asm_msp430(asm, args):
     return asm
 
 
+def scrub_asm_tms340(asm, args):
+    asm = common.SCRUB_WHITESPACE_RE.sub(r" ", asm)
+    asm = string.expandtabs(asm, 2)
+    return common.SCRUB_TRAILING_WHITESPACE_RE.sub(r"", asm)
+
+
 def scrub_asm_avr(asm, args):
     # Scrub runs of whitespace out of the assembly, but leave the leading
     # whitespace in place.
@@ -610,6 +623,7 @@ def get_run_handler(triple):
         "m68k": (scrub_asm_m68k, ASM_FUNCTION_M68K_RE),
         "mips": (scrub_asm_mips, ASM_FUNCTION_MIPS_RE),
         "msp430": (scrub_asm_msp430, ASM_FUNCTION_MSP430_RE),
+        "tms340": (scrub_asm_tms340, ASM_FUNCTION_TMS340_RE),
         "avr": (scrub_asm_avr, ASM_FUNCTION_AVR_RE),
         "ppc32": (scrub_asm_powerpc, ASM_FUNCTION_PPC_RE),
         "ppc64": (scrub_asm_powerpc, ASM_FUNCTION_PPC_RE),
