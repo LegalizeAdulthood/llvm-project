@@ -252,6 +252,14 @@ skips clear bits or pixels outside the mask. Transparent mode also
 skips zero-valued source pixels. Clang uses native block operations for
 eligible fills and opaque, unmasked blits.
 
+Surface lines include both endpoints. Ties step along both axes toward
+the second endpoint. When clipped, the line retains the phase of the
+unclipped segment. Clang uses LINE for eligible in-bounds lines on a
+surface with a power-of-two bit pitch and restores CONVDP. Otherwise
+it draws the visible pixels with the same decision rule. The processor
+manuals specify the [line decision variable][line10] and the
+[destination pitch conversion][conv20].
+
 ## Byte-layout records
 
 Ordinary members are contiguous, including nested records and arrays.
@@ -578,6 +586,10 @@ saving each generated assembly listing before the next run.
 [gep]: ../../../docs/GetElementPtr.md
 [debugger]: https://www.ti.com/lit/ug/spvu021a/spvu021a.pdf
 [isa-guides]: https://bitsavers.org/components/ti/TMS340xx/
+[line10]:
+  https://bitsavers.computerhistory.org/components/ti/TMS340xx/1988_TI_TMS34010_Users_Guide.pdf#page=80
+[conv20]:
+  https://retronn.de/ftp/docs/pc_hardware/TIGA/TMS34020_Users_Guide_Aug90.pdf#page=122
 [psize10]:
   https://www.transputer.net/mtw/rg-750/doc/tms34010/t34010ug.pdf#page=136
 [psize20]:

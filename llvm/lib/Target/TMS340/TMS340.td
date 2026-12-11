@@ -733,6 +733,17 @@ def BlitRect : PixelBlockPseudo<20,
     [(int_tms340_pixel_blit GR32:$src, GR32:$src_pitch, GR32:$dst,
                             GR32:$dst_pitch, GR32:$extent)]>;
 
+def DrawLine : PixelBlockPseudo<36,
+    (ins GR32:$decision, GR32:$start, GR32:$pitch, GR32:$origin,
+         GR32:$win_start, GR32:$win_end, GR32:$extent, GR32:$color0,
+         GR32:$color1, GR32:$count, GR32:$diagonal, GR32:$straight,
+         GR32:$pattern),
+    [(int_tms340_pixel_line GR32:$decision, GR32:$start, GR32:$pitch,
+                            GR32:$origin, GR32:$win_start, GR32:$win_end,
+                            GR32:$extent, GR32:$color0, GR32:$color1,
+                            GR32:$count, GR32:$diagonal, GR32:$straight,
+                            GR32:$pattern)]>;
+
 // Common records include the scratch registers changed on TMS34010.
 def FILLL : PixelBlockWrite<0x0fc0, "FILL\tL", [B2, B3, B7, B9],
                             [B2, B10, B11, B12, B13, B14]>;

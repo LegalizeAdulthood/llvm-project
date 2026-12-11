@@ -32,6 +32,13 @@ def int_tms340_pixel_blit : ClangBuiltin<"__builtin_tms340_blit_rect">,
                    llvm_i32_ty],
               [IntrHasSideEffects]>;
 
+// Draw a line with graphics registers in hardware register order.
+def int_tms340_pixel_line : ClangBuiltin<"__builtin_tms340_draw_line">,
+    Intrinsic<[], [llvm_i32_ty, llvm_i32_ty, llvm_i32_ty, llvm_i32_ty,
+                   llvm_i32_ty, llvm_i32_ty, llvm_i32_ty, llvm_i32_ty,
+                   llvm_i32_ty, llvm_i32_ty, llvm_i32_ty, llvm_i32_ty,
+                   llvm_i32_ty], [IntrHasSideEffects]>;
+
 // Wait for posted graphics I/O stores before using or returning the state.
 def int_tms340_graphics_sync : ClangBuiltin<"__builtin_tms340_graphics_sync">,
     Intrinsic<[], [], [IntrHasSideEffects]>;

@@ -400,6 +400,93 @@ tms340_surface_blit_rect(const tms340_surface *__destination, tms340_point __to,
     __tms340_end_graphics(__state);
 }
 
+#define __TMS340_CONVDP (*(volatile unsigned short *)0xc0000140u)
+
+__TMS340_GRAPHICS_INLINE unsigned int __tms340_pack_xy(int __x, int __y) {
+  return ((unsigned int)(unsigned short)__y << 16) | (unsigned short)__x;
+}
+
+/* Draw a solid line including both endpoints. On a tie, step along both
+ * axes toward the second endpoint. Clipping keeps the original line's phase.
+ */
+__TMS340_GRAPHICS_INLINE void
+tms340_surface_draw_line(const tms340_surface *__surface, tms340_point __start,
+                         tms340_point __end, unsigned int __color,
+                         const tms340_rect *__clip) {
+  tms340_rect __bounds = __tms340_clip_surface(__surface, __clip);
+  if (__bounds.x0 == __bounds.x1 || __bounds.y0 == __bounds.y1 ||
+      __tms340_max(__start.x, __end.x) < __bounds.x0 ||
+      __tms340_min(__start.x, __end.x) >= __bounds.x1 ||
+      __tms340_max(__start.y, __end.y) < __bounds.y0 ||
+      __tms340_min(__start.y, __end.y) >= __bounds.y1)
+    return;
+
+  int __dx = __end.x - __start.x;
+  int __dy = __end.y - __start.y;
+  int __step_x = (__dx > 0) - (__dx < 0);
+  int __step_y = (__dy > 0) - (__dy < 0);
+  int __abs_x = __dx * __step_x;
+  int __abs_y = __dy * __step_y;
+  int __major = __tms340_max(__abs_x, __abs_y);
+  int __minor = __tms340_min(__abs_x, __abs_y);
+  int __straight_x = __abs_x >= __abs_y ? __step_x : 0;
+  int __straight_y = __abs_x >= __abs_y ? 0 : __step_y;
+  int __decision = 2 * __minor - __major;
+
+  unsigned int __bits = __surface->pixel_bits;
+  int __native = __tms340_native_pixels(__bits);
+  __tms340_graphics_state __state;
+  if (__native)
+    __state = __tms340_begin_graphics(__bits, TMS340_REPLACE);
+
+  unsigned int __pitch = __surface->pitch;
+  if (__bits < 32 && __pitch >= 16 && __pitch <= 0x40000000u &&
+      (__pitch & (__pitch - 1)) == 0 &&
+      __tms340_visible(__surface, __start, &__bounds) &&
+      __tms340_visible(__surface, __end, &__bounds)) {
+    unsigned short __conv = __TMS340_CONVDP;
+    unsigned int __shift = 31;
+    for (unsigned int __p = __pitch; __p > 1; __p >>= 1)
+      --__shift;
+    __TMS340_CONVDP = (unsigned short)__shift;
+    __tms340_graphics_sync();
+    unsigned int __word = __tms340_replicate_pixel(__color, __bits);
+    __builtin_tms340_draw_line(
+        (unsigned int)__decision, __tms340_pack_xy(__start.x, __start.y),
+        __pitch, __surface->origin, 0, 0, __tms340_pack_xy(__major, __minor),
+        __word, __word, __major + 1, __tms340_pack_xy(__step_x, __step_y),
+        __tms340_pack_xy(__straight_x, __straight_y), ~0u);
+    __TMS340_CONVDP = __conv;
+  } else {
+    __color = __tms340_pixel_value(__color, __bits);
+    int __x = __start.x;
+    int __y = __start.y;
+    for (int __i = 0; __i <= __major; ++__i) {
+      if (__x >= __bounds.x0 && __x < __bounds.x1 && __y >= __bounds.y0 &&
+          __y < __bounds.y1) {
+        __UINTPTR_TYPE__ __addr = __tms340_surface_address(__surface, __x, __y);
+        if (__native)
+          tms340_put_pixel(__addr, __color);
+        else
+          __builtin_tms340_write_bits(__addr, 32, __color);
+      }
+      if (__decision >= 0) {
+        __x += __step_x;
+        __y += __step_y;
+        __decision -= 2 * __major;
+      } else {
+        __x += __straight_x;
+        __y += __straight_y;
+      }
+      __decision += 2 * __minor;
+    }
+  }
+  if (__native)
+    __tms340_end_graphics(__state);
+}
+
+#undef __TMS340_CONVDP
+
 #undef __TMS340_GRAPHICS_INLINE
 #undef __TMS340_CONTROL
 #undef __TMS340_PSIZE

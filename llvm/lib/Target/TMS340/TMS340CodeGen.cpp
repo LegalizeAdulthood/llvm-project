@@ -11,6 +11,7 @@
 #include "TMS340FrameLowering.h"
 #include "TargetInfo/TMS340TargetInfo.h"
 #include "llvm/ADT/APFloat.h"
+#include "llvm/ADT/DenseMap.h"
 #include "llvm/ADT/FloatingPointMode.h"
 #include "llvm/ADT/STLExtras.h"
 #include "llvm/CodeGen/CodeGenTargetMachineImpl.h"
@@ -483,9 +484,24 @@ void TMS340InstrInfo::expandPixelBlock(MachineInstr &MI, unsigned Opcode,
   for (MCPhysReg Reg : Saved)
     Save.addReg(Reg, RegState::Implicit);
 
-  for (auto [Index, Reg] : llvm::enumerate(Inputs))
-    BuildMI(MBB, Where, DL, get(TMS340::MOVErr), Reg).add(MI.getOperand(Index));
-  BuildMI(MBB, Where, DL, Op);
+  // A single pseudo can read the same input register more than once.
+  // Carry kills to the last move that reads each register.
+  SmallDenseMap<Register, std::pair<unsigned, bool>, 16> LastUses;
+  for (unsigned Index = 0; Index != Inputs.size(); ++Index) {
+    const auto &Operand = MI.getOperand(Index);
+    auto &[LastIndex, Killed] = LastUses[Operand.getReg()];
+    LastIndex = Index;
+    Killed |= Operand.isKill();
+  }
+  for (auto [Index, Reg] : llvm::enumerate(Inputs)) {
+    auto Operand = MI.getOperand(Index);
+    auto [LastIndex, Killed] = LastUses.lookup(Operand.getReg());
+    Operand.setIsKill(Killed && Index == LastIndex);
+    BuildMI(MBB, Where, DL, get(TMS340::MOVErr), Reg).add(Operand);
+  }
+  auto Block = BuildMI(MBB, Where, DL, Op);
+  if (Opcode == TMS340::LINE)
+    Block.addImm(0);
 
   auto Restore = BuildMI(MBB, Where, DL, get(TMS340::MMFM), TMS340::B15)
                      .addReg(TMS340::B15)
@@ -523,6 +539,13 @@ bool TMS340InstrInfo::expandPostRAPseudo(MachineInstr &MI) const {
     expandPixelBlock(
         MI, TMS340::PIXBLTLL,
         {TMS340::B0, TMS340::B1, TMS340::B2, TMS340::B3, TMS340::B7});
+    break;
+  case TMS340::DrawLine:
+    expandPixelBlock(MI, TMS340::LINE,
+                     {TMS340::B0, TMS340::B2, TMS340::B3, TMS340::B4,
+                      TMS340::B5, TMS340::B6, TMS340::B7, TMS340::B8,
+                      TMS340::B9, TMS340::B10, TMS340::B11, TMS340::B12,
+                      TMS340::B13});
     break;
   case TMS340::SaveProgramSP:
     BuildMI(MBB, Where, MI.getDebugLoc(), get(TMS340::MOVErmd), TMS340::SP)
