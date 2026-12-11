@@ -1155,17 +1155,47 @@ static bool usesTMS34082(const Function &F, bool Enabled) {
   return Enabled;
 }
 
-// A side-effecting asm block keeps the transfers and add together, and
-// invalidates the caller-clobbered FPU state at the compiler boundary.
+static Value *getFPUOperandBits(IRBuilder<> &Builder, Value *Operand) {
+  // Classification can branch on these bits, so freeze the operand first.
+  return Builder.CreateFreeze(
+      Builder.CreateBitCast(Operand, Builder.getInt32Ty()));
+}
+
+static Value *emitFPUFloat(IRBuilder<> &Builder, StringRef Assembly,
+                           StringRef Constraints, ArrayRef<Value *> Inputs) {
+  Type *I32 = Builder.getInt32Ty();
+  SmallVector<Type *, 3> InputTypes(Inputs.size(), I32);
+  FunctionType *AsmType = FunctionType::get(I32, InputTypes, false);
+  // Keep the FPU register lifetimes and command order inside one asm block.
+  InlineAsm *Asm =
+      InlineAsm::get(AsmType, Assembly, Constraints, /*hasSideEffects=*/true);
+  return Builder.CreateBitCast(Builder.CreateCall(AsmType, Asm, Inputs),
+                               Builder.getFloatTy());
+}
+
+static Value *emitSoftwareFPUFloat(IRBuilder<> &Builder, Module &M,
+                                   StringRef Name, Value *LHS, Value *RHS) {
+  Type *F32 = Builder.getFloatTy();
+  FunctionCallee Helper =
+      M.getOrInsertFunction(Name, FunctionType::get(F32, {F32, F32}, false));
+  return Builder.CreateCall(Helper, {LHS, RHS});
+}
+
+static void replaceFPUFloatResult(Instruction &Add, Value *Hardware,
+                                  Value *Software) {
+  IRBuilder<> Builder(&Add);
+  PHINode *Result = Builder.CreatePHI(Add.getType(), 2, "fpu.add");
+  Result->addIncoming(Hardware, cast<Instruction>(Hardware)->getParent());
+  Result->addIncoming(Software, cast<Instruction>(Software)->getParent());
+  Add.replaceAllUsesWith(Result);
+  Add.eraseFromParent();
+}
+
 static void lowerInlineFPUAdd(Instruction &Add) {
   IRBuilder<> Builder(&Add);
   Type *F32 = Add.getType();
-  Type *I32 = Builder.getInt32Ty();
-  // Branching on poison would make otherwise unused arithmetic undefined.
-  Value *LHS =
-      Builder.CreateFreeze(Builder.CreateBitCast(Add.getOperand(0), I32));
-  Value *RHS =
-      Builder.CreateFreeze(Builder.CreateBitCast(Add.getOperand(1), I32));
+  Value *LHS = getFPUOperandBits(Builder, Add.getOperand(0));
+  Value *RHS = getFPUOperandBits(Builder, Add.getOperand(1));
 
   // Match the runtime helper: same-sign normals excluding exponent 254
   // keep the result normal and finite for every rounding tie.
@@ -1183,26 +1213,64 @@ static void lowerInlineFPUAdd(Instruction &Add) {
   Instruction *HardwareTerm, *SoftwareTerm;
   SplitBlockAndInsertIfThenElse(Supported, &Add, &HardwareTerm, &SoftwareTerm);
   Builder.SetInsertPoint(HardwareTerm);
-  FunctionType *AsmType = FunctionType::get(I32, {I32, I32}, false);
-  InlineAsm *Asm = InlineAsm::get(
-      AsmType, "ADDF $1,$2,RA0,RB0,RA1\n\tMOVF RA1,$0", "=r,r,r,~{memory}",
-      /*hasSideEffects=*/true);
   Value *Hardware =
-      Builder.CreateBitCast(Builder.CreateCall(AsmType, Asm, {LHS, RHS}), F32);
+      emitFPUFloat(Builder, "ADDF $1,$2,RA0,RB0,RA1\n\tMOVF RA1,$0",
+                   "=r,r,r,~{memory}", {LHS, RHS});
 
   Builder.SetInsertPoint(SoftwareTerm);
-  FunctionCallee Helper = Add.getModule()->getOrInsertFunction(
-      "__addsf3", FunctionType::get(F32, {F32, F32}, false));
-  Value *Software =
-      Builder.CreateCall(Helper, {Builder.CreateBitCast(LHS, F32),
-                                  Builder.CreateBitCast(RHS, F32)});
+  Value *Software = emitSoftwareFPUFloat(Builder, *Add.getModule(), "__addsf3",
+                                         Builder.CreateBitCast(LHS, F32),
+                                         Builder.CreateBitCast(RHS, F32));
+  replaceFPUFloatResult(Add, Hardware, Software);
+}
 
-  Builder.SetInsertPoint(&Add);
-  PHINode *Result = Builder.CreatePHI(F32, 2, "fpu.add");
-  Result->addIncoming(Hardware, HardwareTerm->getParent());
-  Result->addIncoming(Software, SoftwareTerm->getParent());
-  Add.replaceAllUsesWith(Result);
-  Add.eraseFromParent();
+static void lowerInlineFPUMulAdd(Instruction &Add, Instruction &Mul) {
+  IRBuilder<> Builder(&Add);
+  Type *F32 = Add.getType();
+  const bool ProductOnLeft = Add.getOperand(0) == &Mul;
+  Value *Left = getFPUOperandBits(Builder, Mul.getOperand(0));
+  Value *Right = getFPUOperandBits(Builder, Mul.getOperand(1));
+  Value *Accumulator =
+      getFPUOperandBits(Builder, Add.getOperand(ProductOnLeft ? 1 : 0));
+
+  // Unbiased exponents in [-30, 30] keep the rounded product normal
+  // and finite. Matching the product and accumulator signs keeps
+  // the subsequent sum in range and excludes cancellation to zero.
+  auto InRange = [&](Value *Bits) {
+    Value *Exponent = Builder.CreateAnd(Builder.CreateLShr(Bits, 23), 255);
+    return Builder.CreateICmpULE(
+        Builder.CreateSub(Exponent, Builder.getInt32(97)),
+        Builder.getInt32(60));
+  };
+  Value *Sign = Builder.CreateXor(Builder.CreateXor(Left, Right), Accumulator);
+  Value *Fits = Builder.CreateAnd(InRange(Left), InRange(Right));
+  Value *Supported =
+      Builder.CreateAnd(Builder.CreateICmpSGE(Sign, Builder.getInt32(0)),
+                        Builder.CreateAnd(Fits, InRange(Accumulator)));
+
+  Instruction *HardwareTerm, *SoftwareTerm;
+  SplitBlockAndInsertIfThenElse(Supported, &Add, &HardwareTerm, &SoftwareTerm);
+  Builder.SetInsertPoint(HardwareTerm);
+  // MPYF writes a binary32 value into RA1. ADDF consumes that rounded
+  // value rather than an unpacked result from a feedback register.
+  Value *Hardware =
+      emitFPUFloat(Builder,
+                   "MOVF $1,RA0\n\tMOVF $2,RB0\n\tMPYF RA0,RB0,RA1\n\t"
+                   "MOVF $3,RB0\n\tADDF RA1,RB0,RA2\n\tMOVF RA2,$0",
+                   "=r,r,r,r,~{memory}", {Left, Right, Accumulator});
+
+  Builder.SetInsertPoint(SoftwareTerm);
+  Module &M = *Add.getModule();
+  Value *Product = emitSoftwareFPUFloat(Builder, M, "__mulsf3",
+                                        Builder.CreateBitCast(Left, F32),
+                                        Builder.CreateBitCast(Right, F32));
+  Value *Acc = Builder.CreateBitCast(Accumulator, F32);
+  // Preserve the original add operand order for the software NaN rules.
+  Value *Software = emitSoftwareFPUFloat(Builder, M, "__addsf3",
+                                         ProductOnLeft ? Product : Acc,
+                                         ProductOnLeft ? Acc : Product);
+  replaceFPUFloatResult(Add, Hardware, Software);
+  Mul.eraseFromParent();
 }
 
 bool TMS340InlineAdd::runOnFunction(Function &F) {
@@ -1215,8 +1283,16 @@ bool TMS340InlineAdd::runOnFunction(Function &F) {
     if (I.getOpcode() == Instruction::FAdd && I.getType()->isFloatTy() &&
         !I.use_empty())
       Adds.push_back(&I);
-  for (Instruction *Add : Adds)
-    lowerInlineFPUAdd(*Add);
+  for (Instruction *Add : Adds) {
+    Instruction *Mul = Add->getPrevNode();
+    // A single-use adjacent multiply can stay within the same FPU
+    // sequence without taking a value across another instruction.
+    if (Mul && Mul->getOpcode() == Instruction::FMul && Mul->hasOneUse() &&
+        (Add->getOperand(0) == Mul || Add->getOperand(1) == Mul))
+      lowerInlineFPUMulAdd(*Add, *Mul);
+    else
+      lowerInlineFPUAdd(*Add);
+  }
   return !Adds.empty();
 }
 

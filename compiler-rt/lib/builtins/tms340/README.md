@@ -41,8 +41,9 @@ set so that each host pair transfers the low word first. See the
 TMS34082 Designer's Handbook, Table 4-4 and pp. 5-17, 7-14, 7-25,
 7-119 and 7-121.
 
-The helper reserves RA0, RB0, RA1 and FPU status as volatile. Firmware
-must serialize access to this coprocessor. Keep interrupt handlers
+The runtime reserves RA0, RB0, RA1 and FPU status as volatile. The
+direct multiply-add sequence also uses RA2. Firmware must serialize
+access to this coprocessor. Keep interrupt handlers
 and their callees on software floating point unless they preserve
 the FPU configuration, status and registers. The normal C calling
 convention stays in effect. The fast path accepts same-sign normal
@@ -87,6 +88,39 @@ as the add helper, and the compiler keeps the commands together.
 Use the hidden `-mllvm -tms34082-inline-add=false` switch to exercise
 the out-of-line path. The `fpu-inline-add.test` fixture compares both
 paths at `-O0` and `-O2`.
+
+### TMS34082 dot product benchmark
+
+The compiler keeps the rounded product of an adjacent, single-use
+`float` multiply in RA1 for the following add. Both operations use
+binary32 register format and their own rounding. The fast path uses
+normal inputs with unbiased exponents from -30 through 30 and requires
+the accumulator and product signs to match. The fallback calls the
+software multiply and add in their original operand order. RA1 stays
+live only inside the instruction sequence.
+
+The `fpu-dot64.test` fixture builds the same 64-element C kernel at
+`-O2 -ffp-contract=off -fno-unroll-loops` with direct lowering and
+with the helper path. It also checks the C++ kernel's instructions.
+An eligible iteration transfers three input words and one result
+word. The helper path transfers six words because it reads the
+product back and sends it to the FPU again for the add.
+
+| Static code measurement | Combined multiply and add | Helpers |
+| --- | ---: | ---: |
+| Kernel TI COFF `.text` bytes | 238 | 118 |
+| Kernel instructions in disassembly | 90 | 47 |
+| Linked benchmark TI COFF `.text` bytes | 1782 | 2852 |
+
+1. Run `fpu-dot64.test` to produce the `.tmp.fpu.out`,
+   `.tmp.paired.out` and `.tmp.helpers.out` images.
+2. Run `.tmp.fpu.out` on a configured TMS34020/TMS34082. Check that
+   RESULT is 42 at DONE. This checks the finite dot product, the
+   separate-rounding case and the software fallback.
+3. Run the paired and helper benchmark images with the same board
+   configuration. Measure instructions, host/FPU word transfers and
+   cycles between DOT_BEGIN and DOT_END, and check RESULT is 42 at
+   DONE in both builds.
 
 ## C++ startup and shutdown
 

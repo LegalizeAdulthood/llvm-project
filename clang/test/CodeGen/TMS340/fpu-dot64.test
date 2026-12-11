@@ -1,0 +1,30 @@
+# REQUIRES: tms340-registered-target, tms340-ti-linker
+# DEFINE: %{kernel} = %clang --target=tms340-unknown-none -mcpu=tms34020 -O2 -ffp-contract=off -fno-unroll-loops -ffreestanding -c %S/fpu-dot64.c
+# DEFINE: %{probe} = %clang --target=tms340-unknown-none -mcpu=tms34020 -O2 -ffreestanding -c %S/Inputs/fpu-dot64-probe.c
+# RUN: %{kernel} -mfpu=tms34082 -o %t.paired.obj
+# RUN: %{kernel} -mfpu=tms34082 -mllvm -tms34082-inline-add=false -DDOT64=dot64_helpers -o %t.helpers.obj
+# RUN: %{kernel} -DDOT64=dot64_software -o %t.software.obj
+# RUN: %python %S/../../../../llvm/test/MC/TMS340/Inputs/print-ti-coff.py --section-hex=.text %t.paired.obj | llvm-mc -triple=tms340 -mcpu=tms34020 -disassemble --hex -show-encoding | FileCheck %s --check-prefix=ENC
+# RUN: %python %S/../../../../compiler-rt/lib/builtins/tms340/build.py --clang %clang --llvm-mc llvm-mc --fpu=tms34082 --sysroot %t.sysroot
+# DEFINE: %{link} = %python %S/Inputs/run-answer.py tms34020 llvm-mc
+# DEFINE: %{layout} = --layout-file %S/Inputs/floating-layout.cmd --extended-stack --library %t.sysroot/lib/built82.lib
+# RUN: %{probe} -o %t.probe.obj
+# RUN: %{link} %t.probe.obj --probe %t.paired.obj --link-input %t.helpers.obj --link-input %t.software.obj %{layout} --link-only --image-output %t.fpu.out
+# RUN: %{probe} -DBENCHMARK=dot64 -o %t.paired-main.obj
+# RUN: %{link} %t.paired-main.obj --probe %t.paired.obj %{layout} --link-only --image-output %t.paired.out
+# RUN: %{probe} -DBENCHMARK=dot64_helpers -o %t.helpers-main.obj
+# RUN: %{link} %t.helpers-main.obj --probe %t.helpers.obj %{layout} --link-only --image-output %t.helpers.out
+# RUN: %python %S/../../../../llvm/test/MC/TMS340/Inputs/print-ti-coff.py %t.paired.out | FileCheck %s --check-prefix=MARKERS
+# RUN: %python %S/../../../../llvm/test/MC/TMS340/Inputs/print-ti-coff.py %t.helpers.out | FileCheck %s --check-prefix=MARKERS
+# RUN: %if tms340-mame %{ %{probe} -DTEST_FALLBACK_ONLY -o %t.fallback.obj %}
+# RUN: %if tms340-mame %{ %{link} %t.fallback.obj --probe %t.paired.obj --link-input %t.helpers.obj --link-input %t.software.obj %{layout} %}
+
+# ENC:      CMOVGC {{.*}}, 77, 0{{.*}}encoding: [0x{{[23][0-9a-f]}},0x06,0x00,0x4d,0x00,0x00]
+# ENC-NEXT: CMOVGC {{.*}}, 4173, 0{{.*}}encoding: [0x{{[23][0-9a-f]}},0x06,0x00,0x4d,0x10,0x00]
+# ENC-NEXT: CEXEC 0, 273, 0{{.*}}encoding: [0x22,0xd8,0x01,0x00]
+# ENC-NEXT: CMOVGC {{.*}}, 4173, 0{{.*}}encoding: [0x{{[23][0-9a-f]}},0x06,0x00,0x4d,0x10,0x00]
+# ENC-NEXT: CEXEC 0, 131585, 0{{.*}}encoding: [0x02,0xd8,0x02,0x02]
+# ENC-NEXT: CMOVCG {{.*}}, 591, 0{{.*}}encoding: [0x{{[67][0-9a-f]}},0x06,0x00,0x4f,0x02,0x00]
+
+# MARKERS-DAG: symbol {{[0-9]+}} DOT_BEGIN {{.*}} section={{[1-9][0-9]*}}
+# MARKERS-DAG: symbol {{[0-9]+}} DOT_END {{.*}} section={{[1-9][0-9]*}}
