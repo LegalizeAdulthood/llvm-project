@@ -1231,6 +1231,12 @@ TMS340TargetLowering::LowerCall(CallLoweringInfo &CLI,
             .Cases({"__ledf2", "__eqdf2", "__nedf2", "__ltdf2"},
                    "__tms34082_ledf2")
             .Cases({"__gedf2", "__gtdf2"}, "__tms34082_gedf2")
+            .Case("__floatsisf", "__tms34082_floatsisf")
+            .Case("__floatsidf", "__tms34082_floatsidf")
+            .Case("__fixsfsi", "__tms34082_fixsfsi")
+            .Case("__fixdfsi", "__tms34082_fixdfsi")
+            .Case("__truncdfsf2", "__tms34082_truncdfsf2")
+            .Case("__extendsfdf2", "__tms34082_extendsfdf2")
             .Default(nullptr);
     if (FPUSymbol && usesTMS34082(MF))
       Symbol = FPUSymbol;

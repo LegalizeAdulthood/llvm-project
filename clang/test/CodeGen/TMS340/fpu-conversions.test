@@ -1,0 +1,15 @@
+# REQUIRES: tms340-registered-target, tms340-ti-linker
+# RUN: %clang --target=tms340-unknown-none -mcpu=tms34020 -mfpu=tms34082 -O2 -ffreestanding -c %S/fpu-conversions.c -o %t.c.obj
+# RUN: %clang --target=tms340-unknown-none -mcpu=tms34020 -mfpu=tms34082 -x c++ -O2 -ffreestanding -fno-exceptions -fno-rtti -c %S/fpu-conversions.c -o %t.cpp.obj
+# RUN: %clang --target=tms340-unknown-none -mcpu=tms34020 -O2 -ffreestanding -DTEST_REFERENCE -c %S/fpu-conversions.c -o %t.ref.obj
+# RUN: %clang --target=tms340-unknown-none -mcpu=tms34020 -O2 -ffreestanding -c %S/Inputs/fpu-conversions-probe.c -o %t.probe.obj
+# RUN: %python %S/../../../../compiler-rt/lib/builtins/tms340/build.py --clang %clang --llvm-mc llvm-mc --fpu=tms34082 --sysroot %t.sysroot
+# RUN: %python %S/Inputs/run-answer.py tms34020 llvm-mc %t.probe.obj --probe %t.c.obj --link-input %t.cpp.obj --link-input %t.ref.obj --layout-file %S/Inputs/floating-layout.cmd --extended-stack --library %t.sysroot/lib/built82.lib --link-only --image-output %t.fpu.out
+# RUN: %python %S/../../../../llvm/test/MC/TMS340/Inputs/print-ti-coff.py %t.fpu.out | FileCheck %s
+# RUN: %if tms340-mame %{ %clang --target=tms340-unknown-none -mcpu=tms34020 -O2 -ffreestanding -DTEST_FALLBACK_ONLY -c %S/Inputs/fpu-conversions-probe.c -o %t.fallback.obj %}
+# RUN: %if tms340-mame %{ %python %S/Inputs/run-answer.py tms34020 llvm-mc %t.fallback.obj --probe %t.c.obj --link-input %t.cpp.obj --link-input %t.ref.obj --layout-file %S/Inputs/floating-layout.cmd --extended-stack --library %t.sysroot/lib/built82.lib %}
+
+# CHECK-DAG: symbol {{[0-9]+}} ___tms34082_fixdfsi {{.*}} section={{[1-9][0-9]*}}
+# CHECK-DAG: symbol {{[0-9]+}} ___tms34082_extendsfdf2 {{.*}} section={{[1-9][0-9]*}}
+# CHECK-DAG: symbol {{[0-9]+}} ___fixunsdfsi {{.*}} section={{[1-9][0-9]*}}
+# CHECK-DAG: symbol {{[0-9]+}} _cpp_u_to_f {{.*}} section={{[1-9][0-9]*}}

@@ -26,7 +26,7 @@ C++.
 Build with `--fpu=tms34082` to install `lib/built82.lib`. Compile the
 selected application files with `-mcpu=tms34020 -mfpu=tms34082` and pass
 `-lbuilt82.lib` to GSPLNK. This selects the TMS34082 implementation of
-arithmetic and ordered comparison helpers for both precisions through
+arithmetic, ordered comparison and scalar conversion helpers through
 distinct symbols. The archive also provides the software helpers for
 ordinary objects and for fallback.
 The external link step is the same as for `builtins.lib`.
@@ -72,6 +72,13 @@ bits for normal operands in the same exponent intervals. Other inputs
 use compiler-rt's comparison helpers, including both possible
 unordered return values. Unordered tests and strict floating-point
 code use software.
+
+The conversion helpers use `CVIF` and `CVID` for signed 32-bit inputs,
+and `CVFD` and `CVDF` for supported normal floating-point operands.
+`CVFI` and `CVDI` handle in-range values with zero fractional part.
+Fractional inputs use compiler-rt's conversion toward zero so the
+FPU rounding mode stays unchanged. Unsigned and 64-bit integer
+conversions use software.
 
 ## C++ startup and shutdown
 

@@ -68,7 +68,9 @@ def build(clang, mc, tools, dosbox, sysroot, fpu=None):
                 )
                 objects.append(obj)
 
-            for member in ("tms34082-arith.c", "tms34082-compare.c"):
+            members = ("tms34082-arith.c", "tms34082-compare.c",
+                       "tms34082-convert.c")
+            for member in members:
                 obj = f"rt{len(objects)}.obj"
                 subprocess.run(
                     [clang, "--target=tms340-unknown-none", "-mcpu=tms34020",
