@@ -244,6 +244,14 @@ and restore graphics I/O state, preserve the non-graphics CONTROL
 bits, and wait for posted state writes on TMS34020. A drawing interrupt
 handler must restore the interrupted graphics state.
 
+Surface fills intersect their half-open area with the surface and any
+clip. Blits translate a source rectangle into the destination, keeping
+both pitches independent. Blits require disjoint source and destination
+pixels and equal widths. A binary mask uses source coordinates and
+skips clear bits or pixels outside the mask. Transparent mode also
+skips zero-valued source pixels. Clang uses native block operations for
+eligible fills and opaque, unmasked blits.
+
 ## Byte-layout records
 
 Ordinary members are contiguous, including nested records and arrays.

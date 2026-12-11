@@ -236,6 +236,170 @@ tms340_surface_copy_pixel(const tms340_surface *__destination,
   __tms340_end_graphics(__state);
 }
 
+__TMS340_GRAPHICS_INLINE tms340_rect
+__tms340_surface_bounds(const tms340_surface *__surface) {
+  tms340_rect __bounds = {0, 0, __surface->width, __surface->height};
+  return __bounds;
+}
+
+__TMS340_GRAPHICS_INLINE int __tms340_max(int __a, int __b) {
+  return __a > __b ? __a : __b;
+}
+
+__TMS340_GRAPHICS_INLINE int __tms340_min(int __a, int __b) {
+  return __a < __b ? __a : __b;
+}
+
+__TMS340_GRAPHICS_INLINE tms340_rect __tms340_intersect(tms340_rect __a,
+                                                        int __x0, int __y0,
+                                                        int __x1, int __y1) {
+  __x0 = __tms340_max(__a.x0, __x0);
+  __y0 = __tms340_max(__a.y0, __y0);
+  __x1 = __tms340_min(__a.x1, __x1);
+  __y1 = __tms340_min(__a.y1, __y1);
+  tms340_rect __result = {0, 0, 0, 0};
+  if (__x0 < __x1 && __y0 < __y1) {
+    __result.x0 = (short)__x0;
+    __result.y0 = (short)__y0;
+    __result.x1 = (short)__x1;
+    __result.y1 = (short)__y1;
+  }
+  return __result;
+}
+
+__TMS340_GRAPHICS_INLINE tms340_rect __tms340_clip_surface(
+    const tms340_surface *__surface, const tms340_rect *__clip) {
+  tms340_rect __bounds = __tms340_surface_bounds(__surface);
+  if (__clip)
+    return __tms340_intersect(__bounds, __clip->x0, __clip->y0, __clip->x1,
+                              __clip->y1);
+  return __bounds;
+}
+
+__TMS340_GRAPHICS_INLINE int __tms340_native_pixels(unsigned int __bits) {
+#ifdef __TMS34010__
+  return __bits < 32;
+#else
+  return 1;
+#endif
+}
+
+__TMS340_GRAPHICS_INLINE unsigned int
+__tms340_replicate_pixel(unsigned int __color, unsigned int __bits) {
+  unsigned int __word = __tms340_pixel_value(__color, __bits);
+  for (unsigned int __shift = __bits; __shift < 32; __shift *= 2)
+    __word |= __word << __shift;
+  return __word;
+}
+
+__TMS340_GRAPHICS_INLINE int __tms340_block_pitch(unsigned int __pitch) {
+  return (__pitch & 31u) == 0 && __pitch <= 0x7fffffffu;
+}
+
+/* Fill the intersection of the area, the surface, and the optional clip.
+ * Color is truncated to the pixel width. Transparent zero leaves it intact.
+ */
+__TMS340_GRAPHICS_INLINE void
+tms340_surface_fill_rect(const tms340_surface *__surface, tms340_rect __area,
+                         unsigned int __color, tms340_write_mode __mode,
+                         const tms340_rect *__clip) {
+  tms340_rect __bounds = __tms340_clip_surface(__surface, __clip);
+  __area =
+      __tms340_intersect(__bounds, __area.x0, __area.y0, __area.x1, __area.y1);
+  unsigned int __bits = __surface->pixel_bits;
+  __color = __tms340_pixel_value(__color, __bits);
+  if (__area.x0 == __area.x1 ||
+      (__mode == TMS340_TRANSPARENT_ZERO && __color == 0))
+    return;
+
+  int __native = __tms340_native_pixels(__bits);
+  __tms340_graphics_state __state;
+  if (__native)
+    __state = __tms340_begin_graphics(__bits, TMS340_REPLACE);
+  if (__bits < 32 && __tms340_block_pitch(__surface->pitch)) {
+    tms340_fill_rect(__tms340_surface_address(__surface, __area.x0, __area.y0),
+                     __surface->pitch, __area.x1 - __area.x0,
+                     __area.y1 - __area.y0,
+                     __tms340_replicate_pixel(__color, __bits));
+  } else {
+    for (int __y = __area.y0; __y < __area.y1; ++__y) {
+      __UINTPTR_TYPE__ __address =
+          __tms340_surface_address(__surface, __area.x0, __y);
+      for (int __x = __area.x0; __x < __area.x1; ++__x, __address += __bits) {
+        if (__native)
+          tms340_put_pixel(__address, __color);
+        else
+          __builtin_tms340_write_bits(__address, 32, __color);
+      }
+    }
+  }
+  if (__native)
+    __tms340_end_graphics(__state);
+}
+
+/* Map the source rectangle's upper-left corner to the destination point.
+ * Source and destination must have equal pixel widths and must not overlap.
+ * Clip against both surfaces and the optional destination clip. A mask has
+ * one bit per pixel at source coordinates and cannot overlap the destination.
+ * Skip masked-out pixels and, in transparent mode, zero-valued pixels.
+ */
+__TMS340_GRAPHICS_INLINE void
+tms340_surface_blit_rect(const tms340_surface *__destination, tms340_point __to,
+                         const tms340_surface *__source, tms340_rect __from,
+                         const tms340_surface *__mask, tms340_write_mode __mode,
+                         const tms340_rect *__clip) {
+  int __dx = __to.x - __from.x0;
+  int __dy = __to.y - __from.y0;
+  tms340_rect __dst = __tms340_clip_surface(__destination, __clip);
+  tms340_rect __src =
+      __tms340_intersect(__tms340_surface_bounds(__source), __from.x0,
+                         __from.y0, __from.x1, __from.y1);
+  __src = __tms340_intersect(__src, __dst.x0 - __dx, __dst.y0 - __dy,
+                             __dst.x1 - __dx, __dst.y1 - __dy);
+  if (__mask)
+    __src = __tms340_intersect(__src, 0, 0, __mask->width, __mask->height);
+  if (__src.x0 == __src.x1)
+    return;
+
+  unsigned int __bits = __source->pixel_bits;
+  int __native = __tms340_native_pixels(__bits);
+  __tms340_graphics_state __state;
+  if (__native)
+    __state = __tms340_begin_graphics(__bits, __mode);
+  if (__bits < 32 && !__mask && __mode == TMS340_REPLACE &&
+      __tms340_block_pitch(__source->pitch) &&
+      __tms340_block_pitch(__destination->pitch)) {
+    tms340_blit_rect(__tms340_surface_address(__destination, __src.x0 + __dx,
+                                              __src.y0 + __dy),
+                     __destination->pitch,
+                     __tms340_surface_address(__source, __src.x0, __src.y0),
+                     __source->pitch, __src.x1 - __src.x0, __src.y1 - __src.y0);
+  } else {
+    for (int __y = __src.y0; __y < __src.y1; ++__y) {
+      __UINTPTR_TYPE__ __read =
+          __tms340_surface_address(__source, __src.x0, __y);
+      __UINTPTR_TYPE__ __write =
+          __tms340_surface_address(__destination, __src.x0 + __dx, __y + __dy);
+      for (int __x = __src.x0; __x < __src.x1; ++__x) {
+        if (!__mask || __builtin_tms340_read_bits(
+                           __tms340_surface_address(__mask, __x, __y), 1)) {
+          if (__native) {
+            tms340_copy_pixel(__write, __read);
+          } else {
+            unsigned int __pixel = __builtin_tms340_read_bits(__read, 32);
+            if (__mode == TMS340_REPLACE || __pixel != 0)
+              __builtin_tms340_write_bits(__write, 32, __pixel);
+          }
+        }
+        __read += __bits;
+        __write += __bits;
+      }
+    }
+  }
+  if (__native)
+    __tms340_end_graphics(__state);
+}
+
 #undef __TMS340_GRAPHICS_INLINE
 #undef __TMS340_CONTROL
 #undef __TMS340_PSIZE
