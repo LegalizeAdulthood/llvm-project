@@ -1380,7 +1380,7 @@ bool TMS340AsmParser::parseFPUArithmetic(StringRef Name, SMLoc NameLoc,
   const SMRange NameRange = {NameLoc, NameLoc};
   Operands.push_back(
       std::make_unique<TMS340Operand>(Name, NameLoc, TMS340::CEXECS));
-  const bool Double = Name.equals_insensitive("ADDD");
+  const bool Double = Name.ends_with_insensitive("D");
   appendCoprocessorImmediates(Operands,
                               {{Double, NameRange},
                                {Command, {SrcA.Range.Start, Dst.Range.End}},
@@ -2615,9 +2615,9 @@ bool TMS340AsmParser::parseInstruction(ParseInstructionInfo &, StringRef Name,
     return parseFPUMove(Name, NameLoc, Operands);
   const auto FPUOp = StringSwitch<std::optional<FPUArithmetic>>(Name)
                          .CasesLower({"ADDF", "ADDD"}, FPUArithmetic::Add)
-                         .CaseLower("SUBF", FPUArithmetic::Subtract)
-                         .CaseLower("MPYF", FPUArithmetic::Multiply)
-                         .CaseLower("DIVF", FPUArithmetic::Divide)
+                         .CasesLower({"SUBF", "SUBD"}, FPUArithmetic::Subtract)
+                         .CasesLower({"MPYF", "MPYD"}, FPUArithmetic::Multiply)
+                         .CasesLower({"DIVF", "DIVD"}, FPUArithmetic::Divide)
                          .Default(std::nullopt);
   if (FPUOp)
     return parseFPUArithmetic(Name, NameLoc, Operands, *FPUOp);
